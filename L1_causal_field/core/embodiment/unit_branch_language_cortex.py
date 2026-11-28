@@ -79,6 +79,7 @@ from core.orchestration.connected_media_causal_observer import (  # noqa: E402
     FacialCustomizationScaleRotor,
     FullBodyKinematicAudioRotor,
     OrkanWorldAndToolCausalityRotor,
+    UnifiedEpistemicReobservationRotor,
     VideoGameIsomorphicRotorNetwork,
 )
 from core.orchestration.elysia_unified_living_cycle import (  # noqa: E402
@@ -3119,6 +3120,7 @@ def main() -> None:
     parser.add_argument("--orkan-world", action="store_true", help="Run full-span 75s ORKAN weather/terrain + anatomical tool-pose + cross-costume identity verification")
     parser.add_argument("--face-custom-rotor", action="store_true", help="Run 478-pt bidirectional 3D Facial Customization Scale-Rotor lab across AZERIA & ORKAN")
     parser.add_argument("--style-rotor-audit", action="store_true", help="Run cross-style D_style classification & 5-axis rotorizability audit on LX728pIlHHA and MsqsRO49rx8")
+    parser.add_argument("--epistemic-reobserve", action="store_true", help="Consolidate all 6 domains, detect causal blind spots, spawn new rotor lenses, and re-observe to expand horizon")
     parser.add_argument("--persona-label", type=str, default="남성적 저음 억양 × 부드러운 여성 어법")
     parser.add_argument("--vertical-axis", type=float, default=0.52)
     parser.add_argument("--horizontal-axis", type=float, default=-0.35)
@@ -3134,6 +3136,13 @@ def main() -> None:
     parser.add_argument("--law-damping-knob", type=float, default=0.0)
     parser.add_argument("--skip-whisper", action="store_true")
     args = parser.parse_args()
+
+    if args.epistemic_reobserve:
+        ep_dir = YOUTUBE_MULTIMODAL_DIR / "epistemic_expansion"
+        rep = UnifiedEpistemicReobservationRotor.run_unified_epistemic_expansion_cycle(WORKSPACE_ROOT, ep_dir)
+        _save_json(COGNITIVE_WORLD_DIR / "elysia_epistemic_reobservation_report.json", rep)
+        print(json.dumps(rep, ensure_ascii=False, indent=2, default=str))
+        return
 
     if args.style_rotor_audit:
         sa_dir = YOUTUBE_MULTIMODAL_DIR / "style_audit"
