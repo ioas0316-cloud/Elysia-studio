@@ -3125,6 +3125,8 @@ def main() -> None:
     parser.add_argument("--epistemic-reobserve", action="store_true", help="Consolidate all 6 domains, detect causal blind spots, spawn new rotor lenses, and re-observe to expand horizon")
     parser.add_argument("--dual-helix-rectify", action="store_true", help="Run Helix 1 (Zero-RAM 6.9GB SSD->GPU weight-to-rotor streaming) + Helix 2 (CLIP + Physics rectifier on MiniMax H3 vs LTX 2.5)")
     parser.add_argument("--vector-bivector-prove", action="store_true", help="Prove functional utility of Vector-Connectivity Geometric Product (T04 reversal) + Zero-RAM Attention Bivector SO(16) Rotors")
+    parser.add_argument("--graduate-llm", action="store_true", help="One-shot absorb S0->S4 hierarchy & Korean causal rotors from SSD LLMs into compact Static Ice crystal & verify strict Zero-LLM runtime")
+    parser.add_argument("--zero-llm-ask", type=str, default="", help="Run a Korean causal query directly through the distilled Zero-LLM Scale-Rotor crystal (zero transformers/torch)")
     parser.add_argument("--persona-label", type=str, default="남성적 저음 억양 × 부드러운 여성 어법")
     parser.add_argument("--vertical-axis", type=float, default=0.52)
     parser.add_argument("--horizontal-axis", type=float, default=-0.35)
@@ -3140,6 +3142,22 @@ def main() -> None:
     parser.add_argument("--law-damping-knob", type=float, default=0.0)
     parser.add_argument("--skip-whisper", action="store_true")
     args = parser.parse_args()
+
+    if args.graduate_llm:
+        from core.orchestration.llm_graduation_rotor import OneShotLLMHierarchyCrystallizer
+        grad_dir = WORKSPACE_ROOT / "data" / "open_sandbox" / "zero_llm_crystal"
+        rep = OneShotLLMHierarchyCrystallizer.run_graduation_pipeline(WORKSPACE_ROOT, grad_dir)
+        _save_json(COGNITIVE_WORLD_DIR / "elysia_llm_graduation_report.json", rep)
+        print(json.dumps(rep, ensure_ascii=False, indent=2, default=str))
+        return
+
+    if args.zero_llm_ask:
+        from core.orchestration.llm_graduation_rotor import ZeroLLMScaleRotorMind
+        grad_dir = WORKSPACE_ROOT / "data" / "open_sandbox" / "zero_llm_crystal"
+        mind = ZeroLLMScaleRotorMind(grad_dir)
+        res = mind.reason_causal_korean(args.zero_llm_ask)
+        print(json.dumps(res, ensure_ascii=False, indent=2, default=str))
+        return
 
     if args.vector_bivector_prove:
         vb_dir = YOUTUBE_MULTIMODAL_DIR / "vector_bivector_utility"
