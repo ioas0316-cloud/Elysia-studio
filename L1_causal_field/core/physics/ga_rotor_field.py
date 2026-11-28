@@ -2360,3 +2360,131 @@ class VariableDimensionGeometricRotor:
             ],
             "pruned_or_folded_axes": self.pruned_log,
         }
+
+
+class VectorConnectivityGeometricRotor:
+    """
+    First-class Geometric Algebra (`Cl(n, 0)`) organ treating:
+      1. **Vectors as Oriented Arrows (`a, b`):** Connecting two arrows via their Geometric Product
+         `a b = (a . b) + (a ^ b)` decomposes any relational interaction into:
+           - **Scalar Inner Alignment (`a . b`):** Co-directional chase (`+1`) vs causal reversal (`-1`).
+           - **Oriented Bivector Plane (`a ^ b`):** Rotational torque plane & exact Clifford Rotor
+             `R_{a->b} in SO(d)` rotating `a_hat -> b_hat` with machine-precision norm conservation.
+      2. **Parallel Vector Bundles Embraced into Tensor + Orthogonal Rotor (`{(q_i, k_i)}`):**
+         Given parallel projection bundles (e.g. Transformer Attention `(W_Q, W_K)` streamed zero-RAM
+         from `S4 SSD` or multi-entity scene motion bundles), decomposes their joint coupling
+         `G = Q^T K = T_sym + B_asym` into:
+           - **Symmetric Tensor (`T_sym`):** Blue Order / symmetric structural metric (blind to direction).
+           - **Antisymmetric Bivector (`B_asym = -B_asym^T`):** Pure directional causal torque plane
+             (`Cause -> Effect != Effect -> Cause`), exponentiated via `R = exp(eta * B_hat) in SO(r)`!
+    """
+
+    @staticmethod
+    def connect_two_arrows(a: np.ndarray, b: np.ndarray) -> Dict[str, Any]:
+        """Connects two arrows `a, b in R^d` into their exact Geometric Product `(a.b) + (a^b)` & Clifford Rotor."""
+        va = np.asarray(a, dtype=np.float64).reshape(-1)
+        vb = np.asarray(b, dtype=np.float64).reshape(-1)
+        d = va.shape[0]
+        na = float(np.linalg.norm(va))
+        nb = float(np.linalg.norm(vb))
+        if na < 1e-8 or nb < 1e-8:
+            return {
+                "cosine_alignment": 0.0,
+                "angle_deg": 90.0,
+                "bivector_area_sin": 0.0,
+                "is_causal_reversal": False,
+                "exact_transport_err": 0.0,
+                "orthogonality_err": 0.0,
+                "rotor_matrix": np.eye(d, dtype=np.float64),
+            }
+        ah = va / na
+        bh = vb / nb
+        cos_t = float(np.clip(np.dot(ah, bh), -1.0, 1.0))
+        theta = float(math.acos(cos_t))
+        sin_t = float(math.sin(theta))
+        # Oriented bivector `b_hat ^ a_hat` rotating `a_hat -> b_hat` in their exact span plane
+        wedge = np.outer(bh, ah) - np.outer(ah, bh)
+        I_d = np.eye(d, dtype=np.float64)
+        if sin_t > 1e-7:
+            B_unit = wedge / sin_t
+            R = I_d + sin_t * B_unit + (1.0 - cos_t) * (B_unit @ B_unit)
+        elif cos_t > 0.0:
+            R = I_d
+        else:
+            # 180-deg exact reversal reflection in an orthogonal plane
+            R = -I_d
+        transport_err = float(np.linalg.norm(R @ ah - bh))
+        ortho_err = float(np.linalg.norm(R.T @ R - I_d))
+        return {
+            "cosine_alignment": round(cos_t, 5),
+            "angle_deg": round(math.degrees(theta), 2),
+            "bivector_area_sin": round(sin_t, 5),
+            "is_causal_reversal": bool(cos_t < -0.15),
+            "exact_transport_err": round(transport_err, 8),
+            "orthogonality_err": round(ortho_err, 8),
+            "rotor_matrix": R,
+        }
+
+    @staticmethod
+    def embrace_parallel_vectors(
+        W_q: torch.Tensor,
+        W_k: torch.Tensor,
+        subspace_dim: int = 16,
+        rotor_step: float = 0.65,
+    ) -> Dict[str, Any]:
+        """
+        Embraces a bundle of parallel `(Query, Key)` arrows (`[m, d]`) into ONE unified
+        Symmetric Tensor (`T_sym`) + Antisymmetric Bivector (`B_asym`) + Orthogonal Geometric Rotor
+        `R = exp(eta * B_hat) in SO(r)` directly on GPU/CPU without ever loading full models!
+        """
+        with torch.no_grad():
+            qf = W_q.to(dtype=torch.float32)
+            kf = W_k.to(dtype=torch.float32)
+            # Match head rows for Grouped-Query Attention (GQA) when K has fewer KV heads than Q
+            if kf.shape[0] != qf.shape[0]:
+                if qf.shape[0] % kf.shape[0] == 0:
+                    rep = qf.shape[0] // kf.shape[0]
+                    kf = kf.repeat_interleave(rep, dim=0)
+                else:
+                    m_min = min(qf.shape[0], kf.shape[0])
+                    qf, kf = qf[:m_min], kf[:m_min]
+            d_in = qf.shape[1]
+            r = min(subspace_dim, d_in - 1, qf.shape[0] - 1)
+            # Build shared principal subspace U in R^{d_in x r} embracing both Q and K parallel bundles
+            stacked = torch.cat([qf, kf], dim=0)
+            _, _, V = torch.svd_lowrank(stacked, q=r, niter=2)
+            U = V[:, :r]  # (d_in, r)
+            Q_r = qf @ U  # (m, r)
+            K_r = kf @ U  # (m, r)
+            # Unified Geometric Product Coupling Tensor G = Q_r^T K_r = T_sym + B_asym
+            G = (Q_r.T @ K_r) / max(1.0, float(qf.shape[0]))
+            T_sym = 0.5 * (G + G.T)
+            B_asym = 0.5 * (G - G.T)
+            norm_sym = float(torch.linalg.norm(T_sym).item())
+            norm_asym = float(torch.linalg.norm(B_asym).item())
+            asym_ratio = norm_asym / (norm_sym + norm_asym + 1e-12)
+
+            # Exponentiate normalized bivector into an exact Orthogonal Geometric Rotor R in SO(r)!
+            B_hat = B_asym / (norm_asym + 1e-8)
+            R = torch.linalg.matrix_exp(rotor_step * B_hat)
+            I_r = torch.eye(r, device=R.device, dtype=R.dtype)
+            ortho_err = float(torch.linalg.norm(R.T @ R - I_r).item())
+
+            # Principal bivector rotation angles (imaginary parts of skew-symmetric eigenvalues!)
+            eig_im = torch.abs(torch.linalg.eigvals(rotor_step * B_hat).imag)
+            top_angles = sorted(
+                [round(math.degrees(float(a.item())), 2) for a in eig_im if float(a.item()) > 1e-4],
+                reverse=True,
+            )[::2][:4]
+
+            return {
+                "subspace_dim": int(r),
+                "asymmetry_causal_ratio": round(asym_ratio, 5),
+                "symmetric_order_norm": round(norm_sym, 5),
+                "bivector_torque_norm": round(norm_asym, 5),
+                "orthogonality_err": round(ortho_err, 8),
+                "principal_bivector_angles_deg": top_angles,
+                "basis_U": U.detach().cpu().numpy().astype(np.float32),
+                "B_asym_r": B_asym.detach().cpu().numpy().astype(np.float32),
+                "R_so_r": R.detach().cpu().numpy().astype(np.float32),
+            }
