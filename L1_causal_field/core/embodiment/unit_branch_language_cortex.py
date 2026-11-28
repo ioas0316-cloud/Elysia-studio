@@ -75,6 +75,10 @@ from core.orchestration.dynamic_stream_imagination_engine import DynamicStreamIm
 from core.orchestration.connected_media_causal_observer import (  # noqa: E402
     AutonomousWorldDifferentiationEngine,
     CognitiveEntityIdentityRotor,
+    CrossStyleRotorAuditEngine,
+    FacialCustomizationScaleRotor,
+    FullBodyKinematicAudioRotor,
+    OrkanWorldAndToolCausalityRotor,
     VideoGameIsomorphicRotorNetwork,
 )
 from core.orchestration.elysia_unified_living_cycle import (  # noqa: E402
@@ -3111,6 +3115,10 @@ def main() -> None:
     parser.add_argument("--build-5d-world", action="store_true", help="Lift real AZERIA video sequence into 5D (X,Y,Z,T,Sigma) Spacetime-Causal Rotor World")
     parser.add_argument("--var-dim-4d", action="store_true", help="Verify 4D-base + Variable Geometric Rotor Dimension auto-discovery & MDL folding on AZERIA splats")
     parser.add_argument("--autonomous-world-diff", action="store_true", help="Run full-span 60s cross-modal 4D integration + unsupervised 4D Terrain/River/Forest/NPC differentiation & fusion")
+    parser.add_argument("--fullbody-dance", action="store_true", help="Run 33-joint dual full-body PoseLandmarker + Rigid-Bone conservation + Music-Beat coupling + CUDA 3D lift")
+    parser.add_argument("--orkan-world", action="store_true", help="Run full-span 75s ORKAN weather/terrain + anatomical tool-pose + cross-costume identity verification")
+    parser.add_argument("--face-custom-rotor", action="store_true", help="Run 478-pt bidirectional 3D Facial Customization Scale-Rotor lab across AZERIA & ORKAN")
+    parser.add_argument("--style-rotor-audit", action="store_true", help="Run cross-style D_style classification & 5-axis rotorizability audit on LX728pIlHHA and MsqsRO49rx8")
     parser.add_argument("--persona-label", type=str, default="남성적 저음 억양 × 부드러운 여성 어법")
     parser.add_argument("--vertical-axis", type=float, default=0.52)
     parser.add_argument("--horizontal-axis", type=float, default=-0.35)
@@ -3126,6 +3134,70 @@ def main() -> None:
     parser.add_argument("--law-damping-knob", type=float, default=0.0)
     parser.add_argument("--skip-whisper", action="store_true")
     args = parser.parse_args()
+
+    if args.style_rotor_audit:
+        sa_dir = YOUTUBE_MULTIMODAL_DIR / "style_audit"
+        pose_p = WORKSPACE_ROOT / "data" / "open_sandbox" / "models" / "pose_landmarker_full.task"
+        face_p = WORKSPACE_ROOT / "data" / "open_sandbox" / "models" / "face_landmarker.task"
+        rep = CrossStyleRotorAuditEngine.run_cross_style_audit_suite(
+            new_clips=[
+                ("Clip1_LX728pIlHHA", str(sa_dir / "clip1_LX728pIlHHA.mp4")),
+                ("Clip2_MsqsRO49rx8", str(sa_dir / "clip2_MsqsRO49rx8.mp4")),
+            ],
+            reference_clips=[
+                ("AZERIA_Drama", str(YOUTUBE_MULTIMODAL_DIR / "azeria" / "azeria_clip.mp4")),
+                ("Couple_Dance", str(YOUTUBE_MULTIMODAL_DIR / "dance_fullbody" / "couple_dance_clip.mp4")),
+                ("Forest_River", str(YOUTUBE_MULTIMODAL_DIR / "nature_env" / "forest_river_clip.mp4")),
+                ("ORKAN_Action", str(YOUTUBE_MULTIMODAL_DIR / "orkan" / "orkan_clip.mp4")),
+            ],
+            pose_model_path=str(pose_p),
+            face_model_path=str(face_p),
+            output_dir=sa_dir,
+        )
+        _save_json(COGNITIVE_WORLD_DIR / "elysia_cross_style_rotor_audit_report.json", rep)
+        print(json.dumps(rep, ensure_ascii=False, indent=2, default=str))
+        return
+
+    if args.face_custom_rotor:
+        fc_dir = YOUTUBE_MULTIMODAL_DIR / "face_customization"
+        model_p = WORKSPACE_ROOT / "data" / "open_sandbox" / "models" / "face_landmarker.task"
+        rep = FacialCustomizationScaleRotor.run_cross_world_customization_lab(
+            str(YOUTUBE_MULTIMODAL_DIR / "azeria" / "azeria_clip.mp4"),
+            str(YOUTUBE_MULTIMODAL_DIR / "orkan" / "orkan_clip.mp4"),
+            str(model_p),
+            fc_dir,
+        )
+        _save_json(COGNITIVE_WORLD_DIR / "elysia_face_customization_rotor_report.json", rep)
+        print(json.dumps(rep, ensure_ascii=False, indent=2, default=str))
+        return
+
+    if args.orkan_world:
+        o_dir = YOUTUBE_MULTIMODAL_DIR / "orkan"
+        model_p = WORKSPACE_ROOT / "data" / "open_sandbox" / "models" / "pose_landmarker_full.task"
+        rep = OrkanWorldAndToolCausalityRotor.analyze_multiworld_action_video(
+            str(o_dir / "orkan_clip.mp4"),
+            str(o_dir / "orkan_75s.wav"),
+            str(model_p),
+            o_dir,
+            n_knots=48,
+        )
+        _save_json(COGNITIVE_WORLD_DIR / "elysia_orkan_world_tool_report.json", rep)
+        print(json.dumps(rep, ensure_ascii=False, indent=2, default=str))
+        return
+
+    if args.fullbody_dance:
+        d_dir = YOUTUBE_MULTIMODAL_DIR / "dance_fullbody"
+        model_p = WORKSPACE_ROOT / "data" / "open_sandbox" / "models" / "pose_landmarker_full.task"
+        rep = FullBodyKinematicAudioRotor.analyze_fullbody_video(
+            str(d_dir / "couple_dance_clip.mp4"),
+            str(d_dir / "couple_dance.wav"),
+            str(model_p),
+            d_dir,
+            sample_stride=3,
+        )
+        _save_json(COGNITIVE_WORLD_DIR / "elysia_fullbody_dance_rotor_report.json", rep)
+        print(json.dumps(rep, ensure_ascii=False, indent=2, default=str))
+        return
 
     if args.autonomous_world_diff:
         voids = AutonomousWorldDifferentiationEngine.detect_epistemic_voids(WORKSPACE_ROOT / "data")

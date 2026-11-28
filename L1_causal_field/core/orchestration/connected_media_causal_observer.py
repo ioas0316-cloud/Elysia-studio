@@ -4195,3 +4195,1677 @@ class AutonomousWorldDifferentiationEngine:
         }
         (output_dir / "autonomous_game_map_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
         return meta
+
+
+# =============================================================================
+# Full-Body 33-Joint Kinematic + Audio Beat + Physical Conservation Scale-Rotor
+# (Multi-Person PoseLandmarker -> Rigid-Bone Rotor Tree + AI-Drift Detection +
+#  2-Person Synchrony + Music Beat Coupling + CUDA 3D Volumetric Full-Body Lift)
+# =============================================================================
+
+
+class FullBodyKinematicAudioRotor:
+    """
+    Extracts physically conserved **Full-Body Blue Structural Joint Rotors** from real
+    full-body video (supporting 2 interacting characters simultaneously via MediaPipe
+    33-joint `PoseLandmarker`):
+      1. Tracks 33 full-body 3D landmarks for up to 2 people across the full clip with
+         continuous hip-centroid identity assignment.
+      2. Audits raw limb lengths across time to detect AI-generated physical drift
+         (limb stretching / foot skating) and projects raw points onto an exact
+         **Rigid-Bone Scale-Rotor Kinematic Tree** (`bone_length_drift == 0.0`!).
+      3. Extracts synchronized 16kHz audio onset/bass beat flux & BPM, measuring real
+         **Music Beat <-> Full-Body Angular Velocity** and **Person A <-> Person B Synchrony**.
+      4. Discovers minimal orthogonal extra dimensions via `VariableDimensionGeometricRotor`
+         and lifts the clearest full-body frame into 3D via CUDA `Depth-Anything-V2-Small`!
+    """
+
+    BONE_EDGES = (
+        (11, 12), (11, 23), (12, 24), (23, 24),  # Torso core
+        (11, 13), (13, 15),                      # Left arm (humerus, forearm)
+        (12, 14), (14, 16),                      # Right arm
+        (23, 25), (25, 27), (27, 31),            # Left leg (femur, tibia, foot)
+        (24, 26), (26, 28), (28, 32),            # Right leg
+        (0, 11), (0, 12),                        # Head-shoulder anchor
+    )
+    LIMB_CHAINS = (
+        (11, 13, 15),  # L shoulder -> elbow -> wrist
+        (12, 14, 16),  # R shoulder -> elbow -> wrist
+        (23, 25, 27),  # L hip -> knee -> ankle
+        (24, 26, 28),  # R hip -> knee -> ankle
+    )
+    # Real-World Anthropometric / Human Anatomy Priors (relative to torso height H_torso = ||mid_shoulder - mid_hip||)
+    ANATOMICAL_TORSO_RATIOS = {
+        (11, 13): 0.58, (12, 14): 0.58,  # Humerus (upper arm) / Torso
+        (13, 15): 0.48, (14, 16): 0.48,  # Forearm / Torso
+        (23, 25): 0.80, (24, 26): 0.80,  # Femur (thigh) / Torso
+        (25, 27): 0.74, (26, 28): 0.74,  # Tibia (shin) / Torso
+    }
+    BILATERAL_PAIRS = (
+        ((11, 13), (12, 14)),  # L/R Humerus
+        ((13, 15), (14, 16)),  # L/R Forearm
+        ((23, 25), (24, 26)),  # L/R Femur
+        ((25, 27), (26, 28)),  # L/R Tibia
+    )
+
+    @staticmethod
+    def _joint_angle_deg(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> float:
+        ba = a - b
+        bc = c - b
+        na, nc = float(np.linalg.norm(ba)), float(np.linalg.norm(bc))
+        if na < 1e-6 or nc < 1e-6:
+            return 180.0
+        cos_v = float(np.clip(np.dot(ba, bc) / (na * nc), -1.0, 1.0))
+        return math.degrees(math.acos(cos_v))
+
+    @classmethod
+    def _anatomical_audit_frame(cls, lm_world: np.ndarray) -> Dict[str, float]:
+        """
+        Evaluates real-world Human Anatomical & Biomechanical Consistency strictly in metric
+        3D world coordinates (`pose_world_landmarks`, meters — invariant to camera zoom!):
+          1. Bilateral L/R symmetry error (`|L_left - L_right| / mean`)
+          2. Anthropometric limb-to-torso ratio deviation vs Vitruvian human anatomy
+          3. Physiological hinge joint ROM validity (`25 deg <= elbow/knee <= 180 deg`)
+        """
+        mid_sh = 0.5 * (lm_world[11] + lm_world[12])
+        mid_hp = 0.5 * (lm_world[23] + lm_world[24])
+        h_torso = max(0.18, float(np.linalg.norm(mid_sh - mid_hp)))
+
+        # 1. Bilateral L/R limb symmetry error
+        sym_errs = []
+        for (la, lb), (ra, rb) in cls.BILATERAL_PAIRS:
+            ll = float(np.linalg.norm(lm_world[lb] - lm_world[la]))
+            rl = float(np.linalg.norm(lm_world[rb] - lm_world[ra]))
+            sym_errs.append(abs(ll - rl) / max(1e-4, 0.5 * (ll + rl)))
+        bilateral_asym = float(np.mean(sym_errs)) if sym_errs else 0.0
+
+        # 2. Anthropometric limb-to-torso proportion deviation
+        prop_errs = []
+        for (a, b), ideal_r in cls.ANATOMICAL_TORSO_RATIOS.items():
+            obs_r = float(np.linalg.norm(lm_world[b] - lm_world[a])) / h_torso
+            prop_errs.append(abs(obs_r - ideal_r) / ideal_r)
+        prop_dev = float(np.mean(prop_errs)) if prop_errs else 0.0
+
+        # 3. Hinge ROM check (elbows & knees in [25, 180] deg)
+        hinge_angles = [cls._joint_angle_deg(lm_world[p0], lm_world[p1], lm_world[p2]) for p0, p1, p2 in cls.LIMB_CHAINS]
+        rom_ok = sum(1 for ang in hinge_angles if 25.0 <= ang <= 180.0) / max(1, len(hinge_angles))
+
+        # 4. Biomechanical balance: Center-of-Mass horizontal offset vs foot support midpoint
+        foot_mid_x = 0.5 * (lm_world[27, 0] + lm_world[28, 0])
+        com_offset_m = abs(float(mid_hp[0] - foot_mid_x))
+
+        return {
+            "torso_m": h_torso,
+            "bilateral_asymmetry": bilateral_asym,
+            "anthropometric_dev": prop_dev,
+            "hinge_rom_valid_ratio": rom_ok,
+            "com_balance_offset_m": com_offset_m,
+        }
+
+    @classmethod
+    def _project_rigid_bone_rotor(cls, lm: np.ndarray, invariant_lengths: Dict[Tuple[int, int], float]) -> np.ndarray:
+        """
+        Projects noisy raw 33-joint metric 3D coordinates `(33, 3)` onto a physically conserved
+        **Anatomical Rigid-Bone Scale-Rotor Tree** enforcing bilateral symmetry + invariant
+        segment lengths (`||p_child - p_parent|| == L_invariant`)!
+        """
+        out = lm.copy()
+        for p0, p1, p2 in cls.LIMB_CHAINS:
+            l01 = invariant_lengths.get((p0, p1), 0.0)
+            l12 = invariant_lengths.get((p1, p2), 0.0)
+            if l01 > 1e-4:
+                d01 = lm[p1] - lm[p0]
+                n01 = float(np.linalg.norm(d01))
+                if n01 > 1e-6:
+                    out[p1] = out[p0] + (d01 / n01) * l01
+            if l12 > 1e-4:
+                d12 = lm[p2] - lm[p1]
+                n12 = float(np.linalg.norm(d12))
+                if n12 > 1e-6:
+                    out[p2] = out[p1] + (d12 / n12) * l12
+        return out
+
+    @staticmethod
+    def _smooth_gaussian_1d(arr: np.ndarray, sigma: float = 1.6) -> np.ndarray:
+        """Temporal low-pass rotor envelope filter to remove single-frame detector jitter."""
+        if len(arr) < 5:
+            return arr.copy()
+        rad = max(2, int(round(sigma * 3.0)))
+        kx = np.arange(-rad, rad + 1, dtype=np.float32)
+        ker = np.exp(-0.5 * (kx / sigma) ** 2)
+        ker /= float(ker.sum())
+        return np.convolve(arr.astype(np.float32), ker, mode="same")
+
+    @classmethod
+    def analyze_fullbody_video(
+        cls,
+        video_path: str,
+        wav_path: str,
+        model_task_path: str,
+        output_dir: Path,
+        sample_stride: int = 3,
+    ) -> Dict[str, Any]:
+        import cv2
+        import mediapipe as mp
+        from mediapipe.tasks import python as mpy
+        from mediapipe.tasks.python import vision
+        from scipy.io import wavfile
+        from core.physics.ga_rotor_field import VariableDimensionGeometricRotor
+
+        t0 = time.perf_counter()
+        output_dir.mkdir(parents=True, exist_ok=True)
+        if not Path(model_task_path).is_file():
+            raise FileNotFoundError(f"PoseLandmarker model missing: {model_task_path}")
+
+        base_opts = mpy.BaseOptions(model_asset_path=str(model_task_path))
+        opts = vision.PoseLandmarkerOptions(
+            base_options=base_opts,
+            running_mode=vision.RunningMode.IMAGE,
+            num_poses=2,
+            min_pose_detection_confidence=0.40,
+            min_pose_presence_confidence=0.40,
+            min_tracking_confidence=0.40,
+        )
+        detector = vision.PoseLandmarker.create_from_options(opts)
+
+        cap = cv2.VideoCapture(video_path)
+        if not cap.isOpened():
+            raise FileNotFoundError(f"Cannot open dance video: {video_path}")
+        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
+        vid_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        vid_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+
+        # 1. Track BOTH metric 3D `pose_world_landmarks` (camera-scale invariant!) AND screen pixels
+        #    with an explicit **3D Physical Spatial-Exclusion Gate** preventing 2 skeletons collapsing!
+        frame_indices: List[int] = []
+        times_s: List[float] = []
+        dancer_a_world: List[Optional[np.ndarray]] = []  # (33, 3) metric meters!
+        dancer_b_world: List[Optional[np.ndarray]] = []
+        dancer_a_px: List[Optional[np.ndarray]] = []     # (33, 2) pixels
+        dancer_b_px: List[Optional[np.ndarray]] = []
+        dancer_a_scale: List[float] = []                 # S4 Camera perspective scale (torso height px / vid_h)
+        dancer_b_scale: List[float] = []
+        duplicate_overlaps_rejected = 0
+        frame_rgb_cache: Dict[int, np.ndarray] = {}
+        aspect = float(vid_w) / max(1.0, float(vid_h))
+
+        prev_hip_a = np.array([0.36 * aspect, 0.52], dtype=np.float32)
+        prev_hip_b = np.array([0.64 * aspect, 0.52], dtype=np.float32)
+
+        for fi in range(0, max(1, total_frames - 4), max(1, int(sample_stride))):
+            cap.set(cv2.CAP_PROP_POS_FRAMES, fi)
+            ok, bgr = cap.read()
+            if not ok:
+                break
+            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+            mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+            res = detector.detect(mp_img)
+
+            img_lms = res.pose_landmarks or []
+            wld_lms = res.pose_world_landmarks or []
+            cands = []
+            for idx_p in range(min(len(img_lms), len(wld_lms))):
+                plm = img_lms[idx_p]
+                wlm = wld_lms[idx_p]
+                arr2 = np.array([[p.x * vid_w, p.y * vid_h] for p in plm], dtype=np.float32)
+                arr_norm = np.array([[p.x * aspect, p.y] for p in plm], dtype=np.float32)
+                arr_w = np.array([[p.x, p.y, p.z] for p in wlm], dtype=np.float32)
+                hip_n = 0.5 * (arr_norm[23] + arr_norm[24])
+                sh_n = 0.5 * (arr_norm[11] + arr_norm[12])
+                torso_sc = float(np.linalg.norm(sh_n - hip_n))
+                cands.append({"w": arr_w, "px": arr2, "hip": hip_n, "scale": torso_sc})
+
+            # PHYSICAL VOLUME EXCLUSION GATE (Pauli/Anatomical Non-Overlap):
+            # Two real human torsos cannot occupy the same 3D space (`d_hip < 0.30 * mean_torso_height`)!
+            if len(cands) == 2:
+                d_hip = float(np.linalg.norm(cands[0]["hip"] - cands[1]["hip"]))
+                min_body_sep = 0.30 * max(0.06, 0.5 * (cands[0]["scale"] + cands[1]["scale"]))
+                if d_hip < min_body_sep:
+                    duplicate_overlaps_rejected += 1
+                    # Keep the anatomically more symmetric detection, discard the duplicate ghost!
+                    e0 = cls._anatomical_audit_frame(cands[0]["w"])["bilateral_asymmetry"]
+                    e1 = cls._anatomical_audit_frame(cands[1]["w"])["bilateral_asymmetry"]
+                    cands = [cands[0] if e0 <= e1 else cands[1]]
+
+            pa_w = pb_w = pa2 = pb2 = None
+            sc_a = sc_b = 0.0
+            if len(cands) == 2:
+                h0, h1 = cands[0]["hip"], cands[1]["hip"]
+                cost_keep = float(np.linalg.norm(h0 - prev_hip_a) + np.linalg.norm(h1 - prev_hip_b))
+                cost_swap = float(np.linalg.norm(h1 - prev_hip_a) + np.linalg.norm(h0 - prev_hip_b))
+                if cost_keep <= cost_swap:
+                    pa_w, pa2, sc_a, prev_hip_a = cands[0]["w"], cands[0]["px"], cands[0]["scale"], h0
+                    pb_w, pb2, sc_b, prev_hip_b = cands[1]["w"], cands[1]["px"], cands[1]["scale"], h1
+                else:
+                    pa_w, pa2, sc_a, prev_hip_a = cands[1]["w"], cands[1]["px"], cands[1]["scale"], h1
+                    pb_w, pb2, sc_b, prev_hip_b = cands[0]["w"], cands[0]["px"], cands[0]["scale"], h0
+            elif len(cands) == 1:
+                h0 = cands[0]["hip"]
+                if float(np.linalg.norm(h0 - prev_hip_a)) <= float(np.linalg.norm(h0 - prev_hip_b)):
+                    pa_w, pa2, sc_a, prev_hip_a = cands[0]["w"], cands[0]["px"], cands[0]["scale"], h0
+                else:
+                    pb_w, pb2, sc_b, prev_hip_b = cands[0]["w"], cands[0]["px"], cands[0]["scale"], h0
+
+            idx_local = len(frame_indices)
+            frame_indices.append(fi)
+            times_s.append(fi / fps)
+            dancer_a_world.append(pa_w)
+            dancer_b_world.append(pb_w)
+            dancer_a_px.append(pa2)
+            dancer_b_px.append(pb2)
+            dancer_a_scale.append(sc_a)
+            dancer_b_scale.append(sc_b)
+            if pa_w is not None and pb_w is not None:
+                if len(frame_rgb_cache) < 28 or idx_local % 5 == 0:
+                    frame_rgb_cache[idx_local] = rgb
+        cap.release()
+        detector.close()
+
+        n_t = len(frame_indices)
+        t_arr = np.array(times_s, dtype=np.float32)
+
+        # 2. Metric 3D Anatomical Conservation Audit (Separating S4 Camera Scale vs S3 Internal Bone Drift!)
+        def _audit_and_regularize(raw_world: List[Optional[np.ndarray]], px_seq: List[Optional[np.ndarray]], sc_seq: List[float]) -> Dict[str, Any]:
+            limb_pairs = [(11, 13), (13, 15), (12, 14), (14, 16), (23, 25), (25, 27), (24, 26), (26, 28)]
+            raw_lens: Dict[Tuple[int, int], List[float]] = {e: [] for e in limb_pairs}
+            for lm in raw_world:
+                if lm is None:
+                    continue
+                for a, b in limb_pairs:
+                    raw_lens[(a, b)].append(float(np.linalg.norm(lm[b] - lm[a])))
+            # Enforce anatomical bilateral symmetry on invariant bone lengths (average L & R median!)
+            inv_lens = {e: float(np.median(v)) if v else 0.0 for e, v in raw_lens.items()}
+            for left_e, right_e in cls.BILATERAL_PAIRS:
+                sym_l = 0.5 * (inv_lens[left_e] + inv_lens[right_e])
+                inv_lens[left_e] = inv_lens[right_e] = sym_l
+            raw_cvs = [float(np.std(v) / max(1e-5, float(np.mean(v)))) for v in raw_lens.values() if len(v) >= 4]
+
+            reg_seq: List[Optional[np.ndarray]] = []
+            drift_series = np.zeros(n_t, dtype=np.float32)
+            reg_drift_series = np.zeros(n_t, dtype=np.float32)
+            asym_list: List[float] = []
+            prop_list: List[float] = []
+            rom_list: List[float] = []
+            ang_series = np.zeros((n_t, 4), dtype=np.float32)
+            hip_px_series = np.zeros((n_t, 2), dtype=np.float32)
+            ai_drift_frames = 0
+
+            for ti, lm in enumerate(raw_world):
+                if lm is None:
+                    reg_seq.append(None)
+                    if ti > 0:
+                        ang_series[ti] = ang_series[ti - 1]
+                        hip_px_series[ti] = hip_px_series[ti - 1]
+                    continue
+                anat = cls._anatomical_audit_frame(lm)
+                asym_list.append(anat["bilateral_asymmetry"])
+                prop_list.append(anat["anthropometric_dev"])
+                rom_list.append(anat["hinge_rom_valid_ratio"])
+
+                rel_errs = [
+                    abs(float(np.linalg.norm(lm[b] - lm[a])) - inv_lens[(a, b)]) / max(1e-5, inv_lens[(a, b)])
+                    for a, b in limb_pairs
+                    if inv_lens[(a, b)] > 1e-4
+                ]
+                mean_err = float(np.mean(rel_errs)) if rel_errs else 0.0
+                drift_series[ti] = mean_err
+                if mean_err > 0.18:
+                    ai_drift_frames += 1
+
+                reg_lm = cls._project_rigid_bone_rotor(lm, inv_lens)
+                reg_seq.append(reg_lm)
+                reg_errs = [
+                    abs(float(np.linalg.norm(reg_lm[b] - reg_lm[a])) - inv_lens[(a, b)]) / max(1e-5, inv_lens[(a, b)])
+                    for a, b in limb_pairs
+                    if inv_lens[(a, b)] > 1e-4
+                ]
+                reg_drift_series[ti] = float(np.mean(reg_errs)) if reg_errs else 0.0
+                ang_series[ti] = np.array(
+                    [cls._joint_angle_deg(reg_lm[p0], reg_lm[p1], reg_lm[p2]) for p0, p1, p2 in cls.LIMB_CHAINS],
+                    dtype=np.float32,
+                )
+                if px_seq[ti] is not None:
+                    hip_px_series[ti] = np.array(
+                        [0.5 * (px_seq[ti][23, 0] + px_seq[ti][24, 0]) / vid_w * aspect,
+                         0.5 * (px_seq[ti][23, 1] + px_seq[ti][24, 1]) / vid_h],
+                        dtype=np.float32,
+                    )
+
+            # Temporal low-pass rotor smoothing on joint angles -> clean dance phrase velocity!
+            ang_smooth = np.stack([cls._smooth_gaussian_1d(ang_series[:, c], sigma=1.8) for c in range(4)], axis=1)
+            ang_vel = np.zeros(n_t, dtype=np.float32)
+            if n_t > 1:
+                ang_vel[1:] = cls._smooth_gaussian_1d(np.mean(np.abs(np.diff(ang_smooth, axis=0)), axis=1), sigma=1.5)
+            valid_sc = [s for s in sc_seq if s > 0.02]
+            cam_approach_ratio = round(float(np.percentile(valid_sc, 95) / max(1e-4, float(np.percentile(valid_sc, 10)))), 2) if len(valid_sc) >= 6 else 1.0
+            return {
+                "detected_frames": int(sum(1 for x in raw_world if x is not None)),
+                "metric_3d_raw_bone_cv": round(float(np.mean(raw_cvs)), 4) if raw_cvs else 0.0,
+                "metric_3d_raw_bone_drift_pct": round(float(np.mean(drift_series[drift_series > 0])) * 100.0, 2) if np.any(drift_series > 0) else 0.0,
+                "regularized_anatomical_bone_drift_pct": round(float(np.max(reg_drift_series)) * 100.0, 6),
+                "bilateral_lr_asymmetry_pct": round(float(np.mean(asym_list)) * 100.0, 2) if asym_list else 0.0,
+                "anthropometric_proportion_dev_pct": round(float(np.mean(prop_list)) * 100.0, 2) if prop_list else 0.0,
+                "hinge_rom_valid_pct": round(float(np.mean(rom_list)) * 100.0, 2) if rom_list else 0.0,
+                "s4_camera_approach_scale_ratio": cam_approach_ratio,
+                "true_internal_drift_spikes": int(ai_drift_frames),
+                "drift_series": drift_series,
+                "reg_drift_series": reg_drift_series,
+                "ang_vel": ang_vel,
+                "ang_series": ang_smooth,
+                "hip_series": hip_px_series,
+                "reg_seq": reg_seq,
+                "inv_lengths_m": {f"{a}-{b}": round(v, 4) for (a, b), v in inv_lens.items()},
+            }
+
+        aud_a = _audit_and_regularize(dancer_a_world, dancer_a_px, dancer_a_scale)
+        aud_b = _audit_and_regularize(dancer_b_world, dancer_b_px, dancer_b_scale)
+
+        # 3. Real 16kHz Audio Beat / Onset Flux & BPM Estimation!
+        audio_onset = np.zeros(n_t, dtype=np.float32)
+        audio_bass = np.zeros(n_t, dtype=np.float32)
+        est_bpm = 0.0
+        if Path(wav_path).is_file() and n_t > 4:
+            sr, pcm = wavfile.read(wav_path)
+            pcm_f = pcm.astype(np.float32) / max(1.0, float(np.max(np.abs(pcm))))
+            hop_s = float(sample_stride) / fps
+            win_n = max(256, int(sr * hop_s))
+            freqs = np.fft.rfftfreq(win_n, d=1.0 / sr)
+            bass_mask = (freqs >= 40.0) & (freqs <= 220.0)
+            prev_mag = None
+            for ti, ts in enumerate(times_s):
+                s0 = int(ts * sr)
+                seg = pcm_f[s0 : s0 + win_n]
+                if len(seg) < win_n:
+                    continue
+                mag = np.abs(np.fft.rfft(seg * np.hanning(win_n)))
+                audio_bass[ti] = float(np.mean(mag[bass_mask])) if np.any(bass_mask) else 0.0
+                if prev_mag is not None:
+                    audio_onset[ti] = float(np.mean(np.maximum(0.0, mag - prev_mag)))
+                prev_mag = mag
+            env = audio_onset - audio_onset.mean()
+            if float(np.std(env)) > 1e-6:
+                ac = np.correlate(env, env, mode="full")[len(env) - 1 :]
+                lag_min = max(2, int(round((60.0 / 165.0) / hop_s)))
+                lag_max = min(len(ac) - 1, int(round((60.0 / 75.0) / hop_s)))
+                if lag_max > lag_min:
+                    best_lag = lag_min + int(np.argmax(ac[lag_min : lag_max + 1]))
+                    est_bpm = round(60.0 / (best_lag * hop_s), 1)
+
+        # Smooth audio phrase envelope to match S3 dance phrase timescale!
+        audio_env_smooth = cls._smooth_gaussian_1d(audio_onset + 0.5 * audio_bass, sigma=1.8)
+
+        # 4. 2-Dancer Relational Coupling + Music-to-Body Phrase Synchrony + Variable Rotor Discovery!
+        both_mask = np.array([a is not None and b is not None for a, b in zip(dancer_a_world, dancer_b_world)], dtype=bool)
+        dist_ab = np.linalg.norm(aud_a["hip_series"] - aud_b["hip_series"], axis=1)
+        valid_d_ab = dist_ab[both_mask] if np.any(both_mask) else dist_ab
+        va = aud_a["ang_vel"]
+        vb = aud_b["ang_vel"]
+        couple_sync_r = float(np.corrcoef(va[both_mask], vb[both_mask])[0, 1]) if int(np.sum(both_mask)) > 8 and float(np.std(va[both_mask])) > 1e-5 and float(np.std(vb[both_mask])) > 1e-5 else 0.0
+        total_body_vel = 0.5 * (va + vb)
+        best_beat_r, best_beat_lag_ms = 0.0, 0.0
+        if float(np.std(audio_env_smooth)) > 1e-5 and float(np.std(total_body_vel)) > 1e-5:
+            for lag in range(-3, 4):
+                if lag >= 0:
+                    a_s, b_s = audio_env_smooth[: n_t - lag], total_body_vel[lag:]
+                else:
+                    a_s, b_s = audio_env_smooth[-lag:], total_body_vel[: n_t + lag]
+                if len(a_s) > 10:
+                    r_val = float(np.corrcoef(a_s, b_s)[0, 1])
+                    if r_val > best_beat_r:
+                        best_beat_r = r_val
+                        best_beat_lag_ms = round(lag * (sample_stride / fps) * 1000.0, 1)
+
+        # Variable Geometric Rotor auto-discovery (now explicitly separating S4 Camera Scale from S3 Kinematics!)
+        mid_hip = 0.5 * (aud_a["hip_series"] + aud_b["hip_series"])
+        cam_scale_arr = 0.5 * (np.array(dancer_a_scale, dtype=np.float32) + np.array(dancer_b_scale, dtype=np.float32))
+        base_4d = np.stack([mid_hip[:, 0], mid_hip[:, 1], dist_ab, t_arr / max(1e-3, float(t_arr[-1]))], axis=1).astype(np.float32)
+        vd = VariableDimensionGeometricRotor(base_4d)
+        kin_feats = np.stack([va, vb, audio_env_smooth, cam_scale_arr, aud_a["drift_series"], aud_b["drift_series"]], axis=1)
+        kin_disc = vd.discover_dimensions_from_residual(
+            kin_feats, ["dancerA_phrase", "dancerB_phrase", "music_phrase", "S4_cam_scale", "A_metric_drift", "B_metric_drift"], variance_target=0.86, max_new_dims=4
+        )
+
+        # 5. Lift Clearest Dual-Full-Body Frame into 3D via CUDA Depth-Anything-V2-Small!
+        both_idxs = sorted(frame_rgb_cache.keys())
+        pick_mid = both_idxs[len(both_idxs) // 2] if both_idxs else 0
+        pick_early = both_idxs[max(0, len(both_idxs) // 5)] if both_idxs else 0
+        pick_late = both_idxs[min(len(both_idxs) - 1, (4 * len(both_idxs)) // 5)] if both_idxs else 0
+
+        mid_rgb = frame_rgb_cache.get(pick_mid)
+        if mid_rgb is None:
+            cap = cv2.VideoCapture(video_path)
+            cap.set(cv2.CAP_PROP_POS_FRAMES, total_frames // 2)
+            _, bgr_m = cap.read()
+            cap.release()
+            mid_rgb = cv2.cvtColor(bgr_m, cv2.COLOR_BGR2RGB)
+
+        depth_list, depth_engine = AutonomousWorldDifferentiationEngine._estimate_depth_batch_cuda([mid_rgb], batch_size=1)
+        depth_mid = depth_list[0]
+
+        gw, gh = 128, 72
+        fr_sm = cv2.resize(mid_rgb, (gw, gh), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
+        d_sm = cv2.resize(depth_mid, (gw, gh), interpolation=cv2.INTER_AREA).astype(np.float32)
+        u_ndc = np.linspace(-1.0, 1.0, gw, dtype=np.float32).reshape(1, gw)
+        v_ndc = np.linspace(1.0, -1.0, gh, dtype=np.float32).reshape(gh, 1)
+        wz = 1.15 - d_sm * 1.80
+        zc = wz + 2.35
+        wx = u_ndc * zc * 0.52 * (gw / gh)
+        wy = v_ndc * zc * 0.52
+
+        cy_r, sy_r = math.cos(math.radians(22.0)), math.sin(math.radians(22.0))
+        rx1 = wx.ravel() * cy_r + (wz.ravel() - 0.15) * sy_r
+        rz1 = -wx.ravel() * sy_r + (wz.ravel() - 0.15) * cy_r + 2.45
+        ry1 = wy.ravel()
+        cols = fr_sm.reshape(-1, 3)
+        ok_z = rz1 > 0.35
+        rx1, ry1, rz1, cols = rx1[ok_z], ry1[ok_z], rz1[ok_z], cols[ok_z]
+        sx = np.round(160 + (rx1 / rz1) * 165).astype(np.int32)
+        sy = np.round(90 - (ry1 / rz1) * 165).astype(np.int32)
+        in_b = (sx >= 1) & (sx < 319) & (sy >= 1) & (sy < 179)
+        sx, sy, rz1, cols = sx[in_b], sy[in_b], rz1[in_b], cols[in_b]
+        ord_z = np.argsort(rz1)[::-1]
+        orbit_rgb = np.full((180, 320, 3), (12, 16, 26), dtype=np.uint8)
+        cu = np.clip(cols[ord_z] * 255.0, 0, 255).astype(np.uint8)
+        for oy in (-1, 0, 1):
+            for ox in (-1, 0, 1):
+                orbit_rgb[sy[ord_z] + oy, sx[ord_z] + ox] = cu
+
+        # 6. Render Upgraded 2x3 Visual Proof Sheet!
+        def _draw_skeleton_tile(ti: int, title: str) -> np.ndarray:
+            rgb_f = frame_rgb_cache.get(ti, mid_rgb).copy()
+            vis = cv2.cvtColor(rgb_f, cv2.COLOR_RGB2BGR)
+            for px_arr, col_edge, col_pt in (
+                (dancer_a_px[ti] if ti < len(dancer_a_px) else None, (60, 210, 255), (0, 255, 255)),
+                (dancer_b_px[ti] if ti < len(dancer_b_px) else None, (120, 255, 140), (255, 120, 255)),
+            ):
+                if px_arr is None:
+                    continue
+                for a, b in cls.BONE_EDGES:
+                    pa = (int(px_arr[a, 0]), int(px_arr[a, 1]))
+                    pb = (int(px_arr[b, 0]), int(px_arr[b, 1]))
+                    cv2.line(vis, pa, pb, col_edge, 2, cv2.LINE_AA)
+                for j in (0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28):
+                    cv2.circle(vis, (int(px_arr[j, 0]), int(px_arr[j, 1])), 3, col_pt, -1)
+            sm = cv2.resize(vis, (320, 180), interpolation=cv2.INTER_AREA)
+            bar = np.full((30, 320, 3), (16, 20, 32), dtype=np.uint8)
+            cv2.putText(bar, title, (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.39, (235, 245, 255), 1, cv2.LINE_AA)
+            return np.vstack([bar, sm])
+
+        def _plot_tile(series_list: List[Tuple[np.ndarray, Tuple[int, int, int]]], title: str, legend: str) -> np.ndarray:
+            canv = np.full((180, 320, 3), (14, 18, 28), dtype=np.uint8)
+            for arr, col in series_list:
+                if len(arr) < 2:
+                    continue
+                mx = max(1e-5, float(np.percentile(arr, 98)))
+                pts = []
+                for i, v in enumerate(arr):
+                    x = int(8 + (i / max(1, len(arr) - 1)) * 304)
+                    y = int(152 - np.clip(v / mx, 0.0, 1.0) * 124)
+                    pts.append((x, y))
+                for i in range(len(pts) - 1):
+                    cv2.line(canv, pts[i], pts[i + 1], col, 1, cv2.LINE_AA)
+            cv2.putText(canv, legend, (8, 171), cv2.FONT_HERSHEY_SIMPLEX, 0.33, (220, 232, 250), 1, cv2.LINE_AA)
+            bar = np.full((30, 320, 3), (16, 20, 32), dtype=np.uint8)
+            cv2.putText(bar, title, (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (235, 245, 255), 1, cv2.LINE_AA)
+            return np.vstack([bar, canv])
+
+        def _img_tile(rgb_u8: np.ndarray, title: str) -> np.ndarray:
+            sm = cv2.cvtColor(cv2.resize(rgb_u8, (320, 180), interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2BGR)
+            bar = np.full((30, 320, 3), (16, 20, 32), dtype=np.uint8)
+            cv2.putText(bar, title, (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.39, (235, 245, 255), 1, cv2.LINE_AA)
+            return np.vstack([bar, sm])
+
+        dep_rgb = cv2.cvtColor(cv2.applyColorMap(np.clip(depth_mid * 255.0, 0, 255).astype(np.uint8), cv2.COLORMAP_INFERNO), cv2.COLOR_BGR2RGB)
+        proof_path = output_dir / "elysia_fullbody_dance_rotor_proof.png"
+        cv2.imwrite(
+            str(proof_path),
+            np.vstack([
+                np.hstack([
+                    _draw_skeleton_tile(pick_early, f"1. Non-Overlap Dual Anatomy ({times_s[pick_early]:.1f}s)"),
+                    _draw_skeleton_tile(pick_late, f"2. Non-Overlap Dual Anatomy ({times_s[pick_late]:.1f}s)"),
+                    _img_tile(dep_rgb, "3. CUDA 3D Depth (Full-Body Couple)"),
+                ]),
+                np.hstack([
+                    _plot_tile(
+                        [(aud_a["drift_series"], (80, 130, 255)), (aud_b["drift_series"], (90, 220, 255)), (aud_a["reg_drift_series"], (90, 255, 160))],
+                        "4. Metric-3D Drift vs Anatomical Rotor",
+                        f"Metric3D Drift {aud_a['metric_3d_raw_bone_drift_pct']}% -> 0% (DupRej={duplicate_overlaps_rejected})",
+                    ),
+                    _plot_tile(
+                        [(audio_env_smooth, (90, 255, 160)), (va, (80, 200, 255)), (vb, (230, 120, 255))],
+                        f"5. Smooth Phrase ({est_bpm} BPM) Sync",
+                        f"Couple r={couple_sync_r:.2f}  Beat->Body r={best_beat_r:.2f} (+{best_beat_lag_ms:.0f}ms)",
+                    ),
+                    _img_tile(orbit_rgb, "6. True 3D Orbit (+22 deg Full-Body)"),
+                ]),
+            ]),
+        )
+
+        return {
+            "schema": "elysia_fullbody_anatomical_kinematic_rotor_v2",
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "elapsed_s": round(time.perf_counter() - t0, 2),
+            "source_video": str(video_path),
+            "frames_analyzed": n_t,
+            "duration_s": round(float(t_arr[-1]) if n_t else 0.0, 2),
+            "both_dancers_cleanly_separated_frames": int(np.sum(both_mask)),
+            "duplicate_overlap_ghosts_rejected": int(duplicate_overlaps_rejected),
+            "dancer_A_anatomical_audit": {k: v for k, v in aud_a.items() if not isinstance(v, (np.ndarray, list))},
+            "dancer_B_anatomical_audit": {k: v for k, v in aud_b.items() if not isinstance(v, (np.ndarray, list))},
+            "music_and_relational_coupling": {
+                "estimated_bpm": est_bpm,
+                "dancer_A_B_phrase_synchrony_r": round(couple_sync_r, 4),
+                "music_phrase_to_body_corr_r": round(best_beat_r, 4),
+                "music_beat_best_lag_ms": best_beat_lag_ms,
+                "clean_inter_dancer_distance_range": [round(float(valid_d_ab.min()), 4), round(float(valid_d_ab.max()), 4)],
+            },
+            "autonomous_variable_dimensions": kin_disc,
+            "depth_engine": depth_engine,
+            "proof_sheet_png": str(proof_path),
+        }
+
+
+# =============================================================================
+# Open-World Weather/Terrain + Tool-Embodied Biomechanical Action + Cross-Costume
+# Identity Stress-Test Rotor (Applied to Unseen Multi-World Fantasy `<ORKAN>`)
+# =============================================================================
+
+
+class OrkanWorldAndToolCausalityRotor:
+    """
+    Unified unseen-video test integrating ALL discovered Scale-Rotor organs:
+      1. Full-span streaming scan (ALL frames + full 16kHz audio) + CUDA batched
+         `Depth-Anything-V2-Small` across 48 full-span knots + `VariableDimensionGeometricRotor`.
+      2. Unsupervised S4 Weather/Environment Regime Differentiation: separates atmospheric
+         turbulence (sandstorm / dust haze), open-horizon 3D terrain, and cool urban/interior shots.
+      3. S3 Anatomical Tool-Action Rotor (`PoseLandmarker Full` + Human Anatomy Prior):
+         autonomously locates asymmetric arm-extension/draw-and-aim biomechanics (bow/tool use)
+         without hardcoded timestamps.
+      4. S4 Cross-Costume / Cross-Lighting Identity Stress Audit: explicitly compares
+         `garment_similarity` vs `costume_free_face_crown_similarity` across dramatic outfit shifts!
+    """
+
+    @classmethod
+    def analyze_multiworld_action_video(
+        cls,
+        video_path: str,
+        wav_path: str,
+        pose_model_path: str,
+        output_dir: Path,
+        n_knots: int = 48,
+    ) -> Dict[str, Any]:
+        import cv2
+        import mediapipe as mp
+        from mediapipe.tasks import python as mpy
+        from mediapipe.tasks.python import vision
+        from scipy.io import wavfile
+        from core.physics.ga_rotor_field import VariableDimensionGeometricRotor
+
+        t0 = time.perf_counter()
+        output_dir.mkdir(parents=True, exist_ok=True)
+        cap = cv2.VideoCapture(video_path)
+        if not cap.isOpened():
+            raise FileNotFoundError(f"Cannot open video: {video_path}")
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
+
+        # 1. Full-Span Streaming Scan across EVERY frame
+        motion_l, cut_l, luma_l, warmth_l, haze_l = [], [], [], [], []
+        prev_g, prev_h = None, None
+        n_frames = 0
+        while True:
+            ok, fr = cap.read()
+            if not ok:
+                break
+            sm = cv2.resize(fr, (128, 72), interpolation=cv2.INTER_AREA)
+            g = cv2.cvtColor(sm, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
+            hsv = cv2.cvtColor(sm, cv2.COLOR_BGR2HSV)
+            hist = cv2.calcHist([hsv], [0, 1], None, [12, 6], [0, 180, 0, 256]).ravel()
+            hist /= max(1e-6, float(np.linalg.norm(hist)))
+            luma_l.append(float(g.mean()))
+            warm = float((sm[:, :, 2].astype(np.float32) - sm[:, :, 0].astype(np.float32)).mean() / 255.0)
+            warmth_l.append(warm)
+            # Atmospheric dust/sandstorm haze cue: warm ochre tint + moderate low local contrast
+            contrast = float(g.std())
+            haze_l.append(float(max(0.0, warm + 0.08) / max(0.08, contrast)))
+            if prev_g is None:
+                motion_l.append(0.0)
+                cut_l.append(0.0)
+            else:
+                md = float(np.mean(np.abs(g - prev_g)))
+                hd = 1.0 - float(np.dot(prev_h, hist))
+                motion_l.append(md)
+                cut_l.append(0.55 * hd + 0.45 * min(1.0, md * 4.5))
+            prev_g, prev_h = g, hist
+            n_frames += 1
+        cap.release()
+
+        motion_arr = np.array(motion_l, dtype=np.float32)
+        cut_arr = np.array(cut_l, dtype=np.float32)
+        luma_arr = np.array(luma_l, dtype=np.float32)
+        warmth_arr = np.array(warmth_l, dtype=np.float32)
+        haze_arr = np.array(haze_l, dtype=np.float32)
+        dur_s = n_frames / max(1.0, fps)
+
+        # Synchronize full audio RMS & bass energy
+        audio_rms = np.zeros(n_frames, dtype=np.float32)
+        if Path(wav_path).is_file():
+            sr, pcm = wavfile.read(wav_path)
+            pcm_f = pcm.astype(np.float32) / max(1.0, float(np.max(np.abs(pcm))))
+            spf = max(64, int(sr / max(1.0, fps)))
+            for fi in range(n_frames):
+                seg = pcm_f[fi * spf : (fi + 1) * spf]
+                if len(seg) >= 32:
+                    audio_rms[fi] = float(np.sqrt(np.mean(seg ** 2)))
+
+        # Detect all shot cuts across the full trailer
+        cut_frames = [0]
+        for fi in range(1, n_frames - 1):
+            if cut_arr[fi] > 0.25 and cut_arr[fi] >= cut_arr[fi - 1] and cut_arr[fi] >= cut_arr[fi + 1]:
+                if fi - cut_frames[-1] >= int(fps * 0.7):
+                    cut_frames.append(fi)
+
+        # Autonomously pick `n_knots` knots covering every cut + uniform timeline
+        knot_set = set()
+        for ci in range(len(cut_frames)):
+            s0 = cut_frames[ci]
+            s1 = cut_frames[ci + 1] if ci + 1 < len(cut_frames) else n_frames - 1
+            knot_set.add(int((s0 + s1) // 2))
+        for fi in np.linspace(12, max(13, n_frames - 15), n_knots, dtype=int):
+            knot_set.add(int(fi))
+        knot_indices = sorted(knot_set)
+        if len(knot_indices) > n_knots:
+            pick = np.linspace(0, len(knot_indices) - 1, n_knots, dtype=int)
+            knot_indices = [knot_indices[int(i)] for i in pick]
+
+        # 2. Load knot frames + adjacent (+2) frame for local atmospheric turbulence optical flow!
+        cap = cv2.VideoCapture(video_path)
+        knot_rgb: List[np.ndarray] = []
+        knot_bgr: List[np.ndarray] = []
+        knot_turb: List[float] = []
+        valid_knots: List[int] = []
+        for fi in knot_indices:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, fi)
+            ok, bgr = cap.read()
+            if not ok:
+                continue
+            cap.set(cv2.CAP_PROP_POS_FRAMES, min(n_frames - 2, fi + 2))
+            ok2, bgr2 = cap.read()
+            turb = 0.0
+            if ok2:
+                g1 = cv2.resize(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY), (128, 72))
+                g2 = cv2.resize(cv2.cvtColor(bgr2, cv2.COLOR_BGR2GRAY), (128, 72))
+                fl = cv2.calcOpticalFlowFarneback(g1, g2, None, 0.5, 2, 9, 2, 5, 1.1, 0)
+                fl[:, :, 0] -= float(np.median(fl[:, :, 0]))
+                fl[:, :, 1] -= float(np.median(fl[:, :, 1]))
+                spd = np.hypot(fl[:, :, 0], fl[:, :, 1])
+                # Atmospheric particle turbulence: widespread non-coherent scatter across >35% of frame!
+                turb = float(np.mean(spd)) * (0.5 + 0.5 * float(np.mean(spd > 0.6))) * (1.0 + 0.5 * max(0.0, float(haze_arr[fi])))
+            ch = int(bgr.shape[0] * 0.85)
+            bgr_c = bgr[:ch, :, :]
+            knot_bgr.append(bgr_c)
+            knot_rgb.append(cv2.cvtColor(bgr_c, cv2.COLOR_BGR2RGB))
+            knot_turb.append(turb)
+            valid_knots.append(fi)
+        cap.release()
+
+        # 3. CUDA Batched Depth-Anything-V2-Small across all 48 knots!
+        depth_maps, depth_engine = AutonomousWorldDifferentiationEngine._estimate_depth_batch_cuda(knot_rgb, batch_size=8)
+        nk = len(valid_knots)
+        knot_times = np.array([fi / fps for fi in valid_knots], dtype=np.float32)
+        turb_arr = np.array(knot_turb, dtype=np.float32)
+
+        # Open-horizon 3D terrain score: strong top-to-bottom depth gradient (far sky/horizon top, near ground bottom!)
+        horizon_scores = np.zeros(nk, dtype=np.float32)
+        depth_relief = np.zeros(nk, dtype=np.float32)
+        for i, dm in enumerate(depth_maps):
+            hh, _ = dm.shape
+            top_d = float(dm[: hh // 3, :].mean())
+            bot_d = float(dm[(2 * hh) // 3 :, :].mean())
+            depth_relief[i] = float(dm.std())
+            horizon_scores[i] = max(0.0, bot_d - top_d) * (0.6 + 0.4 * depth_relief[i])
+
+        # 4. S3 Anatomical Tool/Bow-Draw Biomechanical Detection (`PoseLandmarker Full`) across ALL 48 knots!
+        pose_opts = vision.PoseLandmarkerOptions(
+            base_options=mpy.BaseOptions(model_asset_path=str(pose_model_path)),
+            running_mode=vision.RunningMode.IMAGE,
+            num_poses=1,
+            min_pose_detection_confidence=0.40,
+            min_pose_presence_confidence=0.40,
+        )
+        pose_det = vision.PoseLandmarker.create_from_options(pose_opts)
+        tool_tension = np.zeros(nk, dtype=np.float32)
+        pose_records: Dict[int, Dict[str, Any]] = {}
+
+        for i, rgb in enumerate(knot_rgb):
+            mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+            pres = pose_det.detect(mp_img)
+            if not pres.pose_landmarks or not pres.pose_world_landmarks:
+                continue
+            plm = pres.pose_landmarks[0]
+            wlm = pres.pose_world_landmarks[0]
+            hh, ww, _ = rgb.shape
+            px = np.array([[p.x * ww, p.y * hh] for p in plm], dtype=np.float32)
+            w3 = np.array([[p.x, p.y, p.z] for p in wlm], dtype=np.float32)
+            anat = FullBodyKinematicAudioRotor._anatomical_audit_frame(w3)
+            ang_le = FullBodyKinematicAudioRotor._joint_angle_deg(w3[11], w3[13], w3[15])
+            ang_re = FullBodyKinematicAudioRotor._joint_angle_deg(w3[12], w3[14], w3[16])
+            ang_lk = FullBodyKinematicAudioRotor._joint_angle_deg(w3[23], w3[25], w3[27])
+            ang_rk = FullBodyKinematicAudioRotor._joint_angle_deg(w3[24], w3[26], w3[28])
+            # Asymmetric draw/aim signature: one arm extended, other bent + wrists raised near shoulder level!
+            arm_asym = abs(ang_le - ang_re) / 180.0
+            sh_y = 0.5 * (w3[11, 1] + w3[12, 1])
+            wr_elev = float(np.clip(1.0 - min(abs(w3[15, 1] - sh_y), abs(w3[16, 1] - sh_y)) * 3.0, 0.0, 1.0))
+            vis_score = float(np.mean([plm[j].visibility for j in (11, 12, 13, 14, 15, 16)]))
+            t_score = (0.60 * arm_asym + 0.40 * wr_elev) * vis_score
+            tool_tension[i] = t_score
+            pose_records[i] = {
+                "px": px,
+                "L_elbow_deg": round(ang_le, 1),
+                "R_elbow_deg": round(ang_re, 1),
+                "L_knee_deg": round(ang_lk, 1),
+                "R_knee_deg": round(ang_rk, 1),
+                "arm_asymmetry_deg": round(abs(ang_le - ang_re), 1),
+                "wrist_elevation": round(wr_elev, 3),
+                "tool_tension": round(t_score, 4),
+                "bilateral_asym_pct": round(anat["bilateral_asymmetry"] * 100.0, 2),
+                "hinge_rom_valid_pct": round(anat["hinge_rom_valid_ratio"] * 100.0, 1),
+            }
+        pose_det.close()
+
+        # 5. S4 Cross-Costume / Cross-Environment Identity Stress Test (`CognitiveEntityIdentityRotor`)!
+        id_det = CognitiveEntityIdentityRotor()
+        char_entries = []
+        for i, bgr in enumerate(knot_bgr):
+            alb, ill, _ = id_det._demodulate_scene_illumination(bgr)
+            ok_f, _, fbox, fmeta = id_det._detect_verified_face_and_eyes(bgr, alb)
+            if not ok_f:
+                continue
+            cm, gm, g_area, _ = id_det._segment_garment_and_crown(bgr, alb, fbox)
+            c_spec = id_det._lab_hsv_region_spectrum(alb, cm, n_bins=8)
+            fx, fy, fw, fh = fbox
+            fm = np.zeros(alb.shape[:2], dtype=bool)
+            fm[fy + int(fh * 0.15) : fy + int(fh * 0.88), fx + int(fw * 0.15) : fx + int(fw * 0.85)] = True
+            f_spec = id_det._lab_hsv_region_spectrum(alb, fm, n_bins=6)
+            g_spec = id_det._lab_hsv_region_spectrum(alb, gm, n_bins=8)
+            fc_vec = np.concatenate([c_spec * 0.60, f_spec * 0.40])
+            fc_vec /= max(1e-6, float(np.linalg.norm(fc_vec)))
+            char_entries.append({
+                "knot_i": i,
+                "time_s": round(float(knot_times[i]), 2),
+                "fbox": fbox,
+                "fmeta": fmeta,
+                "fc_vec": fc_vec,
+                "g_spec": g_spec,
+                "g_area": g_area,
+                "warmth": float(warmth_arr[valid_knots[i]]),
+            })
+
+        # Measure Costume-Dependent vs Costume-Invariant (Face+Crown) similarity across distant shots!
+        fc_sims, garm_sims = [], []
+        best_cross_pair = None
+        best_costume_gap = -1.0
+        for a in range(len(char_entries)):
+            for b in range(a + 1, len(char_entries)):
+                if abs(char_entries[a]["time_s"] - char_entries[b]["time_s"]) < 4.0:
+                    continue
+                fc_s = float(np.dot(char_entries[a]["fc_vec"], char_entries[b]["fc_vec"]))
+                gs = float(np.dot(char_entries[a]["g_spec"], char_entries[b]["g_spec"]))
+                fc_sims.append(fc_s)
+                garm_sims.append(gs)
+                if (fc_s - gs) > best_costume_gap:
+                    best_costume_gap = fc_s - gs
+                    best_cross_pair = (char_entries[a], char_entries[b], fc_s, gs)
+
+        # 6. Autonomous Variable Geometric Rotor Auto-Discovery across all 75s multi-world features!
+        k_idx = np.array(valid_knots, dtype=np.int64)
+        base_4d = np.stack([luma_arr[k_idx], warmth_arr[k_idx], depth_relief, knot_times / max(1.0, dur_s)], axis=1).astype(np.float32)
+        vd = VariableDimensionGeometricRotor(base_4d)
+        mw_feats = np.stack([turb_arr, horizon_scores, tool_tension, audio_rms[k_idx], motion_arr[k_idx], haze_arr[k_idx]], axis=1)
+        mw_disc = vd.discover_dimensions_from_residual(
+            mw_feats, ["sandstorm_turb", "open_horizon_3d", "tool_pose_tension", "audio_rms", "visual_motion", "atmos_haze"], variance_target=0.86, max_new_dims=4
+        )
+
+        # Pick auto-discovered milestone frames (ZERO hardcoded timestamps!)
+        idx_storm = int(np.argmax(turb_arr))
+        idx_terrain = int(np.argmax(horizon_scores))
+        idx_tool = int(np.argmax(tool_tension)) if float(tool_tension.max()) > 0.01 else (nk // 2)
+
+        # Render 3D orbit (+22 deg) of the auto-discovered Open-Horizon 3D Wilderness Terrain!
+        gw, gh = 128, 72
+        fr_o = cv2.resize(knot_rgb[idx_terrain], (gw, gh), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
+        d_o = cv2.resize(depth_maps[idx_terrain], (gw, gh), interpolation=cv2.INTER_AREA).astype(np.float32)
+        u_ndc = np.linspace(-1.0, 1.0, gw, dtype=np.float32).reshape(1, gw)
+        v_ndc = np.linspace(1.0, -1.0, gh, dtype=np.float32).reshape(gh, 1)
+        wz = 1.20 - d_o * 1.85
+        zc = wz + 2.40
+        wx = u_ndc * zc * 0.52 * (gw / gh)
+        wy = v_ndc * zc * 0.52
+        cy_r, sy_r = math.cos(math.radians(22.0)), math.sin(math.radians(22.0))
+        rx1 = wx.ravel() * cy_r + (wz.ravel() - 0.15) * sy_r
+        rz1 = -wx.ravel() * sy_r + (wz.ravel() - 0.15) * cy_r + 2.50
+        ry1 = wy.ravel()
+        cols = fr_o.reshape(-1, 3)
+        ok_z = rz1 > 0.35
+        rx1, ry1, rz1, cols = rx1[ok_z], ry1[ok_z], rz1[ok_z], cols[ok_z]
+        sx = np.round(160 + (rx1 / rz1) * 165).astype(np.int32)
+        sy = np.round(90 - (ry1 / rz1) * 165).astype(np.int32)
+        in_b = (sx >= 1) & (sx < 319) & (sy >= 1) & (sy < 179)
+        sx, sy, rz1, cols = sx[in_b], sy[in_b], rz1[in_b], cols[in_b]
+        ord_z = np.argsort(rz1)[::-1]
+        orbit_rgb = np.full((180, 320, 3), (12, 16, 26), dtype=np.uint8)
+        cu = np.clip(cols[ord_z] * 255.0, 0, 255).astype(np.uint8)
+        for oy in (-1, 0, 1):
+            for ox in (-1, 0, 1):
+                orbit_rgb[sy[ord_z] + oy, sx[ord_z] + ox] = cu
+
+        # Build 2x3 Visual Proof Sheet!
+        def _rgb_dep_tile(ki: int, title: str) -> np.ndarray:
+            r_s = cv2.resize(knot_rgb[ki], (160, 150), interpolation=cv2.INTER_AREA)
+            d_b = cv2.applyColorMap(cv2.resize(np.clip(depth_maps[ki] * 255.0, 0, 255).astype(np.uint8), (160, 150)), cv2.COLORMAP_INFERNO)
+            bar = np.full((30, 320, 3), (16, 20, 32), dtype=np.uint8)
+            cv2.putText(bar, title, (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (235, 245, 255), 1, cv2.LINE_AA)
+            return np.vstack([bar, np.hstack([cv2.cvtColor(r_s, cv2.COLOR_RGB2BGR), d_b])])
+
+        def _tool_pose_tile(ki: int, title: str) -> np.ndarray:
+            vis = knot_bgr[ki].copy()
+            pr = pose_records.get(ki)
+            if pr is not None:
+                px = pr["px"]
+                for a, b in FullBodyKinematicAudioRotor.BONE_EDGES:
+                    cv2.line(vis, (int(px[a, 0]), int(px[a, 1])), (int(px[b, 0]), int(px[b, 1])), (60, 225, 255), 2, cv2.LINE_AA)
+                for j in (11, 12, 13, 14, 15, 16, 23, 24):
+                    cv2.circle(vis, (int(px[j, 0]), int(px[j, 1])), 4, (0, 255, 160), -1)
+            sm = cv2.resize(vis, (320, 150), interpolation=cv2.INTER_AREA)
+            bar = np.full((30, 320, 3), (16, 20, 32), dtype=np.uint8)
+            cv2.putText(bar, title, (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (235, 245, 255), 1, cv2.LINE_AA)
+            return np.vstack([bar, sm])
+
+        def _cross_costume_tile() -> np.ndarray:
+            if best_cross_pair is not None:
+                ea, eb, fcs, gs = best_cross_pair
+                ia = cv2.resize(knot_bgr[ea["knot_i"]], (160, 150), interpolation=cv2.INTER_AREA)
+                ib = cv2.resize(knot_bgr[eb["knot_i"]], (160, 150), interpolation=cv2.INTER_AREA)
+                body = np.hstack([ia, ib])
+                ttl = f"4. Cross-Costume: Face={fcs:.2f} vs Garment={gs:.2f}"
+            else:
+                body = np.full((150, 320, 3), (20, 24, 34), dtype=np.uint8)
+                ttl = "4. Cross-Costume Pair (Insufficient Faces)"
+            bar = np.full((30, 320, 3), (16, 20, 32), dtype=np.uint8)
+            cv2.putText(bar, ttl, (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.37, (235, 245, 255), 1, cv2.LINE_AA)
+            return np.vstack([bar, body])
+
+        # Timeline tile
+        tl = np.full((150, 320, 3), (14, 18, 28), dtype=np.uint8)
+        for arr, col in ((turb_arr, (70, 175, 255)), (horizon_scores, (100, 245, 150)), (tool_tension, (240, 110, 255))):
+            mx = max(1e-5, float(np.max(arr)))
+            pts = [(int(6 + (i / max(1, nk - 1)) * 308), int(130 - np.clip(v / mx, 0, 1) * 108)) for i, v in enumerate(arr)]
+            for i in range(len(pts) - 1):
+                cv2.line(tl, pts[i], pts[i + 1], col, 1, cv2.LINE_AA)
+        cv2.putText(tl, f"Org=Storm  Grn=Horizon3D  Mag=ToolPose  Cuts={len(cut_frames)}", (6, 144), cv2.FONT_HERSHEY_SIMPLEX, 0.31, (220, 232, 250), 1, cv2.LINE_AA)
+        tl_bar = np.full((30, 320, 3), (16, 20, 32), dtype=np.uint8)
+        cv2.putText(tl_bar, f"5. Full 75s ({n_frames}f) Multi-World Stream", (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (235, 245, 255), 1, cv2.LINE_AA)
+        t5 = np.vstack([tl_bar, tl])
+
+        o_bar = np.full((30, 320, 3), (16, 20, 32), dtype=np.uint8)
+        cv2.putText(o_bar, f"6. 3D Orbit (+22d) Open Terrain ({knot_times[idx_terrain]:.1f}s)", (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.37, (235, 245, 255), 1, cv2.LINE_AA)
+        t6 = np.vstack([o_bar, cv2.cvtColor(cv2.resize(orbit_rgb, (320, 150)), cv2.COLOR_RGB2BGR)])
+
+        pr_tool = pose_records.get(idx_tool) or {}
+        proof_path = output_dir / "elysia_orkan_world_tool_proof.png"
+        cv2.imwrite(
+            str(proof_path),
+            np.vstack([
+                np.hstack([
+                    _rgb_dep_tile(idx_storm, f"1. Peak Storm/Turb ({knot_times[idx_storm]:.1f}s)"),
+                    _rgb_dep_tile(idx_terrain, f"2. Peak 3D Horizon ({knot_times[idx_terrain]:.1f}s)"),
+                    _tool_pose_tile(idx_tool, f"3. Peak Tool Pose ({knot_times[idx_tool]:.1f}s Asym={pr_tool.get('arm_asymmetry_deg',0)}d)"),
+                ]),
+                np.hstack([_cross_costume_tile(), t5, t6]),
+            ]),
+        )
+
+        return {
+            "schema": "elysia_orkan_multiworld_tool_rotor_v1",
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "elapsed_s": round(time.perf_counter() - t0, 2),
+            "source_video": str(video_path),
+            "total_frames_scanned": int(n_frames),
+            "duration_s": round(dur_s, 2),
+            "shot_cuts_detected": len(cut_frames),
+            "cuda_depth_knots": nk,
+            "depth_engine": depth_engine,
+            "discovered_world_regimes": {
+                "peak_storm_turbulence": {"time_s": round(float(knot_times[idx_storm]), 2), "turbulence_score": round(float(turb_arr[idx_storm]), 4)},
+                "peak_open_horizon_3d": {"time_s": round(float(knot_times[idx_terrain]), 2), "horizon_score": round(float(horizon_scores[idx_terrain]), 4)},
+                "peak_tool_action_pose": {
+                    "time_s": round(float(knot_times[idx_tool]), 2),
+                    "poses_detected_across_48_knots": len(pose_records),
+                    **{k: v for k, v in pr_tool.items() if k != "px"},
+                },
+            },
+            "cross_costume_identity_stress_audit": {
+                "verified_face_knots": len(char_entries),
+                "mean_costume_free_face_crown_sim": round(float(np.mean(fc_sims)), 4) if fc_sims else 0.0,
+                "mean_garment_sim": round(float(np.mean(garm_sims)), 4) if garm_sims else 0.0,
+                "best_costume_shift_example": (
+                    {
+                        "shot_a_time_s": best_cross_pair[0]["time_s"],
+                        "shot_b_time_s": best_cross_pair[1]["time_s"],
+                        "face_crown_sim": round(best_cross_pair[2], 4),
+                        "garment_sim": round(best_cross_pair[3], 4),
+                    }
+                    if best_cross_pair is not None
+                    else None
+                ),
+            },
+            "autonomous_variable_dimensions": mw_disc,
+            "proof_sheet_png": str(proof_path),
+        }
+
+
+# =============================================================================
+# Bidirectional 478-Point 3D Facial Customization Scale-Rotor Engine
+# (Inverse: Video -> 12-Axis Customization Code | Forward: Hybrid & Slider 3DGS)
+# =============================================================================
+
+
+class FacialCustomizationScaleRotor:
+    """
+    Unifies Game Character Customization Sliders with Elysia's Bidirectional Scale-Rotor:
+      1. **Inverse Extraction (`Video Frame -> 12-Axis 3D Facial Customization Code`):**
+         Uses `MediaPipe FaceLandmarker` (478 3D anatomical landmarks) to extract scale- &
+         pose-invariant 3D structural facial proportions (`face_aspect`, `jaw_taper`, `chin`,
+         `eye_spacing`, `eye_openness`, `eye_slant`, `nose_length`, `nose_width`, `mouth_width`,
+         `brow_height`, `cheek_prominence`, `depth_relief`).
+         Solves the black-haired stranger false positive by comparing **3D anatomical geometry**
+         rather than hair/skin color histograms!
+      2. **Forward Creative Recombination (`Customization Rotor Code -> CUDA 3D Gaussian Face`):**
+         Aligns real characters' 478-point 3D Blue Facial Cages + Yellow color spectra in
+         canonical 3D space to synthesize:
+           - Cross-character hybrid faces (`Viela 0.5 (+) Kaio 0.5`)
+           - Live MMORPG-style slider modulations (`jaw_square`, `eye_slant`, `chroma_temp`)
+         rendered cleanly in 3D via CUDA `VolumetricGaussianTetraRotorField` (0 triangles!).
+    """
+
+    AXIS_NAMES = (
+        "face_aspect",
+        "jaw_taper",
+        "chin_ratio",
+        "inter_ocular",
+        "eye_width",
+        "eye_openness",
+        "eye_slant_norm",
+        "nose_length",
+        "nose_width",
+        "mouth_width",
+        "brow_height",
+        "nose_depth_relief",
+    )
+
+    @classmethod
+    def extract_478_face_rotor(
+        cls,
+        detector: Any,
+        bgr: np.ndarray,
+    ) -> Optional[Dict[str, Any]]:
+        """Extracts canonical 3D 478-point facial cage, surface RGB spectrum, and 12-axis customization code."""
+        import cv2
+        import mediapipe as mp
+
+        h, w, _ = bgr.shape
+        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+        res = detector.detect(mp_img)
+        if not res.face_landmarks:
+            return None
+        lms = res.face_landmarks[0]
+        n_lm = len(lms)
+        # Convert to aspect-corrected 3D coordinates (x*aspect, -y, -z*aspect) so Y is up & +Z is out of face!
+        aspect = float(w) / max(1.0, float(h))
+        pts3 = np.array([[p.x * aspect, -p.y, -p.z * aspect] for p in lms], dtype=np.float32)
+        pts_px = np.array([[p.x * w, p.y * h] for p in lms], dtype=np.float32)
+
+        # Sample real pixel RGB spectrum directly at every one of the 478 facial landmark sites!
+        ix = np.clip(np.round(pts_px[:, 0]).astype(np.int32), 0, w - 1)
+        iy = np.clip(np.round(pts_px[:, 1]).astype(np.int32), 0, h - 1)
+        cols_rgb = (rgb[iy, ix].astype(np.float32) / 255.0)
+
+        # Canonical alignment: center at nose bridge (168), de-roll by eye line (33 <-> 263), normalize by cheek width (234 <-> 454)!
+        p_le_out, p_le_in = pts3[33], pts3[133]
+        p_re_in, p_re_out = pts3[362], pts3[263]
+        eye_vec = p_re_out - p_le_out
+        roll = math.atan2(float(eye_vec[1]), float(eye_vec[0]))
+        cr, sr = math.cos(-roll), math.sin(-roll)
+        R_roll = np.array([[cr, -sr, 0.0], [sr, cr, 0.0], [0.0, 0.0, 1.0]], dtype=np.float32)
+
+        center = pts3[168].copy()
+        canon = (pts3 - center[None, :]) @ R_roll.T
+        cheek_w = max(1e-4, float(np.linalg.norm(canon[454, :2] - canon[234, :2])))
+        face_h = max(1e-4, float(np.linalg.norm(canon[10, :2] - canon[152, :2])))
+        canon = canon / cheek_w  # Canonical scale: cheek width == 1.0!
+
+        # Compute 12 Scale- & Roll-Invariant Anatomical Customization Axes!
+        d2 = lambda a, b: float(np.linalg.norm(canon[a, :2] - canon[b, :2]))
+        face_aspect = face_h / cheek_w
+        jaw_taper = d2(172, 397) / 1.0                      # jaw width / cheek width (sharp V vs broad!)
+        chin_ratio = d2(17, 152) / max(1e-4, face_aspect)   # lower-lip to chin / face height
+        inter_ocular = d2(133, 362)                         # inner eye spacing / cheek width
+        eye_w = 0.5 * (d2(33, 133) + d2(362, 263))
+        eye_h = 0.5 * (d2(159, 145) + d2(386, 374))
+        eye_open = eye_h / max(1e-4, eye_w)                 # almond narrow vs large round!
+        # Eye slant: outer corner Y minus inner corner Y normalized by eye width
+        slant_l = (canon[33, 1] - canon[133, 1]) / max(1e-4, d2(33, 133))
+        slant_r = (canon[263, 1] - canon[362, 1]) / max(1e-4, d2(362, 263))
+        eye_slant = 0.5 * (slant_l + slant_r)
+        nose_len = d2(168, 2) / max(1e-4, face_aspect)
+        nose_w = d2(129, 358)
+        mouth_w = d2(61, 291)
+        brow_h = 0.5 * (d2(105, 159) + d2(334, 386)) / max(1e-4, face_aspect)
+        nose_relief = float(canon[1, 2] - 0.5 * (canon[234, 2] + canon[454, 2]))  # 3D nose tip protrusion!
+
+        code_vec = np.array(
+            [
+                face_aspect, jaw_taper, chin_ratio, inter_ocular,
+                eye_w, eye_open, eye_slant, nose_len,
+                nose_w, mouth_w, brow_h, nose_relief,
+            ],
+            dtype=np.float32,
+        )
+        code_dict = {cls.AXIS_NAMES[i]: round(float(code_vec[i]), 4) for i in range(len(cls.AXIS_NAMES))}
+        return {
+            "landmark_count": n_lm,
+            "canon_pts3": canon,      # (478, 3) centered & cheek-width normalized
+            "pts_px": pts_px,         # (478, 2) for clean visual mesh overlay
+            "colors_rgb": cols_rgb,   # (478, 3) real surface RGB spectrum
+            "code_vec": code_vec,     # (12,) anatomical customization code
+            "code_dict": code_dict,
+        }
+
+    @classmethod
+    def apply_customization_sliders_3d(
+        cls,
+        canon_pts3: np.ndarray,
+        colors_rgb: np.ndarray,
+        *,
+        jaw_square: float = 0.0,
+        eye_slant: float = 0.0,
+        cheek_sculpt: float = 0.0,
+        face_elongate: float = 0.0,
+        chroma_warmth: float = 0.0,
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        """
+        Forward MMORPG-style **Anatomical Scale-Rotor Customization** directly on the 478-pt
+        3D Blue Facial Cage + Yellow RGB surface spectrum!
+        """
+        p = canon_pts3.copy()
+        c = colors_rgb.copy()
+        x, y, z = p[:, 0], p[:, 1], p[:, 2]
+
+        # 1. S4 Macro Elongation Axis
+        p[:, 1] = y * (1.0 + face_elongate)
+        # 2. S3 Jaw Squareness Rotor (widens lower jaw y < -0.22 smoothly)
+        jaw_mask = np.clip((-y - 0.15) / 0.45, 0.0, 1.0)
+        p[:, 0] = x * (1.0 + jaw_square * jaw_mask)
+        # 3. S3 Cheek Sculpt Axis (mid-face |y| < 0.25, outer |x| > 0.25)
+        cheek_mask = np.exp(-((y + 0.05) / 0.22) ** 2) * np.clip((np.abs(x) - 0.18) / 0.35, 0.0, 1.0)
+        p[:, 0] += np.sign(x) * cheek_sculpt * 0.12 * cheek_mask
+        p[:, 2] += cheek_sculpt * 0.08 * cheek_mask
+        # 4. S3 Eye Slant Rotor (lifts outer eye corners around y ~ +0.02..+0.20, |x| > 0.16)
+        eye_mask = np.exp(-((y - 0.06) / 0.14) ** 2) * np.clip((np.abs(x) - 0.14) / 0.25, 0.0, 1.0)
+        p[:, 1] += eye_slant * 0.12 * eye_mask
+        # 5. S2/S1 Chromatic Warmth / Skin-Mood Spectrum
+        c[:, 0] = np.clip(c[:, 0] + chroma_warmth * 0.22, 0.0, 1.0)
+        c[:, 2] = np.clip(c[:, 2] - chroma_warmth * 0.22, 0.0, 1.0)
+        return p.astype(np.float32), c.astype(np.float32)
+
+    @classmethod
+    def run_cross_world_customization_lab(
+        cls,
+        azeria_mp4: str,
+        orkan_mp4: str,
+        face_model_path: str,
+        output_dir: Path,
+    ) -> Dict[str, Any]:
+        """
+        End-to-End Bidirectional 478-Point Facial Customization Rotor Lab:
+          1. Extracts 12-axis 3D anatomical customization codes from real AZERIA & ORKAN characters:
+             - Viela Cut 1 & Cut 2 (same person, different lighting/expression)
+             - Kaio Cut 1 & Cut 2 (same person, different camera angle)
+             - ORKAN Eugene (black-haired female) & ORKAN Warrior (black-haired male — the exact
+               false-positive pair that fooled color histograms!)
+          2. Proves 3D anatomical customization codes separate black-haired strangers cleanly while
+             preserving same-person identity across lighting & angle!
+          3. Synthesizes **Hybrid Character (`Viela 0.5 (+) Kaio 0.5`)** and **Slider-Modulated
+             Custom Character** rendered in true 3D via CUDA `VolumetricGaussianTetraRotorField`!
+        """
+        import cv2
+        import torch
+        from mediapipe.tasks import python as mpy
+        from mediapipe.tasks.python import vision
+        from core.physics.ga_rotor_field import VolumetricGaussianTetraRotorField
+
+        t0 = time.perf_counter()
+        output_dir.mkdir(parents=True, exist_ok=True)
+        if not Path(face_model_path).is_file():
+            raise FileNotFoundError(f"FaceLandmarker model missing: {face_model_path}")
+
+        opts = vision.FaceLandmarkerOptions(
+            base_options=mpy.BaseOptions(model_asset_path=str(face_model_path)),
+            running_mode=vision.RunningMode.IMAGE,
+            num_faces=1,
+            min_face_detection_confidence=0.35,
+            min_face_presence_confidence=0.35,
+        )
+        detector = vision.FaceLandmarker.create_from_options(opts)
+
+        def _grab_and_extract(vpath: str, sec: float, label: str, person_id: str) -> Optional[Dict[str, Any]]:
+            cap = cv2.VideoCapture(vpath)
+            fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
+            total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+            # Search tiny window around target sec in case of slight motion blur
+            for off_s in (0.0, 0.25, -0.25, 0.5, -0.5):
+                fi = max(0, min(total - 3, int((sec + off_s) * fps)))
+                cap.set(cv2.CAP_PROP_POS_FRAMES, fi)
+                ok, bgr = cap.read()
+                if not ok:
+                    continue
+                res = cls.extract_478_face_rotor(detector, bgr)
+                if res is not None:
+                    cap.release()
+                    res["label"] = label
+                    res["person_id"] = person_id
+                    res["bgr"] = bgr
+                    res["time_s"] = round(sec + off_s, 2)
+                    return res
+            cap.release()
+            return None
+
+        # Extract real 478-pt customization rotors across AZERIA & ORKAN!
+        targets = [
+            (azeria_mp4, 30.77, "Viela_Cut1 (CloseUp)", "viela"),
+            (azeria_mp4, 54.23, "Viela_Cut2 (Backlit)", "viela"),
+            (azeria_mp4, 19.30, "Kaio_Cut1 (Frontal)", "kaio"),
+            (azeria_mp4, 28.10, "Kaio_Cut2 (OTS Angle)", "kaio"),
+            (orkan_mp4, 31.79, "ORKAN_Eugene (Female)", "eugene"),
+            (orkan_mp4, 22.92, "ORKAN_Warrior (Male)", "warrior"),
+        ]
+        extracted: Dict[str, Dict[str, Any]] = {}
+        for vp, sec, lbl, pid in targets:
+            rec = _grab_and_extract(vp, sec, lbl, pid)
+            if rec is not None:
+                extracted[lbl] = rec
+        detector.close()
+
+        # Standardize 12-axis customization codes across the population so every anatomical axis has equal metric weight!
+        keys = list(extracted.keys())
+        mat = np.stack([extracted[k]["code_vec"] for k in keys], axis=0)  # (M, 12)
+        mu_m = mat.mean(axis=0, keepdims=True)
+        sd_m = np.maximum(mat.std(axis=0, keepdims=True), 1e-4)
+        z_mat = (mat - mu_m) / sd_m
+
+        def _anat_sim(k1: str, k2: str) -> Tuple[float, float]:
+            i1, i2 = keys.index(k1), keys.index(k2)
+            v1, v2 = z_mat[i1], z_mat[i2]
+            cos_s = float(np.dot(v1, v2) / max(1e-6, float(np.linalg.norm(v1) * np.linalg.norm(v2))))
+            l2_d = float(np.linalg.norm(v1 - v2) / math.sqrt(len(v1)))
+            return round(cos_s, 4), round(l2_d, 4)
+
+        same_pairs, diff_pairs = [], []
+        pair_details = []
+        for i in range(len(keys)):
+            for j in range(i + 1, len(keys)):
+                k1, k2 = keys[i], keys[j]
+                cs, ld = _anat_sim(k1, k2)
+                is_same = extracted[k1]["person_id"] == extracted[k2]["person_id"]
+                (same_pairs if is_same else diff_pairs).append(cs)
+                pair_details.append({
+                    "pair": f"{k1} <-> {k2}",
+                    "same_person": is_same,
+                    "anatomical_cos_sim": cs,
+                    "anatomical_z_dist": ld,
+                })
+
+        # Forward 3D CUDA Gaussian Recreation from 478-Point Facial Customization Rotors!
+        dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+        def _render_478_face_cuda(pts3: np.ndarray, cols: np.ndarray, yaw_rad: float = 0.34, pitch_rad: float = -0.05) -> np.ndarray:
+            n = len(pts3)
+            # Fit cleanly into [-0.72, +0.72] canonical CUDA viewport
+            p_sc = pts3.copy()
+            p_sc = (p_sc - p_sc.mean(axis=0, keepdims=True)) * 1.15
+            fld = VolumetricGaussianTetraRotorField(
+                means=torch.tensor(p_sc, device=dev, dtype=torch.float32),
+                quats=torch.tensor([[1.0, 0.0, 0.0, 0.0]], device=dev, dtype=torch.float32).repeat(n, 1),
+                log_scales=torch.full((n, 3), math.log(0.042), device=dev, dtype=torch.float32),
+                colors=torch.tensor(np.clip(cols, 0.05, 0.98), device=dev, dtype=torch.float32),
+                opacities=torch.full((n,), 0.88, device=dev, dtype=torch.float32),
+                name="custom_478_face",
+            )
+            return fld.render_splats_cuda(180, 320, yaw_rad=yaw_rad, pitch_rad=pitch_rad, bg_rgb=(0.06, 0.08, 0.14), shading=False).detach().cpu().numpy()
+
+        v_rec = extracted.get("Viela_Cut1 (CloseUp)")
+        k_rec = extracted.get("Kaio_Cut1 (Frontal)")
+        e_rec = extracted.get("ORKAN_Eugene (Female)")
+
+        hybrid_img = np.zeros((180, 320, 3), dtype=np.float32)
+        custom_img = np.zeros((180, 320, 3), dtype=np.float32)
+        slider_morph_rmse = 0.0
+        if v_rec is not None and k_rec is not None:
+            # 1. Cross-Character 478-pt Hybrid (Viela 0.5 (+) Kaio 0.5)
+            n_min = min(len(v_rec["canon_pts3"]), len(k_rec["canon_pts3"]))
+            hyb_pts = 0.5 * v_rec["canon_pts3"][:n_min] + 0.5 * k_rec["canon_pts3"][:n_min]
+            hyb_col = 0.5 * v_rec["colors_rgb"][:n_min] + 0.5 * k_rec["colors_rgb"][:n_min]
+            hybrid_img = _render_478_face_cuda(hyb_pts, hyb_col, yaw_rad=0.36)
+
+            # 2. Live Slider-Modulated Character (Viela + Square Jaw + Upturned Eyes + Elongate + Cool Elf Tone!)
+            base_v_img = _render_478_face_cuda(v_rec["canon_pts3"], v_rec["colors_rgb"], yaw_rad=0.36)
+            mod_pts, mod_col = cls.apply_customization_sliders_3d(
+                v_rec["canon_pts3"], v_rec["colors_rgb"],
+                jaw_square=0.32, eye_slant=0.35, cheek_sculpt=-0.22, face_elongate=0.10, chroma_warmth=-0.30,
+            )
+            custom_img = _render_478_face_cuda(mod_pts, mod_col, yaw_rad=0.36)
+            slider_morph_rmse = float(np.sqrt(np.mean((base_v_img - custom_img) ** 2)))
+
+        # Build 2x3 Visual Proof Sheet!
+        def _mesh_tile(rec: Optional[Dict[str, Any]], title: str) -> np.ndarray:
+            if rec is None:
+                body = np.full((180, 320, 3), (18, 22, 32), dtype=np.uint8)
+            else:
+                vis = rec["bgr"].copy()
+                pts = rec["pts_px"]
+                for x, y in pts:
+                    cv2.circle(vis, (int(x), int(y)), 1, (75, 225, 255), -1)
+                # Highlight key structural customization contours (jaw, eyes, nose, mouth)
+                for j in (10, 152, 234, 454, 172, 397, 33, 133, 362, 263, 1, 61, 291):
+                    cv2.circle(vis, (int(pts[j, 0]), int(pts[j, 1])), 3, (90, 255, 160), -1)
+                body = cv2.resize(vis, (320, 180), interpolation=cv2.INTER_AREA)
+            bar = np.full((30, 320, 3), (16, 20, 32), dtype=np.uint8)
+            cv2.putText(bar, title, (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (235, 245, 255), 1, cv2.LINE_AA)
+            return np.vstack([bar, body])
+
+        # Panel 4: 12-Axis Customization Bar Chart comparing Viela vs Kaio vs Eugene!
+        chart = np.full((180, 320, 3), (14, 18, 28), dtype=np.uint8)
+        show_recs = [(v_rec, (220, 120, 255), "Viela"), (k_rec, (75, 210, 255), "Kaio"), (e_rec, (90, 255, 160), "Eugene")]
+        for ax_i in range(12):
+            bx = 12 + ax_i * 25
+            for r_i, (rc, col, _) in enumerate(show_recs):
+                if rc is None:
+                    continue
+                zi = float(z_mat[keys.index(rc["label"]), ax_i])
+                bh = int(np.clip(zi * 26.0, -58, 58))
+                y0 = 92
+                cv2.rectangle(chart, (bx + r_i * 6, min(y0, y0 - bh)), (bx + r_i * 6 + 5, max(y0, y0 - bh)), col, -1)
+        cv2.line(chart, (8, 92), (312, 92), (80, 95, 125), 1)
+        same_m = float(np.mean(same_pairs)) if same_pairs else 0.0
+        diff_m = float(np.mean(diff_pairs)) if diff_pairs else 0.0
+        cv2.putText(chart, f"Same={same_m:+.2f} vs Diff={diff_m:+.2f} (Margin={same_m - diff_m:+.2f})", (8, 170), cv2.FONT_HERSHEY_SIMPLEX, 0.36, (230, 240, 255), 1, cv2.LINE_AA)
+        cv2.putText(chart, "Mag=Viela  Cyn=Kaio  Grn=Eugene (12 Axes)", (8, 16), cv2.FONT_HERSHEY_SIMPLEX, 0.34, (200, 215, 240), 1, cv2.LINE_AA)
+        c_bar = np.full((30, 320, 3), (16, 20, 32), dtype=np.uint8)
+        cv2.putText(c_bar, "4. 12-Axis 3D Face Customization Codes", (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (235, 245, 255), 1, cv2.LINE_AA)
+        t4 = np.vstack([c_bar, chart])
+
+        def _f_tile(img_f: np.ndarray, title: str) -> np.ndarray:
+            bgr_t = cv2.cvtColor(np.clip(img_f * 255.0, 0, 255).astype(np.uint8), cv2.COLOR_RGB2BGR)
+            bar = np.full((30, 320, 3), (16, 20, 32), dtype=np.uint8)
+            cv2.putText(bar, title, (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.37, (235, 245, 255), 1, cv2.LINE_AA)
+            return np.vstack([bar, bgr_t])
+
+        proof_path = output_dir / "elysia_face_customization_rotor_proof.png"
+        cv2.imwrite(
+            str(proof_path),
+            np.vstack([
+                np.hstack([
+                    _mesh_tile(v_rec, "1. Viela 478-pt 3D Cage (AZERIA)"),
+                    _mesh_tile(k_rec, "2. Kaio 478-pt 3D Cage (AZERIA)"),
+                    _mesh_tile(e_rec, "3. Eugene 478-pt 3D Cage (ORKAN)"),
+                ]),
+                np.hstack([
+                    t4,
+                    _f_tile(hybrid_img, "5. 3DGS Hybrid: Viela 0.5 (+) Kaio 0.5"),
+                    _f_tile(custom_img, "6. 3DGS Sliders: Jaw+Slant+CoolChroma"),
+                ]),
+            ]),
+        )
+
+        return {
+            "schema": "elysia_478pt_facial_customization_scale_rotor_v1",
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "elapsed_s": round(time.perf_counter() - t0, 2),
+            "characters_extracted": len(extracted),
+            "customization_codes": {k: extracted[k]["code_dict"] for k in keys},
+            "identity_discrimination_3d_anatomy": {
+                "same_person_mean_cos": round(same_m, 4),
+                "diff_person_mean_cos": round(diff_m, 4),
+                "anatomical_discrimination_margin": round(same_m - diff_m, 4),
+                "pairwise_checks": pair_details,
+            },
+            "forward_3dgs_recreation": {
+                "hybrid_rotors_count": 478,
+                "triangles_used": 0,
+                "slider_modulation_pixel_rmse": round(slider_morph_rmse, 5),
+            },
+            "proof_sheet_png": str(proof_path),
+        }
+
+
+# =============================================================================
+# Cross-Style `D_style` Domain Classifier & Quantitative Rotorizability Auditor
+# (Photorealistic vs 3D Stylized vs 2D Cel Anime / Motion VFX — Zero Mixing!)
+# =============================================================================
+
+
+class CrossStyleRotorAuditEngine:
+    """
+    Separates rendering/aesthetic style (`D_style`) from physical/causal structure (`S4/S3`)
+    across heterogeneous videos (photorealistic live-action, cinematic 3D/AI drama, nature
+    fluid, 2D cel anime, stylized motion/VFX) and quantifies **exactly what percentage of
+    each video is rotorizable** across 5 concrete Scale-Rotor axes:
+      1. `D_style` 4-axis spectrum (`flat_cel_ratio`, `line_art_edge_ratio`,
+         `temporal_hold_ratio`, `chroma_saturation`) -> prevents style contamination!
+      2. 3D Depth Rotorizability (`Depth-Anything-V2-Small` CUDA relief & coherence).
+      3. Full-Body Kinematic Rotorizability (`PoseLandmarker Full` detection % + ROM %).
+      4. 478-pt Facial Customization Rotorizability (`FaceLandmarker` lock % + eye openness).
+      5. Action-Rhythm & Audio-Visual Coupling Rotorizability (`kinetic_burst`, `AV corr`,
+         `VariableDimensionGeometricRotor` captured variance %).
+    """
+
+    @staticmethod
+    def measure_style_spectrum(video_path: str, max_frames: int = 180) -> Dict[str, Any]:
+        """Measures the 4 orthogonal `D_style` physical invariants on any video."""
+        import cv2
+
+        cap = cv2.VideoCapture(video_path)
+        if not cap.isOpened():
+            raise FileNotFoundError(f"Cannot open video: {video_path}")
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
+        stride = max(1, total // max(20, min(max_frames, total)))
+
+        flat_l, edge_l, sat_l, hold_l, burst_l = [], [], [], [], []
+        prev_g = None
+        for fi in range(0, max(1, total - 2), stride):
+            cap.set(cv2.CAP_PROP_POS_FRAMES, fi)
+            ok, bgr = cap.read()
+            if not ok:
+                break
+            sm = cv2.resize(bgr, (256, 144), interpolation=cv2.INTER_AREA)
+            g = cv2.cvtColor(sm, cv2.COLOR_BGR2GRAY)
+            hsv = cv2.cvtColor(sm, cv2.COLOR_BGR2HSV)
+            # 1. Flat Cel-Shading Ratio: fraction of pixels with very small local gradient magnitude!
+            gx = cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3)
+            gy = cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3)
+            gmag = np.hypot(gx, gy)
+            flat_l.append(float(np.mean(gmag < 16.0)))
+            # 2. Dark Line-Art Edge Ratio: crisp strong edges that are ALSO dark ink pixels
+            canny = cv2.Canny(g, 80, 180) > 0
+            dark_edges = canny & (g < 85)
+            edge_l.append(float(np.mean(dark_edges)) / max(1e-4, float(np.mean(canny)) + 0.02))
+            # 3. Mean Chroma Saturation (vivid anime/stylized vs natural film)
+            sat_l.append(float(hsv[:, :, 1].mean()) / 255.0)
+
+            # Also check immediate next frame (fi+1) for On-Twos / On-Threes Limited-Animation Hold!
+            cap.set(cv2.CAP_PROP_POS_FRAMES, min(total - 1, fi + 1))
+            ok_n, bgr_n = cap.read()
+            if ok_n:
+                gn = cv2.cvtColor(cv2.resize(bgr_n, (256, 144)), cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
+                g0 = g.astype(np.float32) / 255.0
+                diff1 = float(np.mean(np.abs(gn - g0)))
+                hold_l.append(1.0 if diff1 < 0.008 else 0.0)
+            if prev_g is not None:
+                burst_l.append(float(np.mean(np.abs(g.astype(np.float32) / 255.0 - prev_g))))
+            prev_g = g.astype(np.float32) / 255.0
+        cap.release()
+
+        flat_m = float(np.mean(flat_l)) if flat_l else 0.0
+        edge_m = float(np.mean(edge_l)) if edge_l else 0.0
+        sat_m = float(np.mean(sat_l)) if sat_l else 0.0
+        hold_m = float(np.mean(hold_l)) if hold_l else 0.0
+        burst_arr = np.array(burst_l, dtype=np.float32) if burst_l else np.zeros(1, dtype=np.float32)
+        # Kinetic burstiness (peak / median motion — high in anime hit-stop / impact action!)
+        burst_ratio = float(np.percentile(burst_arr, 95) / max(1e-4, float(np.median(burst_arr))))
+
+        # Continuous stylization score in [0, 1]: 0 = Photorealistic, 1 = 2D Cel Anime / Stylized
+        stylization_index = float(
+            np.clip(
+                0.35 * max(0.0, (flat_m - 0.35) / 0.45)
+                + 0.25 * max(0.0, (edge_m - 0.15) / 0.45)
+                + 0.25 * hold_m
+                + 0.15 * max(0.0, (sat_m - 0.25) / 0.50),
+                0.0,
+                1.0,
+            )
+        )
+        if stylization_index >= 0.52 or hold_m >= 0.35:
+            style_regime = "2D_CEL_ANIME_OR_LIMITED_ANIMATION"
+        elif stylization_index >= 0.30:
+            style_regime = "STYLIZED_3D_OR_HYBRID_CG"
+        else:
+            style_regime = "PHOTOREALISTIC_OR_LIVE_ACTION"
+
+        return {
+            "style_regime": style_regime,
+            "stylization_index": round(stylization_index, 4),
+            "flat_cel_ratio": round(flat_m, 4),
+            "dark_line_art_ratio": round(edge_m, 4),
+            "temporal_hold_cadence_ratio": round(hold_m, 4),
+            "chroma_saturation": round(sat_m, 4),
+            "kinetic_burst_ratio": round(burst_ratio, 3),
+            "total_frames": total,
+            "fps": round(fps, 2),
+        }
+
+    @classmethod
+    def audit_video_rotorizability(
+        cls,
+        video_path: str,
+        label: str,
+        pose_model_path: str,
+        face_model_path: str,
+        n_samples: int = 24,
+    ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """
+        Comprehensive 5-axis Scale-Rotor audit on ANY video (photorealistic, 3D CG, 2D anime,
+        abstract/VFX): measures exactly what CAN be rotorized and where current sensors fail!
+        """
+        import cv2
+        import mediapipe as mp
+        from mediapipe.tasks import python as mpy
+        from mediapipe.tasks.python import vision
+        from core.physics.ga_rotor_field import VariableDimensionGeometricRotor
+
+        t0 = time.perf_counter()
+        style = cls.measure_style_spectrum(video_path, max_frames=120)
+
+        cap = cv2.VideoCapture(video_path)
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
+        idxs = np.linspace(5, max(6, total - 8), max(8, int(n_samples)), dtype=int)
+        frames_rgb, frames_bgr, valid_t = [], [], []
+        for fi in idxs:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(fi))
+            ok, bgr = cap.read()
+            if ok:
+                frames_bgr.append(bgr)
+                frames_rgb.append(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+                valid_t.append(float(fi) / fps)
+        cap.release()
+        ns = len(frames_rgb)
+
+        # 1. CUDA Batched Depth-Anything-V2-Small across all sampled frames
+        depth_maps, _ = AutonomousWorldDifferentiationEngine._estimate_depth_batch_cuda(frames_rgb, batch_size=8)
+        depth_stds = np.array([float(d.std()) for d in depth_maps], dtype=np.float32)
+
+        # 2. Full-Body PoseLandmarker & 478-pt FaceLandmarker Rotorizability Probes
+        pose_det = vision.PoseLandmarker.create_from_options(
+            vision.PoseLandmarkerOptions(
+                base_options=mpy.BaseOptions(model_asset_path=str(pose_model_path)),
+                running_mode=vision.RunningMode.IMAGE,
+                num_poses=1,
+                min_pose_detection_confidence=0.35,
+            )
+        )
+        face_det = vision.FaceLandmarker.create_from_options(
+            vision.FaceLandmarkerOptions(
+                base_options=mpy.BaseOptions(model_asset_path=str(face_model_path)),
+                running_mode=vision.RunningMode.IMAGE,
+                num_faces=1,
+                min_face_detection_confidence=0.35,
+            )
+        )
+
+        pose_hits = 0
+        pose_roms = []
+        face_hits = 0
+        eye_opens = []
+        best_pose_vis = None
+        best_face_vis = None
+        motion_s = np.zeros(ns, dtype=np.float32)
+        luma_s = np.zeros(ns, dtype=np.float32)
+        warm_s = np.zeros(ns, dtype=np.float32)
+
+        for i, rgb in enumerate(frames_rgb):
+            bgr = frames_bgr[i]
+            hh, ww, _ = rgb.shape
+            luma_s[i] = float(rgb.mean()) / 255.0
+            warm_s[i] = float((rgb[:, :, 0].astype(np.float32) - rgb[:, :, 2].astype(np.float32)).mean()) / 255.0
+            if i > 0:
+                motion_s[i] = float(np.mean(np.abs(rgb.astype(np.float32) - frames_rgb[i - 1].astype(np.float32)))) / 255.0
+
+            mp_img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+            pres = pose_det.detect(mp_img)
+            if pres.pose_landmarks and pres.pose_world_landmarks:
+                pose_hits += 1
+                w3 = np.array([[p.x, p.y, p.z] for p in pres.pose_world_landmarks[0]], dtype=np.float32)
+                anat = FullBodyKinematicAudioRotor._anatomical_audit_frame(w3)
+                pose_roms.append(anat["hinge_rom_valid_ratio"])
+                if best_pose_vis is None:
+                    vis = bgr.copy()
+                    px = np.array([[p.x * ww, p.y * hh] for p in pres.pose_landmarks[0]], dtype=np.float32)
+                    for a, b in FullBodyKinematicAudioRotor.BONE_EDGES:
+                        cv2.line(vis, (int(px[a, 0]), int(px[a, 1])), (int(px[b, 0]), int(px[b, 1])), (60, 225, 255), 2, cv2.LINE_AA)
+                    best_pose_vis = vis
+
+            frec = FacialCustomizationScaleRotor.extract_478_face_rotor(face_det, bgr)
+            if frec is not None:
+                face_hits += 1
+                eye_opens.append(frec["code_dict"]["eye_openness"])
+                if best_face_vis is None:
+                    vis_f = bgr.copy()
+                    for x, y in frec["pts_px"]:
+                        cv2.circle(vis_f, (int(x), int(y)), 1, (90, 255, 160), -1)
+                    best_face_vis = vis_f
+
+        pose_det.close()
+        face_det.close()
+
+        # 3. 4D + Variable Geometric Rotor Compressibility & Temporal Rhythm Audit
+        t_norm = np.linspace(0.0, 1.0, ns, dtype=np.float32)
+        base_4d = np.stack([luma_s, warm_s, depth_stds, t_norm], axis=1)
+        vd = VariableDimensionGeometricRotor(base_4d)
+        # Check spatio-temporal FFT spectral energy compactness (how well low-K rotors compress the motion!)
+        spec_energy = np.abs(np.fft.rfft(motion_s - motion_s.mean())) ** 2
+        top4_rhythm_energy = float(np.sum(np.sort(spec_energy)[::-1][:4]) / max(1e-8, float(np.sum(spec_energy))))
+
+        pose_rate = round(100.0 * pose_hits / max(1, ns), 1)
+        face_rate = round(100.0 * face_hits / max(1, ns), 1)
+        depth_ok = bool(float(depth_stds.mean()) >= 0.22)
+
+        controllable = []
+        limits = []
+        if depth_ok:
+            controllable.append(f"3D 깊이 볼륨 리프팅 (평균 깊이 기복 {depth_stds.mean():.2f})")
+        else:
+            limits.append("평면적 2D 구도로 3D 깊이 기복이 약함")
+        if top4_rhythm_energy >= 0.45:
+            controllable.append(f"시간 리듬·액션 로터 압축 (상위 4개 로터로 운동 에너지 {top4_rhythm_energy*100:.0f}% 포착)")
+        if pose_rate >= 40.0:
+            controllable.append(f"전신 33관절 골격 로터 ({pose_rate}% 프레임 추적, ROM 정합 {np.mean(pose_roms)*100:.0f}%)")
+        else:
+            limits.append(f"실사 기반 전신 포즈 감각기 한계 ({pose_rate}%만 검출 — 과장 구도/비인간/클로즈업)")
+        if face_rate >= 30.0:
+            controllable.append(f"478점 안면 커스터마이징 로터 ({face_rate}% 검출, 눈 개폐비 {np.mean(eye_opens):.2f})")
+        else:
+            limits.append(f"실사 기반 478점 안면 감각기 한계 ({face_rate}%만 검출 — 애니/비실사 안면 전용 감각기 필요)")
+
+        summary = {
+            "label": label,
+            "video_path": str(video_path),
+            "elapsed_s": round(time.perf_counter() - t0, 2),
+            "D_style_classification": style,
+            "rotorizability_scores": {
+                "depth_3d_mean_relief": round(float(depth_stds.mean()), 4),
+                "depth_3d_usable": depth_ok,
+                "fullbody_pose_lock_pct": pose_rate,
+                "fullbody_hinge_rom_pct": round(float(np.mean(pose_roms)) * 100.0, 1) if pose_roms else 0.0,
+                "face_478_lock_pct": face_rate,
+                "measured_eye_openness": round(float(np.mean(eye_opens)), 4) if eye_opens else 0.0,
+                "temporal_top4_rotor_energy_pct": round(top4_rhythm_energy * 100.0, 1),
+            },
+            "controllable_ground_ko": controllable,
+            "epistemic_limits_ko": limits,
+        }
+        visuals = {
+            "mid_bgr": frames_bgr[ns // 2],
+            "mid_depth": depth_maps[ns // 2],
+            "best_pose_bgr": best_pose_vis if best_pose_vis is not None else frames_bgr[ns // 3],
+            "best_face_bgr": best_face_vis if best_face_vis is not None else frames_bgr[(2 * ns) // 3],
+        }
+        return summary, visuals
+
+    @classmethod
+    def run_cross_style_audit_suite(
+        cls,
+        new_clips: List[Tuple[str, str]],
+        reference_clips: List[Tuple[str, str]],
+        pose_model_path: str,
+        face_model_path: str,
+        output_dir: Path,
+    ) -> Dict[str, Any]:
+        import cv2
+
+        t0 = time.perf_counter()
+        output_dir.mkdir(parents=True, exist_ok=True)
+        detailed_reports = []
+        vis_rows = []
+        for lbl, vp in new_clips:
+            if not Path(vp).is_file():
+                continue
+            rep, vis = cls.audit_video_rotorizability(vp, lbl, pose_model_path, face_model_path, n_samples=20)
+            detailed_reports.append(rep)
+            dep_bgr = cv2.applyColorMap(np.clip(vis["mid_depth"] * 255.0, 0, 255).astype(np.uint8), cv2.COLORMAP_INFERNO)
+
+            def _t(img_b: np.ndarray, ttl: str) -> np.ndarray:
+                sm = cv2.resize(img_b, (320, 180), interpolation=cv2.INTER_AREA)
+                bar = np.full((30, 320, 3), (16, 20, 32), dtype=np.uint8)
+                cv2.putText(bar, ttl, (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.37, (235, 245, 255), 1, cv2.LINE_AA)
+                return np.vstack([bar, sm])
+
+            rs = rep["rotorizability_scores"]
+            st = rep["D_style_classification"]
+            vis_rows.append(
+                np.hstack([
+                    _t(vis["mid_bgr"], f"{lbl} [{st['style_regime'][:14]} idx={st['stylization_index']:.2f}]"),
+                    _t(dep_bgr, f"3D Depth Relief={rs['depth_3d_mean_relief']:.2f} | Rhythm={rs['temporal_top4_rotor_energy_pct']}%"),
+                    _t(vis["best_pose_bgr"], f"Pose={rs['fullbody_pose_lock_pct']}% | Face478={rs['face_478_lock_pct']}%"),
+                ])
+            )
+
+        # Measure `D_style` on existing photorealistic / nature reference clips for direct contrast!
+        ref_styles = []
+        for lbl, vp in reference_clips:
+            if Path(vp).is_file():
+                ref_styles.append({"label": lbl, **cls.measure_style_spectrum(vp, max_frames=80)})
+
+        proof_path = output_dir / "elysia_cross_style_rotor_audit_proof.png"
+        if vis_rows:
+            cv2.imwrite(str(proof_path), np.vstack(vis_rows))
+
+        return {
+            "schema": "elysia_cross_style_rotorizability_audit_v1",
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "elapsed_s": round(time.perf_counter() - t0, 2),
+            "new_videos_detailed_audit": detailed_reports,
+            "reference_domains_D_style_baseline": ref_styles,
+            "proof_sheet_png": str(proof_path),
+        }
