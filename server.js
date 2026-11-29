@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const dns = require('node:dns').promises;
 const net = require('node:net');
-const { spawn } = require('node:child_process');
+const { spawn, execFile } = require('node:child_process');
 const { URL } = require('node:url');
 
 const PORT = Number(process.env.PORT || 3000);
