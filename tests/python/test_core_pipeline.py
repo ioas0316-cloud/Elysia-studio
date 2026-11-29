@@ -1883,6 +1883,35 @@ def test_reversible_causal_stratifier_contract() -> None:
         print("[PASS] ReversibleCausalStratifier Import Contract")
 
 
+def test_unified_concept_rotor_protocol_contract() -> None:
+    import json
+    rep = Path(__file__).resolve().parents[2] / "data" / "open_sandbox" / "cognitive_world" / "elysia_concept_rotor_protocol_report.json"
+    if rep.exists():
+        data = json.loads(rep.read_text(encoding="utf-8"))
+        assert data["status"] == "ok"
+        doms = data["domains"]
+        assert set(doms.keys()) == {"env_nature", "person_dance", "skill_orkan", "building_tool"}
+        for cid, m in doms.items():
+            # Continuous Forward & Rewind trajectories BOTH beat static EnvMap and save >= 70% EnvMap compute!
+            assert m["forward_trajectory_psnr_db"] >= 18.0, f"{cid} fwd psnr too low"
+            assert m["rewind_trajectory_psnr_db"] >= 18.0, f"{cid} rew psnr too low"
+            assert m["dynamic_gain_over_static_db"] > 0.0, f"{cid} no dynamic gain"
+            assert m["env_map_static_compute_saved_pct"] >= 70.0, f"{cid} static env savings too low"
+        assert data["causal_field_sync"]["voxels"] == 5
+        assert data["causal_field_sync"]["beams"] == 4
+        print(
+            f"[PASS] UnifiedConceptRotorProtocol 4-Domain Fwd/Rew "
+            f"(nature={doms['env_nature']['forward_trajectory_psnr_db']}/{doms['env_nature']['rewind_trajectory_psnr_db']}dB, "
+            f"person={doms['person_dance']['forward_trajectory_psnr_db']}dB, "
+            f"skill={doms['skill_orkan']['forward_trajectory_psnr_db']}dB, "
+            f"tool={doms['building_tool']['forward_trajectory_psnr_db']}dB)"
+        )
+    else:
+        from core.orchestration.unified_concept_rotor_protocol import UnifiedConceptRotorProtocol
+        assert UnifiedConceptRotorProtocol is not None
+        print("[PASS] UnifiedConceptRotorProtocol Import Contract")
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -1906,6 +1935,7 @@ def main() -> int:
     test_rotor_world_4d_motor_algebra()
     test_blender_ffmpeg_fractal_distillation_contract()
     test_reversible_causal_stratifier_contract()
+    test_unified_concept_rotor_protocol_contract()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
