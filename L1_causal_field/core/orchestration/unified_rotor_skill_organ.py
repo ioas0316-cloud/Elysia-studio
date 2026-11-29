@@ -80,10 +80,41 @@ class UnifiedRotorSkillOrgan:
             "purpose_ko": "외부 글과 세계 지식을 전제·기제·결과·경계의 인지 도구로 소화해 다른 문제에 적용",
             "canvas_target": "mind_drawer:learn",
         },
+        {
+            "id": "multiscale_spine",
+            "name_ko": "미시⇄중시⇄거시 통합 스케일 척추",
+            "organ_ko": "단일 프랙탈 ScaleNode · SO(8) · Zero-LLM",
+            "purpose_ko": "거시(세계·빛·의도)⇄중시(33관절·개체·행동)⇄미시(478안면·알베도/반사·형태소·음성)를 하나의 ScaleNode 트리와 기하곱으로 일괄 결합",
+            "canvas_target": "dynamic_engine:game_engine",
+        },
     ]
 
+    _SKILL_TO_SPINE_NODE: Dict[str, tuple] = {
+        "lens_focus": ("macro::world_light", 0, 1, 24.0),
+        "macro_rotor": ("macro::world_space", 0, 2, 30.0),
+        "motion_boundary": ("meso::body_skeleton", 1, 2, 22.0),
+        "universal_form": ("macro::intent_realm", 2, 3, 28.0),
+        "world_canvas": ("macro::world_light", 0, 1, 36.0),
+        "primitive_layer_cognition": ("meso::subject_entity", 1, 3, 20.0),
+        "self_study": ("macro::intent_realm", 2, 4, 18.0),
+        "multiscale_spine": ("macro::intent_realm", 2, 3, 30.0),
+    }
+
     def __init__(self) -> None:
+        self._multiscale_spine: Optional[Any] = None
+        self.last_spine_coupling: Optional[Dict[str, Any]] = None
         self.reset()
+
+    def _get_multiscale_spine(self) -> Any:
+        if self._multiscale_spine is None:
+            from pathlib import Path
+            ws = Path(__file__).resolve().parents[3]
+            try:
+                from core.orchestration.unified_multiscale_rotor_spine import UnifiedMultiScaleRotorSpine
+            except Exception:
+                from L1_causal_field.core.orchestration.unified_multiscale_rotor_spine import UnifiedMultiScaleRotorSpine
+            self._multiscale_spine = UnifiedMultiScaleRotorSpine(ws)
+        return self._multiscale_spine
 
     def reset(self) -> None:
         self.active_lens_stance: str = "균형 관측 구도"
@@ -100,6 +131,7 @@ class UnifiedRotorSkillOrgan:
             "active_macro_axis": self.active_macro_axis,
             "active_causal_order": self.active_causal_order,
             "boundary_awareness_ko": self.boundary_awareness_ko,
+            "multiscale_spine": self.last_spine_coupling,
             "last_invocation": self.last_invocation,
             "invocation_history": list(self.invocation_history[-16:]),
             "skill_usage_counts": dict(self.skill_usage_counts),
@@ -130,6 +162,9 @@ class UnifiedRotorSkillOrgan:
         txt = (message or "").strip()
         if not txt:
             return None
+
+        if re.search(r"(통합\s*척추|미시.*중시.*거시|프랙탈\s*척추|스케일\s*노드|zero.?llm)", txt, re.I):
+            return {"skill_id": "multiscale_spine", "params": {"utterance": txt}}
 
         if re.search(r"(거시\s*로터|거시\s*구조|전체\s*구조|구조\s*계층|아키텍처|탭\s*정리|통합\s*로터|스킬화|인지\s*정보)", txt, re.I):
             order = "inverse_abduction" if re.search(r"(역산|거꾸로|결과.*원인)", txt) else (
@@ -470,6 +505,25 @@ class UnifiedRotorSkillOrgan:
                 boundary_ko = "표면 털 무늬나 픽셀 색감보다 먼저 뼈대(작대기)·부피(동그라미)·지지면(네모)의 구조 관계로 대상을 판별해."
                 changed_ko = f"원시 도형 레이어 인지 가동 ({dec['entity_label_ko']} · {dec['regime_ko']})"
 
+        elif sid == "multiscale_spine":
+            spine = self._get_multiscale_spine()
+            utt = str(p.get("utterance") or p.get("intent_text") or "기존 관측 사이에 모순이 드러나면 새 렌즈로 재관측해줘")
+            try:
+                intent_res = spine.ingest_korean_intent(utt)
+            except Exception:
+                intent_res = {"predicted_realm": "인지·인과", "predicted_effect": "통합 척추 재관측", "response_ko": ""}
+            rot_l = spine.rotate_and_propagate("macro::world_light", 0, 1, float(p.get("light_angle_deg", 35.0)))
+            rot_i = spine.rotate_and_propagate("macro::intent_realm", 2, 3, float(p.get("intent_angle_deg", 28.0)))
+            cyc = spine.step_cycle()
+            perceived_ko = f"단일 프랙탈 ScaleNode 11개(거시⇄중시⇄미시)를 '{intent_res['predicted_realm']}' 축으로 일괄 회전·결합했어."
+            boundary_ko = f"피부 알베도·골격 비율(B_ice) 불변 오차 {rot_l['albedo_b_ice_invariance_err']}, 동결 얼음 노드 {cyc['frozen_static_ice_nodes']}개는 중복 연산을 건너뛰었어."
+            changed_ko = f"통합 척추 일괄 전파 (CausalField {cyc['causal_field_sync']['voxels']}복셀 · {cyc['causal_field_sync']['beams']}빔)"
+            spoken_ko = intent_res.get("response_ko") or (
+                f"미시·중시·거시 전체를 하나의 ScaleNode 트리 위에서 함께 돌렸어. "
+                f"거시 조명과 의도를 회전해도 변하지 말아야 할 정적 뼈대(알베도·골격)는 오차 0으로 유지되면서 반사광·자세·음성·인과 행동이 한꺼번에 연동돼."
+            )
+            structural_snapshot = {"zero_llm_intent": intent_res, "light_reclass": rot_l, "intent_cascade": rot_i, "cycle": cyc}
+
         else:  # self_study
             tool_count = len(getattr(getattr(companion, "tool_forge", None), "tools", [])) if companion else 0
             concept_count = len(getattr(companion, "concepts", {})) if companion else 0
@@ -481,6 +535,25 @@ class UnifiedRotorSkillOrgan:
                 "새로운 글이나 원리를 들려주면 또 하나의 살아 있는 도구로 소화해 둘게."
             )
             structural_snapshot = {"concept_count": concept_count, "tool_count": tool_count}
+
+        # CONVERGENCE: Route EVERY skill actuation through the SINGLE shared UnifiedMultiScaleRotorSpine!
+        try:
+            spine = self._get_multiscale_spine()
+            node_id, ax_a, ax_b, ang = self._SKILL_TO_SPINE_NODE.get(sid, ("macro::world_space", 0, 1, 20.0))
+            rot_res = spine.rotate_and_propagate(node_id, ax_a, ax_b, ang)
+            cyc_res = spine.step_cycle()
+            self.last_spine_coupling = {
+                "source_node": node_id,
+                "so8_orthogonality_err": rot_res["so8_orthogonality_err"],
+                "albedo_b_ice_invariance_err": rot_res["albedo_b_ice_invariance_err"],
+                "total_nodes": cyc_res["total_nodes"],
+                "awake_nodes": cyc_res["awake_nodes"],
+                "frozen_static_ice_nodes": cyc_res["frozen_static_ice_nodes"],
+                "causal_field_sync": cyc_res["causal_field_sync"],
+            }
+            structural_snapshot["multiscale_spine_coupling"] = self.last_spine_coupling
+        except Exception:
+            pass
 
         self.skill_usage_counts[sid] = self.skill_usage_counts.get(sid, 0) + 1
         record = {
@@ -524,6 +597,7 @@ class UnifiedRotorSkillOrgan:
             "active_macro_axis": self.active_macro_axis,
             "active_causal_order": self.active_causal_order,
             "boundary_awareness_ko": self.boundary_awareness_ko,
+            "multiscale_spine": self.last_spine_coupling,
             "last_invocation": self.last_invocation,
             "recent_invocations": list(self.invocation_history[-6:][::-1]),
             "skills": [

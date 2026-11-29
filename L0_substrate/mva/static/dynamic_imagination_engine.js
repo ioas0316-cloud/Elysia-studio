@@ -2928,7 +2928,24 @@
     }
   }
 
+  async function syncUnifiedSpineToCanvas(utterance = '') {
+    try {
+      const resp = utterance
+        ? await fetch('/api/unified-spine/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ utterance, light_angle_deg: 35, intent_angle_deg: 28 }),
+          })
+        : await fetch('/api/unified-spine/state');
+      const d = await resp.json();
+      if (d && d.status === 'ok' && d.unified_spine) {
+        state.unifiedSpine = d.unified_spine;
+      }
+    } catch {}
+  }
+
   async function syncGameEngineToServer(bakeFlag) {
+    if (!state.unifiedSpine) syncUnifiedSpineToCanvas();
     const ge = state.gameEngine;
     const p = ge.perf;
     const srcType = state.streamKind === 'video'
@@ -3200,11 +3217,15 @@
       ctx.lineWidth = 1.2;
       ctx.strokeRect(vx, vy, vw, vh);
 
-      // Drive Column 3 3D actor directly from the most salient real tracked entity (even when OCCLUDED_MENTAL!)
+      // Drive Column 3 3D actor directly from UnifiedMultiScaleRotorSpine + live tracked entity!
       if (pm.tracks.length > 0) {
         const lead = pm.tracks[0];
         state.sceneKeyX = clamp((lead.cx - 0.5) * 1.5, -0.85, 0.85);
-        state.gameEngine.spineLean = clamp(lead.vx * 18.0, -0.22, 0.22);
+        const spBody = state.unifiedSpine && state.unifiedSpine.all_scale_nodes && state.unifiedSpine.all_scale_nodes['meso::body_skeleton'];
+        const realTiltRad = spBody && spBody.payload && typeof spBody.payload.spine_tilt_deg === 'number'
+          ? (spBody.payload.spine_tilt_deg * Math.PI) / 180.0
+          : 0.0;
+        state.gameEngine.spineLean = clamp(lead.vx * 14.0 + realTiltRad * 0.65, -0.26, 0.26);
       }
 
       // Live Empirical Telemetry below viewport (100% measured from the currently playing video!)
@@ -3230,11 +3251,15 @@
         infoY + 32
       );
       ctx.fillStyle = '#fde68a';
-      ctx.fillText(
-        `거시→미시 조광·윤슬 필터: 광량비 ${pm.lightGain.toFixed(2)}x · 기울기 분산 억제 ${pm.dispersionSuppressedTiles}타일 · GPU VRAM 32B 유니폼 직결`,
-        10,
-        infoY + 48
-      );
+      const us = state.unifiedSpine;
+      const usNodes = us && us.all_scale_nodes ? us.all_scale_nodes : null;
+      const usFace = usNodes && usNodes['micro::face_landmarks'] && usNodes['micro::face_landmarks'].payload;
+      const usBody = usNodes && usNodes['meso::body_skeleton'] && usNodes['meso::body_skeleton'].payload;
+      const usCycle = us && (us.unified_cycle_state || us.cycle);
+      const spineLine = usCycle
+        ? `통합 척추 직결: 거시⇄중시(Pose ${usBody?.pose_frames_detected || '연동'})⇄미시(Face478 ${usFace?.face_478_frames_detected || '연동'}·알베도Ice=0) · ${usCycle.causal_field_sync?.voxels || 11}복셀/${usCycle.causal_field_sync?.beams || 15}빔`
+        : `거시→미시 조광·윤슬 필터: 광량비 ${pm.lightGain.toFixed(2)}x · 기울기 분산 억제 ${pm.dispersionSuppressedTiles}타일 · GPU VRAM 32B 유니폼 직결`;
+      ctx.fillText(spineLine, 10, infoY + 48);
       ctx.restore();
     } else if (ge.mode4k) {
       const f4 = ge.field4k;

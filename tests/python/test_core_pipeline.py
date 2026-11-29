@@ -1587,7 +1587,7 @@ def test_unified_rotor_skill_organ():
         comp = LivingCompanionField(memory_path=mem_file, auto_persist=True)
         s0 = comp.get_state()
         assert "rotor_skills" in s0
-        assert len(s0["rotor_skills"]["skills"]) == 7
+        assert len(s0["rotor_skills"]["skills"]) == 8
 
         # 0. PrimitiveLayerStructureOrgan (Mocap ⊗ Blender ⊗ Visual Hierarchy via Stick/Circle/Square)
         from core.topology.causal_scale_rotor import PrimitiveLayerStructureOrgan
@@ -1776,10 +1776,20 @@ def test_unified_multiscale_rotor_spine():
     assert cyc["causal_field_sync"]["beams"] >= 14
     assert len(cyc["horizontal_vector_connectivity"]) == 5
 
+    # 4. Convergence Proof: UnifiedRotorSkillOrgan routes EVERY skill through the shared UnifiedMultiScaleRotorSpine!
+    from core.orchestration.unified_rotor_skill_organ import UnifiedRotorSkillOrgan
+    org = UnifiedRotorSkillOrgan()
+    sk_res = org.invoke_skill("multiscale_spine", params={"utterance": "하늘에 먹구름이 모이고 바람이 거세지면?"})
+    mc = sk_res["structural_snapshot"]["multiscale_spine_coupling"]
+    assert mc["albedo_b_ice_invariance_err"] == 0.0
+    assert mc["total_nodes"] == 11
+    assert org.get_public_state()["multiscale_spine"]["causal_field_sync"]["voxels"] == 11
+
     print(
-        f"[PASS] UnifiedMultiScaleRotorSpine (nodes={cyc['total_nodes']}, "
+        f"[PASS] UnifiedMultiScaleRotorSpine + SkillOrgan Convergence (nodes={cyc['total_nodes']}, "
         f"voxels={cyc['causal_field_sync']['voxels']}, beams={cyc['causal_field_sync']['beams']}, "
-        f"albedo_ice_err={rot_l['albedo_b_ice_invariance_err']}, so8_err={rot_l['so8_orthogonality_err']})"
+        f"albedo_ice_err={rot_l['albedo_b_ice_invariance_err']}, so8_err={rot_l['so8_orthogonality_err']}, "
+        f"skills_converged={len(org.get_public_state()['skills'])})"
     )
 
 
