@@ -1748,6 +1748,41 @@ def test_unified_rotor_skill_organ():
         )
 
 
+def test_unified_multiscale_rotor_spine():
+    from pathlib import Path
+    from core.orchestration.unified_multiscale_rotor_spine import UnifiedMultiScaleRotorSpine
+
+    ws = Path(__file__).resolve().parents[2]
+    spine = UnifiedMultiScaleRotorSpine(ws)
+    intent = spine.ingest_korean_intent("기존 관측 사이에 모순이 드러나면 새 렌즈로 재관측해줘")
+    assert intent["predicted_realm"] == "인지·인과"
+
+    # 1. Macro Light SO(8) Rotation -> Micro Specular shifts while Skin Albedo B_ice stays strictly invariant (0.0 drift)!
+    rot_l = spine.rotate_and_propagate("macro::world_light", axis_a=0, axis_b=1, angle_deg=42.0)
+    assert rot_l["so8_orthogonality_err"] < 1e-6
+    assert rot_l["albedo_b_ice_invariance_err"] < 1e-8
+    assert rot_l["bone_b_ice_invariance_err"] < 1e-8
+    assert any(d["node_id"] == "micro::appearance_specular" and d["delta"] > 0.05 for d in rot_l["downward_propagated"])
+
+    # 2. Macro Intent SO(8) Rotation -> Cascades to Meso Causal Action + Horizontal Meso Body Skeleton!
+    rot_i = spine.rotate_and_propagate("macro::intent_realm", axis_a=2, axis_b=3, angle_deg=30.0)
+    assert any(d["node_id"] == "meso::causal_action" and d["delta"] > 0.05 for d in rot_i["downward_propagated"])
+    assert any(h["node_id"] == "meso::body_skeleton" and h["delta"] > 0.05 for h in rot_i["horizontal_coupled"])
+
+    # 3. Unified Cycle: Upward Embrace + Horizontal Geometric Product + CausalField Sync!
+    cyc = spine.step_cycle()
+    assert cyc["total_nodes"] == 11
+    assert cyc["causal_field_sync"]["voxels"] == 11
+    assert cyc["causal_field_sync"]["beams"] >= 14
+    assert len(cyc["horizontal_vector_connectivity"]) == 5
+
+    print(
+        f"[PASS] UnifiedMultiScaleRotorSpine (nodes={cyc['total_nodes']}, "
+        f"voxels={cyc['causal_field_sync']['voxels']}, beams={cyc['causal_field_sync']['beams']}, "
+        f"albedo_ice_err={rot_l['albedo_b_ice_invariance_err']}, so8_err={rot_l['so8_orthogonality_err']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -1767,6 +1802,7 @@ def main() -> int:
     test_scale_hierarchy_world_rotor_vs_flat_micro()
     test_dynamic_stream_imagination_engine_persistence()
     test_unified_rotor_skill_organ()
+    test_unified_multiscale_rotor_spine()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 

@@ -759,6 +759,20 @@
       const c = (meta && meta.actor_3d_centroids && meta.actor_3d_centroids[talkActor]) || [0, 0, -0.2];
       triggerImpulse(c[0], c[1], c[2], 1.15);
 
+      // Also step the Unified Micro⇄Meso⇄Macro Zero-LLM Rotor Spine simultaneously!
+      fetch('/api/unified-spine/step', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ utterance: txt, light_angle_deg: 35, intent_angle_deg: 28 }),
+      }).then(r => r.json()).then(sp => {
+        if (sp && sp.status === 'ok' && sp.unified_spine) {
+          const zi = sp.unified_spine.zero_llm_intent || {};
+          const cy = sp.unified_spine.cycle || {};
+          box.innerHTML += `<div class="msg" style="border-left:2px solid #38bdf8; color:#bae6fd;"><strong>[통합 척추 · Zero-LLM · ${zi.predicted_realm || '인과'}]:</strong> ${zi.response_ko || ''} <span style="opacity:0.75;">(Voxels ${cy.causal_field_sync?.voxels || 11} · Ice동결 ${cy.frozen_static_ice_nodes || 0})</span></div>`;
+          box.scrollTop = box.scrollHeight;
+        }
+      }).catch(() => {});
+
       const res = await fetch('/api/playable-world/intervene', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

@@ -3127,6 +3127,7 @@ def main() -> None:
     parser.add_argument("--vector-bivector-prove", action="store_true", help="Prove functional utility of Vector-Connectivity Geometric Product (T04 reversal) + Zero-RAM Attention Bivector SO(16) Rotors")
     parser.add_argument("--graduate-llm", action="store_true", help="One-shot absorb S0->S4 hierarchy & Korean causal rotors from SSD LLMs into compact Static Ice crystal & verify strict Zero-LLM runtime")
     parser.add_argument("--zero-llm-ask", type=str, default="", help="Run a Korean causal query directly through the distilled Zero-LLM Scale-Rotor crystal (zero transformers/torch)")
+    parser.add_argument("--unified-spine", type=str, nargs="?", const="기존 관측 사이에 모순이 드러나면 새 렌즈로 재관측하고 빛 방향을 바꿔줘", default="", help="Run the single unified Micro<->Meso<->Macro ScaleNode Rotor Spine across real video + Zero-LLM Korean intent + SO(8) cross-scale propagation")
     parser.add_argument("--persona-label", type=str, default="남성적 저음 억양 × 부드러운 여성 어법")
     parser.add_argument("--vertical-axis", type=float, default=0.52)
     parser.add_argument("--horizontal-axis", type=float, default=-0.35)
@@ -3142,6 +3143,13 @@ def main() -> None:
     parser.add_argument("--law-damping-knob", type=float, default=0.0)
     parser.add_argument("--skip-whisper", action="store_true")
     args = parser.parse_args()
+
+    if args.unified_spine:
+        from core.orchestration.unified_multiscale_rotor_spine import UnifiedMultiScaleRotorSpine
+        rep = UnifiedMultiScaleRotorSpine.run_unified_live_demo(WORKSPACE_ROOT, utterance=args.unified_spine)
+        _save_json(COGNITIVE_WORLD_DIR / "elysia_unified_spine_state.json", rep)
+        print(json.dumps(rep, ensure_ascii=False, indent=2, default=str))
+        return
 
     if args.graduate_llm:
         from core.orchestration.llm_graduation_rotor import OneShotLLMHierarchyCrystallizer

@@ -6227,6 +6227,51 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (method === 'GET' && pathname === '/api/unified-spine/state') {
+      const spPath = path.join(ROOT_DIR, 'data', 'open_sandbox', 'unified_spine', 'elysia_unified_spine_state.json');
+      try {
+        const state = fs.existsSync(spPath) ? JSON.parse(fs.readFileSync(spPath, 'utf8')) : null;
+        return sendJson(res, 200, { status: 'ok', unified_spine: state });
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err instanceof Error ? err.message : 'unified spine read failed' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/unified-spine/step') {
+      const body = await readJsonBody(req);
+      const utterance = String((body && body.utterance) || '기존 관측 사이에 모순이 드러나면 새 렌즈로 재관측해줘');
+      const lightAngle = Number((body && body.light_angle_deg) ?? 35.0);
+      const intentAngle = Number((body && body.intent_angle_deg) ?? 28.0);
+      try {
+        const pyCode = [
+          'import json, sys',
+          "sys.path.insert(0, r'L1_causal_field')",
+          'from pathlib import Path',
+          'from core.orchestration.unified_multiscale_rotor_spine import UnifiedMultiScaleRotorSpine',
+          "spine = UnifiedMultiScaleRotorSpine(Path('.'))",
+          'res_i = spine.ingest_korean_intent(sys.argv[1])',
+          'rot_l = spine.rotate_and_propagate("macro::world_light", 0, 1, float(sys.argv[2]))',
+          'rot_m = spine.rotate_and_propagate("macro::intent_realm", 2, 3, float(sys.argv[3]))',
+          'cyc = spine.step_cycle()',
+          'print(json.dumps({"zero_llm_intent": res_i, "light_reclass": rot_l, "intent_cascade": rot_m, "cycle": cyc}, ensure_ascii=False))',
+        ].join('; ');
+        const out = await new Promise((resolve, reject) => {
+          execFile(
+            PYTHON_BIN,
+            ['-c', pyCode, utterance, String(lightAngle), String(intentAngle)],
+            { cwd: ROOT_DIR, timeout: 30000, maxBuffer: 4 * 1024 * 1024 },
+            (err, stdout, stderr) => {
+              if (err) return reject(new Error(stderr || err.message));
+              try { resolve(JSON.parse(stdout)); } catch (pErr) { reject(new Error(`Invalid JSON: ${pErr.message}`)); }
+            }
+          );
+        });
+        return sendJson(res, 200, { status: 'ok', unified_spine: out });
+      } catch (err) {
+        return sendJson(res, 502, { status: 'error', message: err instanceof Error ? err.message : 'unified spine step failed' });
+      }
+    }
+
     if (method === 'GET' && pathname === '/story-world') {
       const htmlPath = path.join(ROOT_DIR, 'L0_substrate', 'mva', 'static', 'story_world.html');
       if (fs.existsSync(htmlPath)) {
