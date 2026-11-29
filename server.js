@@ -6253,13 +6253,13 @@ const server = http.createServer(async (req, res) => {
           'rot_l = spine.rotate_and_propagate("macro::world_light", 0, 1, float(sys.argv[2]))',
           'rot_m = spine.rotate_and_propagate("macro::intent_realm", 2, 3, float(sys.argv[3]))',
           'cyc = spine.step_cycle()',
-          'print(json.dumps({"zero_llm_intent": res_i, "light_reclass": rot_l, "intent_cascade": rot_m, "cycle": cyc}, ensure_ascii=False))',
+          'print(json.dumps({"zero_llm_intent": res_i, "light_reclass": rot_l, "intent_cascade": rot_m, "cycle": cyc}, ensure_ascii=True))',
         ].join('; ');
         const out = await new Promise((resolve, reject) => {
           execFile(
             PYTHON_BIN,
             ['-c', pyCode, utterance, String(lightAngle), String(intentAngle)],
-            { cwd: ROOT_DIR, timeout: 30000, maxBuffer: 4 * 1024 * 1024 },
+            { cwd: ROOT_DIR, timeout: 30000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } },
             (err, stdout, stderr) => {
               if (err) return reject(new Error(stderr || err.message));
               try { resolve(JSON.parse(stdout)); } catch (pErr) { reject(new Error(`Invalid JSON: ${pErr.message}`)); }
