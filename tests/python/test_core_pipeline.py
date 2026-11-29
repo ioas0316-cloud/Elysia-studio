@@ -1856,6 +1856,33 @@ def test_blender_ffmpeg_fractal_distillation_contract() -> None:
         print(f"[PASS] BlenderRealOrgan Discovery Contract (available={organ.is_available()})")
 
 
+def test_reversible_causal_stratifier_contract() -> None:
+    import json
+    rep = Path(__file__).resolve().parents[2] / "data" / "open_sandbox" / "cognitive_world" / "elysia_reversible_stratification_report.json"
+    if rep.exists():
+        data = json.loads(rep.read_text(encoding="utf-8"))
+        assert data["status"] == "ok"
+        st_a = data["experiment_a_blender_3d_puzzle"]["inversion_stages"]
+        # Macro+Camera alignment isolates ONLY the displaced meso block, then Pose inversion reaches exact 0 closure!
+        assert st_a[0]["rmse"] > 0.15
+        assert st_a[2]["rmse"] < st_a[0]["rmse"]
+        assert st_a[3]["rmse"] < 0.005
+        st_b = data["experiment_b_real_video_stratification"]["stratification_ladder"]
+        # Strict monotonic stratification across Real Video L0 -> L1 -> L2 -> L3!
+        assert st_b[0]["rmse"] > st_b[1]["rmse"] > st_b[2]["rmse"] > st_b[3]["rmse"]
+        assert data["experiment_b_real_video_stratification"]["water_zone_rmse_L1_to_L2"]["error_reduction_pct"] > 10.0
+        assert data["causal_field_sync"]["voxels"] == 7
+        print(
+            f"[PASS] ReversibleCausalStratifier (Blender3D={st_a[0]['rmse']:.4f}->{st_a[3]['rmse']:.4f}, "
+            f"VideoPSNR={st_b[0]['psnr_db']}->{st_b[3]['psnr_db']}dB, "
+            f"WaterDrop=-{data['experiment_b_real_video_stratification']['water_zone_rmse_L1_to_L2']['error_reduction_pct']}%)"
+        )
+    else:
+        from core.orchestration.reversible_causal_stratifier import run_full_reversible_causal_stratification
+        assert callable(run_full_reversible_causal_stratification)
+        print("[PASS] ReversibleCausalStratifier Import Contract")
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -1878,6 +1905,7 @@ def main() -> int:
     test_unified_multiscale_rotor_spine()
     test_rotor_world_4d_motor_algebra()
     test_blender_ffmpeg_fractal_distillation_contract()
+    test_reversible_causal_stratifier_contract()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 

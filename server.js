@@ -6200,6 +6200,14 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { status: 'error', message: 'Blender fractal distillation ledger not generated yet' });
     }
 
+    if (method === 'GET' && pathname === '/api/reversible-stratification') {
+      const rPath = path.join(ROOT_DIR, 'data', 'open_sandbox', 'cognitive_world', 'elysia_reversible_stratification_report.json');
+      if (fs.existsSync(rPath)) {
+        return sendJson(res, 200, JSON.parse(fs.readFileSync(rPath, 'utf8')));
+      }
+      return sendJson(res, 404, { status: 'error', message: 'Reversible stratification report not generated yet' });
+    }
+
     if (method === 'GET' && pathname === '/api/world-5d/state') {
       const mode = parsed.searchParams.get('mode') || 'azeria';
       const metaPath = mode === 'game_map'
