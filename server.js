@@ -17,6 +17,7 @@ const { URL } = require('node:url');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = '0.0.0.0';
+const ROOT_DIR = __dirname;
 const STATIC_DIR = path.resolve(__dirname, 'L0_substrate', 'mva', 'static');
 const ASSETS_IMG_DIR = path.resolve(__dirname, 'src', 'assets', 'images');
 const DATA_DIR = path.resolve(__dirname, 'data');
