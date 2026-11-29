@@ -4,33 +4,33 @@
       "key": "지속성 로터::active_circulation",
       "rotorCategory": "지속성 로터",
       "circuitRole": "active_circulation",
-      "count": 8456,
+      "count": 8617,
       "octaveOrder": 3,
       "symbolUnit": "천(10³) 옥타브 상징",
-      "lastSample": "L0_substrate/mva/static/world_5d.html",
-      "lastSeen": "2026-11-28T14:57:54",
+      "lastSample": "data/open_sandbox/scale_4k_8k/elysia_scale_invariance_ledger.png",
+      "lastSeen": "2026-11-29T12:55:59",
       "melted": false
     },
     "자원 공유 로터::active_circulation": {
       "key": "자원 공유 로터::active_circulation",
       "rotorCategory": "자원 공유 로터",
       "circuitRole": "active_circulation",
-      "count": 17598,
+      "count": 24797,
       "octaveOrder": 4,
       "symbolUnit": "천(10³) 옥타브 상징",
       "lastSample": "python.exe",
-      "lastSeen": "2026-11-28T15:03:20",
+      "lastSeen": "2026-11-29T13:02:22",
       "melted": false
     },
     "자원 공유 로터::error_rotor_leak": {
       "key": "자원 공유 로터::error_rotor_leak",
       "rotorCategory": "자원 공유 로터",
       "circuitRole": "error_rotor_leak",
-      "count": 1012,
+      "count": 1379,
       "octaveOrder": 3,
       "symbolUnit": "천(10³) 옥타브 상징",
-      "lastSample": "chrome.exe",
-      "lastSeen": "2026-11-28T15:02:08",
+      "lastSample": "Antigravity.exe",
+      "lastSeen": "2026-11-29T13:00:43",
       "melted": false
     },
     "자원 공유 로터::order_invariant": {
@@ -53,8 +53,8 @@
         "자원 공유 로터::active_circulation"
       ],
       "emergentProperty": "지속성 로터⇄자원 공유 로터 결합 복합체",
-      "bondStrength": 1629,
-      "lastSeen": "2026-11-28T14:57:54"
+      "bondStrength": 1762,
+      "lastSeen": "2026-11-29T12:56:00"
     },
     "자원 공유 로터::active_circulation + 자원 공유 로터::order_invariant": {
       "bondId": "자원 공유 로터::active_circulation + 자원 공유 로터::order_invariant",
@@ -72,8 +72,8 @@
     "pendingWords": [],
     "unnamedClusters": {}
   },
-  "totalRawAbsorbed": 27067,
-  "meltedCount": 781,
+  "totalRawAbsorbed": 34794,
+  "meltedCount": 1148,
   "decayedCount": 0,
-  "bondRejections": 608
+  "bondRejections": 832
 }

@@ -1941,6 +1941,51 @@ def test_4k_8k_scale_ratio_engine_contract() -> None:
         print("[PASS] ScaleRatio4K8K Import Contract")
 
 
+def test_scale_invariance_ledger_contract() -> None:
+    import json
+    rep = Path(__file__).resolve().parents[2] / "data" / "open_sandbox" / "cognitive_world" / "elysia_scale_invariance_ledger_report.json"
+    if not rep.exists():
+        from core.orchestration.scale_invariance_ledger import run_scale_invariance_ledger
+        assert callable(run_scale_invariance_ledger)
+        print("[PASS] ScaleInvarianceLedger Import Contract")
+        return
+    data = json.loads(rep.read_text(encoding="utf-8"))
+    m = data["exp1_groundtruth_1080p_to_4k"]["methods"]
+    # 정직한 계약: 정적 영역에서는 다프레임이 단일 Lanczos보다 정답에 가까워야 한다.
+    assert m["multiframe_ibp"]["psnr_static_db"] > m["lanczos_single"]["psnr_static_db"]
+    # 알려진 한계도 기록으로 고정 (동적 영역에서는 다프레임이 오히려 악화됨)
+    assert m["multiframe_ibp"]["psnr_dynamic_db"] < m["lanczos_single"]["psnr_dynamic_db"]
+    assert len(data["exp1_groundtruth_1080p_to_4k"]["band_ledger"]) == 5
+    cap = data["exp2_capacity_vs_h265"]
+    assert len(cap["baseline_h265"]) == 3 and len(cap["structure"]) == 2
+    print(
+        f"[PASS] ScaleInvarianceLedger (static {m['lanczos_single']['psnr_static_db']}->{m['multiframe_ibp']['psnr_static_db']}dB, "
+        f"dynamic {m['lanczos_single']['psnr_dynamic_db']}->{m['multiframe_ibp']['psnr_dynamic_db']}dB [known regression])"
+    )
+
+
+def test_wavelength_water_rotor_contract() -> None:
+    import json
+    rep = Path(__file__).resolve().parents[2] / "data" / "open_sandbox" / "cognitive_world" / "elysia_wavelength_water_rotor_report.json"
+    if not rep.exists():
+        from core.orchestration.wavelength_water_rotor import run_wavelength_water_rotor
+        assert callable(run_wavelength_water_rotor)
+        print("[PASS] WavelengthWaterRotor Import Contract")
+        return
+    d = json.loads(rep.read_text(encoding="utf-8"))
+    # 파장만으로 만든 분류가 독립 측정한 움직임과 일치해야 한다 (분류에 움직임을 쓰지 않음)
+    assert d["color_named_water_is_fastest_class"] is True
+    # 위상 제어: 정방향은 원본 흐름과 같은 방향, 역방향은 반대 방향
+    assert d["flow"]["cos_forward_vs_orig"] > 0.5
+    assert d["flow"]["cos_reverse_vs_orig"] < -0.5
+    assert d["flow"]["slow_0.5x"]["speed"] < d["flow"]["forward_1x"]["speed"]
+    assert d["causal_field_sync"]["voxels"] == 6
+    print(
+        f"[PASS] WavelengthWaterRotor (water=fastest class, cos fwd={d['flow']['cos_forward_vs_orig']}, "
+        f"rev={d['flow']['cos_reverse_vs_orig']}, loop P={d['loop']['period_frames']}f)"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -1966,6 +2011,8 @@ def main() -> int:
     test_reversible_causal_stratifier_contract()
     test_unified_concept_rotor_protocol_contract()
     test_4k_8k_scale_ratio_engine_contract()
+    test_scale_invariance_ledger_contract()
+    test_wavelength_water_rotor_contract()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
