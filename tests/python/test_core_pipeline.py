@@ -1793,6 +1793,44 @@ def test_unified_multiscale_rotor_spine():
     )
 
 
+def test_rotor_world_4d_motor_algebra() -> None:
+    import numpy as np
+    from core.physics.rotor_world_4d import Motor4D, RotorWorld4D, StaticIce3DAsset, build_real_textured_sphere_ice
+
+    # 1. Exact Motor inverse & composition algebra: M_dag * M = Identity
+    m_a = Motor4D.from_euler_yxz(yaw=0.42, pitch=-0.27, roll=0.15, tx=1.3, ty=-0.6, tz=2.1, scale=1.25)
+    m_inv = m_a.reverse()
+    m_id = m_inv.compose(m_a)
+    pts = np.random.default_rng(7).normal(size=(512, 3)).astype(np.float32)
+    pts_rt = m_id.apply_points_np(pts)
+    assert float(np.max(np.abs(pts_rt - pts))) < 1e-5
+
+    # 2. Hierarchical 4D World Motor composition vs naive per-vertex CPU transform + CausalField sync
+    env_tex = np.full((32, 64, 3), 180, dtype=np.uint8)
+    orb = build_real_textured_sphere_ice("t_orb", env_tex, radius=0.22, lat_segs=32, lon_segs=48)
+    sat = build_real_textured_sphere_ice("t_sat", env_tex, radius=0.09, lat_segs=20, lon_segs=30)
+    dummy_bg = StaticIce3DAsset("t_bg", "backdrop_relief", pts, np.ones_like(pts), np.ones_like(pts) * 0.5, np.arange(0, dtype=np.uint32))
+    dummy_fg = StaticIce3DAsset("t_fg", "subject_relief", pts * 0.5, np.ones_like(pts), np.ones_like(pts) * 0.8, np.arange(0, dtype=np.uint32))
+    world = RotorWorld4D({
+        "scene_name": "unit_test_4d",
+        "fg_centroid": np.array([0.0, 0.0, 0.2], dtype=np.float32),
+        "assets": {"backdrop_3d": dummy_bg, "subject_3d": dummy_fg, "orbital_sphere": orb, "satellite_sphere": sat},
+    })
+    bench = world.benchmark_rotor_vs_naive(n_frames=30)
+    assert bench["static_ice_cpu_mutations"] == 0
+    assert bench["geometric_equivalence_max_err"] < 1e-5
+    assert bench["cpu_state_speedup_x"] > 1.5
+    assert len(world.causal_field.voxels) == 6
+    assert len(world.causal_field.beams) == 5
+
+    print(
+        f"[PASS] RotorWorld4D G_{{3,0,1}} Motor Algebra & CausalField "
+        f"(verts={bench['total_static_ice_vertices']}, cpu_mut={bench['static_ice_cpu_mutations']}, "
+        f"motor_ms={bench['rotor_composition_ms_per_frame']}, speedup={bench['cpu_state_speedup_x']}x, "
+        f"eq_err={bench['geometric_equivalence_max_err']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -1813,6 +1851,7 @@ def main() -> int:
     test_dynamic_stream_imagination_engine_persistence()
     test_unified_rotor_skill_organ()
     test_unified_multiscale_rotor_spine()
+    test_rotor_world_4d_motor_algebra()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 

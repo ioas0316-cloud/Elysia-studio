@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ELYSIA · 4D Motor-Rotor World & Camera FOV Cross-Section Studio</title>
+  <style>
+    :root {
+      --bg: #060911;
+      --panel: #0f1626;
+      --border: #223254;
+      --text: #e7effd;
+      --muted: #8ea3c6;
+      --cyan: #4cd7f6;
+      --violet: #b688ff;
+      --green: #58e6a3;
+      --amber: #f7b955;
+      --red: #ff6b7d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', 'Malgun Gothic', sans-serif;
+      background: radial-gradient(circle at 20% 0%, #121d38, var(--bg) 68%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 18px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(6, 9, 17, 0.92);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    header h1 { margin: 0; font-size: 15px; letter-spacing: 0.25px; }
+    .nav { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
+    a.pill, button {
+      background: #162138;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.14s ease;
+    }
+    a.pill:hover, button:hover { border-color: var(--cyan); background: #1e2d4d; }
+    button.active { border-color: var(--cyan); background: #1c3559; box-shadow: 0 0 10px rgba(76,215,246,0.28); }
+    button.primary { background: linear-gradient(135deg, #0284c7, #6d28d9); border-color: transparent; font-weight: 600; }
+    button.capture { background: linear-gradient(135deg, #059669, #0ea5e9); border-color: transparent; font-weight: 600; color: #03151d; }
+    button.recording { background: linear-gradient(135deg, #e11d48, #f97316); border-color: transparent; font-weight: 600; color: #fff; }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(600px, 1.65fr) minmax(340px, 1fr);
+      gap: 14px;
+      padding: 14px 18px;
+      max-width: 1580px;
+      margin: 0 auto;
+    }
+    @media (max-width: 1060px) { .layout { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 13px;
+      margin-bottom: 12px;
+    }
+    .panel h2 {
+      margin: 0 0 9px 0;
+      font-size: 13px;
+      color: var(--cyan);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .gl-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid #2b406a;
+      background: #04070e;
+      cursor: grab;
+    }
+    .gl-wrap:active { cursor: grabbing; }
+    canvas { width: 100%; height: 100%; display: block; }
+    .hud {
+      position: absolute;
+      left: 10px;
+      top: 10px;
+      background: rgba(6, 10, 20, 0.78);
+      border: 1px solid rgba(76, 215, 246, 0.35);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 11px;
+      line-height: 1.48;
+      pointer-events: none;
+      backdrop-filter: blur(4px);
+    }
+    .hud-bottom {
+      position: absolute;
+      right: 10px;
+      bottom: 10px;
+      background: rgba(6, 10, 20, 0.78);
+      border: 1px solid rgba(88, 230, 163, 0.35);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 11px;
+      color: var(--green);
+      pointer-events: none;
+    }
+    .row { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+    .dial { margin-bottom: 9px; }
+    .dial label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+    .dial label strong { color: var(--text); font-weight: 600; }
+    input[type="range"] { width: 100%; accent-color: var(--cyan); cursor: pointer; }
+    .stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+      margin-bottom: 8px;
+    }
+    .stat-card {
+      background: #0a1020;
+      border: 1px solid #1e2d4f;
+      border-radius: 8px;
+      padding: 8px;
+    }
+    .stat-card .k { font-size: 10.5px; color: var(--muted); }
+    .stat-card .v { font-size: 14px; font-weight: 700; color: var(--cyan); margin-top: 2px; }
+    .stat-card .v.green { color: var(--green); }
+    .stat-card .v.amber { color: var(--amber); }
+    pre {
+      margin: 0;
+      font-size: 11px;
+      color: #9ec5ff;
+      background: #080d19;
+      padding: 8px;
+      border-radius: 8px;
+      overflow: auto;
+      max-height: 220px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ELYSIA · 3D/4D Motor-Rotor World (배경화면+마우스 원리: 로터 결합 = 연산)</h1>
+    <div class="nav">
+      <button id="btnInzoi" class="active">재료 1: inZOI UE5 3D 캐릭터</button>
+      <button id="btnNature">재료 2: Forest River 3D 자연</button>
+      <a class="pill" href="/world-5d">World 5D</a>
+      <a class="pill" href="/">메인 스튜디오</a>
+    </div>
+  </header>
+
+  <div class="layout">
+    <!-- Left: Real-Time GPU Dual-Quaternion Motor Viewport -->
+    <div>
+      <div class="panel">
+        <h2>
+          <span>실시간 4D 로터 월드 뷰포트 &amp; 카메라 단면/시야광각 캡처</span>
+          <span style="font-size:11px; color:var(--muted);">드래그: 카메라 로터 회전 · 휠: 거리 · 우클릭/Shift: 시점 리셋</span>
+        </h2>
+        <div class="gl-wrap" id="glWrap">
+          <canvas id="glCanvas" width="1120" height="630"></canvas>
+          <div class="hud" id="hudTop">로딩 중...</div>
+          <div class="hud-bottom" id="hudPerf">CPU Motor Ops: -- ms | Static Ice Mutations: 0</div>
+        </div>
+
+        <div class="row" style="margin-top:10px;">
+          <button id="shotStd" class="active">표준 단면 (FOV 45°)</button>
+          <button id="shotWide">광각 궤도 (FOV 78°)</button>
+          <button id="shotTele">망원 클로즈업 (FOV 30°)</button>
+          <button id="shotUltra">초광각 로우앵글 (FOV 94°)</button>
+          <button id="btnAutoCam" class="primary">시네마틱 카메라 로터: ON</button>
+        </div>
+        <div class="row" style="margin-bottom:0;">
+          <button id="btnCapturePng" class="capture">로터프레임 단면 캡처 (PNG)</button>
+          <button id="btnRecordClip" class="capture">카메라 단면 영상 녹화 (WebM)</button>
+          <button id="btnTogglePlay">4D 시간 흐름: 재생 중</button>
+          <button id="btnToggleOrbitArc" class="active">4D 구체 궤적 표시</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>실시간 로터 결합 대수 상태 (M_view = M_cam† ⊗ M_parent ⊗ M_local)</h2>
+        <pre id="motorStatePre">로터 상태 계산 중...</pre>
+      </div>
+    </div>
+
+    <!-- Right: Camera FOV / Cross-Section / 4D Rotor Dials & Benchmark Proof -->
+    <div>
+      <div class="panel">
+        <h2>카메라 단면 &amp; 시야광각(FOV) 로터 다이얼</h2>
+        <div class="dial">
+          <label><span>시야광각 (Camera FOV)</span><strong id="lblFov">52.0°</strong></label>
+          <input id="rngFov" type="range" min="22" max="106" step="0.5" value="52" />
+        </div>
+        <div class="dial">
+          <label><span>카메라 좌우 공전 (Yaw Rotor)</span><strong id="lblYaw">0.0°</strong></label>
+          <input id="rngYaw" type="range" min="-55" max="55" step="0.5" value="0" />
+        </div>
+        <div class="dial">
+          <label><span>카메라 상하 각도 (Pitch Rotor)</span><strong id="lblPitch">-4.0°</strong></label>
+          <input id="rngPitch" type="range" min="-35" max="35" step="0.5" value="-4" />
+        </div>
+        <div class="dial">
+          <label><span>카메라 거리 (Dolly Translator)</span><strong id="lblDist">2.45</strong></label>
+          <input id="rngDist" type="range" min="1.25" max="4.40" step="0.02" value="2.45" />
+        </div>
+        <div class="dial">
+          <label><span>전방 단면 클립 (Near Cross-Section Slice)</span><strong id="lblNear">0.15</strong></label>
+          <input id="rngNear" type="range" min="0.10" max="2.60" step="0.02" value="0.15" />
+        </div>
+        <div class="dial">
+          <label><span>4D 구체·객체 로터 속도 (Time Scale)</span><strong id="lblSpeed">1.00×</strong></label>
+          <input id="rngSpeed" type="range" min="0.0" max="3.0" step="0.05" value="1.0" />
+        </div>
+        <div class="dial" style="margin-bottom:0;">
+          <label><span>3D 태양광 법선 로터 각도 (Sun Azimuth)</span><strong id="lblSun">38°</strong></label>
+          <input id="rngSun" type="range" min="-180" max="180" step="1" value="38" />
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>로터 결합 연산 최적화 실측 증명</h2>
+        <div class="stat-grid">
+          <div class="stat-card">
+            <div class="k">Static Ice 정점 (CPU 불변)</div>
+            <div class="v" id="stVerts">--</div>
+          </div>
+          <div class="stat-card">
+            <div class="k">CPU 정점 재계산 횟수</div>
+            <div class="v green" id="stMutations">0 (고정 얼음)</div>
+          </div>
+          <div class="stat-card">
+            <div class="k">로터 결합 속도 향상</div>
+            <div class="v amber" id="stSpeedup">--</div>
+          </div>
+          <div class="stat-card">
+            <div class="k">실시간 프레임 / 모터 연산</div>
+            <div class="v green" id="stFps">--</div>
+          </div>
+        </div>
+        <pre id="benchPre">벤치마크 리포트 로딩 중...</pre>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. Pure 8-Float Dual-Quaternion Motor4D Algebra (JS mirrors Python PGA!)
+    //    Rotor Composition IS the Computation — ZERO vertex loops on CPU!
+    // =========================================================================
+    function qMul(a, b) {
+      return [
+        a[0]*b[0] - a[1]*b[1] - a[2]*b[2] - a[3]*b[3],
+        a[0]*b[1] + a[1]*b[0] + a[2]*b[3] - a[3]*b[2],
+        a[0]*b[2] - a[1]*b[3] + a[2]*b[0] + a[3]*b[1],
+        a[0]*b[3] + a[1]*b[2] - a[2]*b[1] + a[3]*b[0],
+      ];
+    }
+    function qConj(q) { return [q[0], -q[1], -q[2], -q[3]]; }
+    function qRot(q, v) {
+      const o = qMul(qMul(q, [0, v[0], v[1], v[2]]), qConj(q));
+      return [o[1], o[2], o[3]];
+    }
+    function motorId() { return { r: [1,0,0,0], d: [0,0,0,0], s: 1.0 }; }
+    function motorFromAxisAngle(ax, ang) {
+      const n = Math.hypot(ax[0], ax[1], ax[2]);
+      if (n < 1e-10 || Math.abs(ang) < 1e-10) return motorId();
+      const h = 0.5 * ang, s = Math.sin(h) / n;
+      return { r: [Math.cos(h), ax[0]*s, ax[1]*s, ax[2]*s], d: [0,0,0,0], s: 1.0 };
+    }
+    function motorFromTrans(tx, ty, tz) {
+      return { r: [1,0,0,0], d: [0, 0.5*tx, 0.5*ty, 0.5*tz], s: 1.0 };
+    }
+    function motorTrans(m) {
+      const o = qMul(m.d, qConj(m.r));
+      return [2*o[1], 2*o[2], 2*o[3]];
+    }
+    function motorCompose(p, l) {
+      const rOut = qMul(p.r, l.r);
+      let dOut;
+      if (Math.abs(p.s - 1.0) < 1e-7) {
+        const a = qMul(p.r, l.d);
+        const b = qMul(p.d, l.r);
+        dOut = [a[0]+b[0], a[1]+b[1], a[2]+b[2], a[3]+b[3]];
+      } else {
+        const tp = motorTrans(p), tl = motorTrans(l);
+        const rtl = qRot(p.r, tl);
+        const tOut = [p.s*rtl[0]+tp[0], p.s*rtl[1]+tp[1], p.s*rtl[2]+tp[2]];
+        const dq = qMul([0, tOut[0], tOut[1], tOut[2]], rOut);
+        dOut = [0.5*dq[0], 0.5*dq[1], 0.5*dq[2], 0.5*dq[3]];
+      }
+      return { r: rOut, d: dOut, s: p.s * l.s };
+    }
+    function motorReverse(m) {
+      const rInv = qConj(m.r);
+      const invS = 1.0 / Math.max(m.s, 1e-8);
+      const t = motorTrans(m);
+      const rt = qRot(rInv, t);
+      const tInv = [-invS*rt[0], -invS*rt[1], -invS*rt[2]];
+      const dq = qMul([0, tInv[0], tInv[1], tInv[2]], rInv);
+      return { r: rInv, d: [0.5*dq[0], 0.5*dq[1], 0.5*dq[2], 0.5*dq[3]], s: invS };
+    }
+    function motorFromEulerYXZ(yaw, pitch, roll) {
+      return motorCompose(
+        motorCompose(motorFromAxisAngle([0,1,0], yaw), motorFromAxisAngle([1,0,0], pitch)),
+        motorFromAxisAngle([0,0,1], roll)
+      );
+    }
+    function motorFromSpin(omega, t) {
+      const mag = Math.hypot(omega[0], omega[1], omega[2]);
+      if (mag < 1e-9) return motorId();
+      return motorFromAxisAngle([omega[0]/mag, omega[1]/mag, omega[2]/mag], mag * t);
+    }
+    function makePerspective(fovDeg, aspect, near, far) {
+      const f = 1.0 / Math.tan((fovDeg * Math.PI / 180) * 0.5);
+      const nf = 1.0 / (near - far);
+      return new Float32Array([
+        f / aspect, 0, 0, 0,
+        0, f, 0, 0,
+        0, 0, (far + near) * nf, -1,
+        0, 0, (2 * far * near) * nf, 0,
+      ]);
+    }
+
+    // =========================================================================
+    // 2. Native WebGL2 GPU Dual-Quaternion Motor Shaders (Zero External Deps)
+    // =========================================================================
+    const canvas = document.getElementById('glCanvas');
+    const gl = canvas.getContext('webgl2', { antialias: true, preserveDrawingBuffer: true });
+
+    const VS_MOTOR = `#version 300 es
+      layout(location=0) in vec3 aPos;
+      layout(location=1) in vec3 aNrm;
+      layout(location=2) in vec3 aCol;
+
+      uniform vec4 uMotorR;   // Rotation Rotor [w, x, y, z]
+      uniform vec4 uMotorD;   // Dual Translation Part [w, x, y, z]
+      uniform float uMotorS;  // Uniform Scale Rotor
+      uniform mat4 uProj;     // Camera FOV Cross-Section Frustum
+
+      out vec3 vNrmView;
+      out vec3 vCol;
+      out vec3 vPosView;
+
+      vec3 qrot(vec4 q, vec3 v) {
+        vec3 t = 2.0 * cross(q.yzw, v);
+        return v + q.x * t + cross(q.yzw, t);
+      }
+
+      vec3 motorTranslation(vec4 r, vec4 d) {
+        vec4 rc = vec4(r.x, -r.y, -r.z, -r.w);
+        return 2.0 * vec3(
+          d.x*rc.y + d.y*rc.x + d.z*rc.w - d.w*rc.z,
+          d.x*rc.z - d.y*rc.w + d.z*rc.x + d.w*rc.y,
+          d.x*rc.w + d.y*rc.z - d.z*rc.y + d.w*rc.x
+        );
+      }
+
+      void main() {
+        // Pure GPU Dual-Quaternion Motor Sandwich: v' = s * (R v R†) + t
+        vec3 t = motorTranslation(uMotorR, uMotorD);
+        vec3 pView = qrot(uMotorR, aPos * uMotorS) + t;
+        vec3 nView = normalize(qrot(uMotorR, aNrm));
+
+        vPosView = pView;
+        vNrmView = nView;
+        vCol = aCol;
+        gl_Position = uProj * vec4(pView, 1.0);
+      }
+    `;
+
+    const FS_MOTOR = `#version 300 es
+      precision highp float;
+      in vec3 vNrmView;
+      in vec3 vCol;
+      in vec3 vPosView;
+
+      uniform vec3 uSunView;
+      uniform float uIsSphere;
+
+      out vec4 fragColor;
+
+      void main() {
+        vec3 N = normalize(vNrmView);
+        vec3 L = normalize(uSunView);
+        float ndotl = dot(N, L);
+        vec3 rgb;
+        if (uIsSphere > 0.5) {
+          vec3 V = normalize(-vPosView);
+          vec3 H = normalize(L + V);
+          float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.48;
+          float rim = pow(1.0 - max(dot(N, V), 0.0), 2.5) * 0.25;
+          float shade = 0.42 + 0.68 * max(ndotl, 0.0);
+          rgb = vCol * shade + vec3(spec) + vec3(0.25, 0.72, 1.0) * rim;
+        } else {
+          float shade = 0.78 + 0.28 * clamp(ndotl, -0.25, 1.0);
+          rgb = vCol * shade;
+        }
+        fragColor = vec4(clamp(rgb, 0.0, 1.0), 1.0);
+      }
+    `;
+
+    const VS_LINE = `#version 300 es
+      layout(location=0) in vec3 aPos;
+      layout(location=1) in vec3 aCol;
+      uniform vec4 uMotorR;
+      uniform vec4 uMotorD;
+      uniform mat4 uProj;
+      out vec3 vCol;
+      vec3 qrot(vec4 q, vec3 v) {
+        vec3 t = 2.0 * cross(q.yzw, v);
+        return v + q.x * t + cross(q.yzw, t);
+      }
+      vec3 motorTranslation(vec4 r, vec4 d) {
+        vec4 rc = vec4(r.x, -r.y, -r.z, -r.w);
+        return 2.0 * vec3(
+          d.x*rc.y + d.y*rc.x + d.z*rc.w - d.w*rc.z,
+          d.x*rc.z - d.y*rc.w + d.z*rc.x + d.w*rc.y,
+          d.x*rc.w + d.y*rc.z - d.z*rc.y + d.w*rc.x
+        );
+      }
+      void main() {
+        vec3 pView = qrot(uMotorR, aPos) + motorTranslation(uMotorR, uMotorD);
+        vCol = aCol;
+        gl_Position = uProj * vec4(pView, 1.0);
+      }
+    `;
+    const FS_LINE = `#version 300 es
+      precision highp float;
+      in vec3 vCol;
+      out vec4 fragColor;
+      void main() { fragColor = vec4(vCol, 0.85); }
+    `;
+
+    function compile(type, src) {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+      return sh;
+    }
+    function makeProg(vs, fs) {
+      const p = gl.createProgram();
+      gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+      gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+      return p;
+    }
+
+    const progMotor = makeProg(VS_MOTOR, FS_MOTOR);
+    const progLine = makeProg(VS_LINE, FS_LINE);
+
+    // =========================================================================
+    // 3. Static Ice GPU Loader (Uploads ONCE — Never Mutated on CPU!)
+    // =========================================================================
+    let currentScene = 'inzoi_ue5';
+    let sceneManifest = null;
+    let gpuMeshes = {};
+    let orbitLineVAO = null, orbitLineCount = 0;
+    let totalIceVerts = 0, totalIceTris = 0;
+
+    async function loadStaticIceScene(sceneKey) {
+      currentScene = sceneKey;
+      document.getElementById('btnInzoi').classList.toggle('active', sceneKey === 'inzoi_ue5');
+      document.getElementById('btnNature').classList.toggle('active', sceneKey === 'forest_river');
+      document.getElementById('hudTop').textContent = `3D Static Ice 로딩 중 (${sceneKey})...`;
+
+      const manRes = await fetch(`/api/rotor-world-4d/manifest?scene=${encodeURIComponent(sceneKey)}`);
+      sceneManifest = await manRes.json();
+      const binRes = await fetch(`/api/rotor-world-4d/bin?scene=${encodeURIComponent(sceneKey)}`);
+      const binBuf = await binRes.arrayBuffer();
+
+      // Free old GPU buffers
+      for (const k of Object.keys(gpuMeshes)) {
+        gl.deleteVertexArray(gpuMeshes[k].vao);
+        gl.deleteBuffer(gpuMeshes[k].vbo);
+        gl.deleteBuffer(gpuMeshes[k].ibo);
+      }
+      gpuMeshes = {};
+      totalIceVerts = 0;
+      totalIceTris = 0;
+
+      for (const [key, info] of Object.entries(sceneManifest.assets)) {
+        const vData = new Float32Array(binBuf, info.vertex_byte_offset, info.vertex_byte_length / 4);
+        const iData = new Uint32Array(binBuf, info.index_byte_offset, info.index_byte_length / 4);
+
+        const vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
+
+        const vbo = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+        gl.bufferData(gl.ARRAY_BUFFER, vData, gl.STATIC_DRAW);
+
+        // Interleaved: [px, py, pz, nx, ny, nz, r, g, b] = 9 floats = 36 bytes
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
+        gl.enableVertexAttribArray(1);
+        gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 36, 12);
+        gl.enableVertexAttribArray(2);
+        gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 36, 24);
+
+        const ibo = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, iData, gl.STATIC_DRAW);
+        gl.bindVertexArray(null);
+
+        gpuMeshes[key] = {
+          vao, vbo, ibo,
+          indexCount: info.index_count,
+          vertexCount: info.vertex_count,
+          kind: info.kind,
+        };
+        totalIceVerts += info.vertex_count;
+        totalIceTris += Math.floor(info.index_count / 3);
+      }
+
+      // Build immutable 4D orbital ring Static Ice line loop (around subject_3d!)
+      const orbNode = sceneManifest.nodes.find(n => n.node_id === 'orbital_sphere');
+      if (orbNode) {
+        const segs = 128;
+        const pts = new Float32Array(segs * 6);
+        for (let i = 0; i < segs; i++) {
+          const ang = (i / segs) * Math.PI * 2;
+          const ox = orbNode.orbit_radius * Math.cos(ang);
+          const oz = orbNode.orbit_radius * Math.sin(ang);
+          const oy = orbNode.orbit_radius * Math.sin(ang) * Math.sin(orbNode.orbit_inclination);
+          pts[i*6 + 0] = ox; pts[i*6 + 1] = oy; pts[i*6 + 2] = oz;
+          pts[i*6 + 3] = 0.30; pts[i*6 + 4] = 0.85; pts[i*6 + 5] = 1.0;
+        }
+        if (orbitLineVAO) gl.deleteVertexArray(orbitLineVAO);
+        orbitLineVAO = gl.createVertexArray();
+        gl.bindVertexArray(orbitLineVAO);
+        const lb = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, lb);
+        gl.bufferData(gl.ARRAY_BUFFER, pts, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+        gl.enableVertexAttribArray(1);
+        gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+        gl.bindVertexArray(null);
+        orbitLineCount = segs;
+      }
+
+      document.getElementById('stVerts').textContent = `${totalIceVerts.toLocaleString()} (${totalIceTris.toLocaleString()} tris)`;
+    }
+
+    async function loadBenchmarkReport() {
+      try {
+        const res = await fetch('/api/rotor-world-4d/report');
+        const rep = await res.json();
+        const b = rep.optimization_proof || {};
+        document.getElementById('stSpeedup').textContent = `${b.cpu_state_speedup_x || '--'}× 빠름`;
+        document.getElementById('benchPre').textContent = JSON.stringify({
+          rotor_ms_per_frame: b.rotor_composition_ms_per_frame,
+          naive_cpu_ms_per_frame: b.naive_cpu_vertex_ms_per_frame,
+          speedup_x: b.cpu_state_speedup_x,
+          geometric_max_err: b.geometric_equivalence_max_err,
+          causal_field: rep.causal_field_sync,
+          cuda_mp4_capture: rep.cuda_capture_benchmark,
+        }, null, 2);
+      } catch (e) {
+        document.getElementById('benchPre').textContent = '리포트 로딩 대기 중';
+      }
+    }
+
+    // =========================================================================
+    // 4. Interactive Camera Cross-Section, FOV Dials & Mouse Rotor Control
+    // =========================================================================
+    let camYawDeg = 0.0, camPitchDeg = -4.0, camRollDeg = 0.0, camDist = 2.45;
+    let camFovDeg = 52.0, zNear = 0.15, timeSpeed = 1.0, sunAzDeg = 38.0;
+    let simTime = 0.0, playing = true, autoCam = true, showOrbitArc = true;
+    let dragging = false, lastX = 0, lastY = 0;
+
+    function syncDials() {
+      document.getElementById('rngFov').value = camFovDeg;
+      document.getElementById('lblFov').textContent = `${camFovDeg.toFixed(1)}°`;
+      document.getElementById('rngYaw').value = camYawDeg;
+      document.getElementById('lblYaw').textContent = `${camYawDeg.toFixed(1)}°`;
+      document.getElementById('rngPitch').value = camPitchDeg;
+      document.getElementById('lblPitch').textContent = `${camPitchDeg.toFixed(1)}°`;
+      document.getElementById('rngDist').value = camDist;
+      document.getElementById('lblDist').textContent = camDist.toFixed(2);
+      document.getElementById('rngNear').value = zNear;
+      document.getElementById('lblNear').textContent = zNear.toFixed(2);
+      document.getElementById('rngSpeed').value = timeSpeed;
+      document.getElementById('lblSpeed').textContent = `${timeSpeed.toFixed(2)}×`;
+      document.getElementById('rngSun').value = sunAzDeg;
+      document.getElementById('lblSun').textContent = `${sunAzDeg.toFixed(0)}°`;
+    }
+
+    document.getElementById('rngFov').addEventListener('input', e => { autoCam = false; camFovDeg = +e.target.value; updateAutoBtn(); syncDials(); });
+    document.getElementById('rngYaw').addEventListener('input', e => { autoCam = false; camYawDeg = +e.target.value; updateAutoBtn(); syncDials(); });
+    document.getElementById('rngPitch').addEventListener('input', e => { autoCam = false; camPitchDeg = +e.target.value; updateAutoBtn(); syncDials(); });
+    document.getElementById('rngDist').addEventListener('input', e => { autoCam = false; camDist = +e.target.value; updateAutoBtn(); syncDials(); });
+    document.getElementById('rngNear').addEventListener('input', e => { zNear = +e.target.value; syncDials(); });
+    document.getElementById('rngSpeed').addEventListener('input', e => { timeSpeed = +e.target.value; syncDials(); });
+    document.getElementById('rngSun').addEventListener('input', e => { sunAzDeg = +e.target.value; syncDials(); });
+
+    function updateAutoBtn() {
+      const b = document.getElementById('btnAutoCam');
+      b.textContent = `시네마틱 카메라 로터: ${autoCam ? 'ON' : 'OFF'}`;
+      b.classList.toggle('primary', autoCam);
+    }
+
+    const wrap = document.getElementById('glWrap');
+    wrap.addEventListener('mousedown', e => {
+      if (e.button === 2 || e.shiftKey) {
+        autoCam = false; camYawDeg = 0; camPitchDeg = 0; camRollDeg = 0; camDist = 2.5; camFovDeg = 45;
+        updateAutoBtn(); syncDials(); return;
+      }
+      dragging = true; autoCam = false; updateAutoBtn(); lastX = e.clientX; lastY = e.clientY;
+    });
+    window.addEventListener('mouseup', () => dragging = false);
+    window.addEventListener('mousemove', e => {
+      if (!dragging) return;
+      camYawDeg = Math.max(-55, Math.min(55, camYawDeg - (e.clientX - lastX) * 0.25));
+      camPitchDeg = Math.max(-35, Math.min(35, camPitchDeg - (e.clientY - lastY) * 0.22));
+      lastX = e.clientX; lastY = e.clientY;
+      syncDials();
+    });
+    wrap.addEventListener('wheel', e => {
+      e.preventDefault();
+      autoCam = false; updateAutoBtn();
+      camDist = Math.max(1.25, Math.min(4.40, camDist + e.deltaY * 0.0015));
+      syncDials();
+    }, { passive: false });
+    wrap.addEventListener('contextmenu', e => e.preventDefault());
+
+    function setPreset(yaw, pitch, roll, dist, fov, btnId) {
+      autoCam = false; updateAutoBtn();
+      camYawDeg = yaw; camPitchDeg = pitch; camRollDeg = roll; camDist = dist; camFovDeg = fov;
+      ['shotStd','shotWide','shotTele','shotUltra'].forEach(id => document.getElementById(id).classList.toggle('active', id === btnId));
+      syncDials();
+    }
+    document.getElementById('shotStd').onclick = () => setPreset(0, 0, 0, 2.55, 45, 'shotStd');
+    document.getElementById('shotWide').onclick = () => setPreset(24, -8, -2.5, 2.30, 78, 'shotWide');
+    document.getElementById('shotTele').onclick = () => setPreset(-18, 5, 1.5, 2.85, 30, 'shotTele');
+    document.getElementById('shotUltra').onclick = () => setPreset(-26, -13, 4.0, 1.90, 94, 'shotUltra');
+    document.getElementById('btnAutoCam').onclick = () => { autoCam = !autoCam; updateAutoBtn(); };
+    document.getElementById('btnTogglePlay').onclick = e => {
+      playing = !playing;
+      e.target.textContent = `4D 시간 흐름: ${playing ? '재생 중' : '정지'}`;
+    };
+    document.getElementById('btnToggleOrbitArc').onclick = e => {
+      showOrbitArc = !showOrbitArc;
+      e.target.classList.toggle('active', showOrbitArc);
+    };
+    document.getElementById('btnInzoi').onclick = () => loadStaticIceScene('inzoi_ue5');
+    document.getElementById('btnNature').onclick = () => loadStaticIceScene('forest_river');
+
+    // Live Rotor-Frame PNG Capture & WebM Clip Recorder straight from Camera Cross-Section!
+    document.getElementById('btnCapturePng').onclick = () => {
+      const a = document.createElement('a');
+      a.download = `elysia_4d_rotor_frame_${currentScene}_fov${Math.round(camFovDeg)}.png`;
+      a.href = canvas.toDataURL('image/png');
+      a.click();
+    };
+    let recorder = null, recChunks = [];
+    document.getElementById('btnRecordClip').onclick = () => {
+      const btn = document.getElementById('btnRecordClip');
+      if (recorder && recorder.state === 'recording') {
+        recorder.stop();
+        btn.classList.remove('recording');
+        btn.classList.add('capture');
+        btn.textContent = '카메라 단면 영상 녹화 (WebM)';
+        return;
+      }
+      const stream = canvas.captureStream(30);
+      recChunks = [];
+      recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+      recorder.ondataavailable = e => { if (e.data.size > 0) recChunks.push(e.data); };
+      recorder.onstop = () => {
+        const blob = new Blob(recChunks, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `elysia_4d_rotor_clip_${currentScene}.webm`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 3000);
+      };
+      recorder.start();
+      btn.classList.remove('capture');
+      btn.classList.add('recording');
+      btn.textContent = '녹화 중... (클릭하여 저장)';
+    };
+
+    // =========================================================================
+    // 5. Real-Time 60 FPS Render Loop (ONLY Motor Composition on CPU!)
+    // =========================================================================
+    let lastFrameMs = performance.now(), fpsSmooth = 60.0, uiTick = 0;
+
+    function frame(nowMs) {
+      requestAnimationFrame(frame);
+      const dt = Math.min((nowMs - lastFrameMs) * 0.001, 0.05);
+      lastFrameMs = nowMs;
+      if (dt > 0) fpsSmooth = fpsSmooth * 0.92 + (1.0 / dt) * 0.08;
+      if (!sceneManifest) return;
+
+      if (playing) simTime += dt * timeSpeed;
+      if (autoCam) {
+        camYawDeg = 24.0 * Math.sin(simTime * 0.55);
+        camPitchDeg = -7.0 * Math.sin(simTime * 0.35);
+        camRollDeg = 2.8 * Math.sin(simTime * 0.55);
+        camFovDeg = 56.0 + 26.0 * Math.sin(simTime * 0.48);
+        camDist = 2.40 - 0.32 * Math.sin(simTime * 0.48);
+      }
+
+      // ---- START: PURE MOTOR-ROTOR COMPOSITION (ZERO VERTEX LOOPS!) ----
+      const mStart = performance.now();
+      let motorOps = 0;
+      const worldMotors = {};
+      for (const n of sceneManifest.nodes) {
+        let ox = 0, oy = 0, oz = 0;
+        if (n.orbit_radius > 1e-6) {
+          const ang = n.orbit_phase + n.orbit_freq * simTime;
+          ox = n.orbit_radius * Math.cos(ang);
+          oz = n.orbit_radius * Math.sin(ang);
+          oy = n.orbit_radius * Math.sin(ang) * Math.sin(n.orbit_inclination);
+        }
+        if (n.bob_amp > 1e-6) oy += n.bob_amp * Math.sin(n.bob_freq * simTime);
+        const swayY = n.sway_yaw_amp > 1e-6 ? n.sway_yaw_amp * Math.sin(n.sway_freq * simTime) : 0;
+
+        const baseM = { r: n.base_motor.r, d: n.base_motor.d, s: n.base_motor.s };
+        const mLocal = motorCompose(
+          motorCompose(
+            motorCompose(baseM, motorFromTrans(ox, oy, oz)),
+            motorFromAxisAngle([0,1,0], swayY)
+          ),
+          motorFromSpin(n.spin_omega, simTime)
+        );
+        motorOps += 3;
+
+        if (!n.parent_id) {
+          worldMotors[n.node_id] = mLocal;
+        } else {
+          worldMotors[n.node_id] = motorCompose(worldMotors[n.parent_id], mLocal);
+          motorOps += 1;
+        }
+      }
+
+      // Camera Motor M_cam & Inverse M_cam†
+      const mCam = motorCompose(
+        motorCompose(
+          motorFromTrans(0, 0, 0.05),
+          motorFromEulerYXZ(camYawDeg * Math.PI / 180, camPitchDeg * Math.PI / 180, camRollDeg * Math.PI / 180)
+        ),
+        motorFromTrans(0, 0, camDist)
+      );
+      const mCamInv = motorReverse(mCam);
+      motorOps += 3;
+
+      const viewMotors = {};
+      for (const n of sceneManifest.nodes) {
+        if (n.asset_key) {
+          viewMotors[n.node_id] = motorCompose(mCamInv, worldMotors[n.node_id]);
+          motorOps += 1;
+        }
+      }
+      const cpuMotorMs = performance.now() - mStart;
+      // ---- END: PURE MOTOR-ROTOR COMPOSITION ----
+
+      // GPU Draw Pass (Upload only 8-float Motor uniforms -> Hardware Shader Sandwich!)
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.enable(gl.DEPTH_TEST);
+      gl.clearColor(0.03, 0.045, 0.085, 1.0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+      const proj = makePerspective(camFovDeg, canvas.width / canvas.height, zNear, 14.0);
+      const sunRad = sunAzDeg * Math.PI / 180;
+      const sunW = [Math.sin(sunRad) * 0.78, 0.52, Math.cos(sunRad) * 0.78];
+      const sunV = qRot(qConj(mCam.r), sunW);
+
+      gl.useProgram(progMotor);
+      gl.uniformMatrix4fv(gl.getUniformLocation(progMotor, 'uProj'), false, proj);
+      gl.uniform3fv(gl.getUniformLocation(progMotor, 'uSunView'), new Float32Array(sunV));
+      const locR = gl.getUniformLocation(progMotor, 'uMotorR');
+      const locD = gl.getUniformLocation(progMotor, 'uMotorD');
+      const locS = gl.getUniformLocation(progMotor, 'uMotorS');
+      const locSph = gl.getUniformLocation(progMotor, 'uIsSphere');
+
+      for (const n of sceneManifest.nodes) {
+        if (!n.asset_key || !gpuMeshes[n.asset_key]) continue;
+        const mesh = gpuMeshes[n.asset_key];
+        const mv = viewMotors[n.node_id];
+        gl.uniform4fv(locR, new Float32Array(mv.r));
+        gl.uniform4fv(locD, new Float32Array(mv.d));
+        gl.uniform1f(locS, mv.s);
+        gl.uniform1f(locSph, mesh.kind === 'textured_sphere' ? 1.0 : 0.0);
+
+        gl.bindVertexArray(mesh.vao);
+        gl.drawElements(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_INT, 0);
+      }
+
+      // Optional 4D orbital trajectory ring (attached to subject_3d's view motor!)
+      if (showOrbitArc && orbitLineVAO && viewMotors['subject_3d']) {
+        const mvSubj = viewMotors['subject_3d'];
+        gl.useProgram(progLine);
+        gl.uniformMatrix4fv(gl.getUniformLocation(progLine, 'uProj'), false, proj);
+        gl.uniform4fv(gl.getUniformLocation(progLine, 'uMotorR'), new Float32Array(mvSubj.r));
+        gl.uniform4fv(gl.getUniformLocation(progLine, 'uMotorD'), new Float32Array(mvSubj.d));
+        gl.bindVertexArray(orbitLineVAO);
+        gl.drawArrays(gl.LINE_LOOP, 0, orbitLineCount);
+      }
+      gl.bindVertexArray(null);
+
+      // Update HUD every 6 frames
+      uiTick++;
+      if (uiTick % 6 === 0) {
+        if (autoCam) syncDials();
+        document.getElementById('hudTop').innerHTML =
+          `<b>4D MOTOR-ROTOR WORLD</b> (${currentScene})<br>` +
+          `t = ${simTime.toFixed(2)}s · Cam Yaw ${camYawDeg.toFixed(1)}° · Pitch ${camPitchDeg.toFixed(1)}° · <b>FOV ${camFovDeg.toFixed(1)}°</b> · Near Slice ${zNear.toFixed(2)}`;
+        document.getElementById('hudPerf').textContent =
+          `CPU Motor Ops (${motorOps}회): ${cpuMotorMs.toFixed(3)} ms | ${fpsSmooth.toFixed(1)} FPS | Static Ice 변형: 0`;
+        document.getElementById('stFps').textContent = `${fpsSmooth.toFixed(1)} FPS / ${cpuMotorMs.toFixed(3)}ms`;
+
+        const camT = motorTrans(mCam);
+        const orbT = motorTrans(worldMotors['orbital_sphere']);
+        const satT = motorTrans(worldMotors['satellite_sphere']);
+        document.getElementById('motorStatePre').textContent =
+          `M_cam   : R=[${mCam.r.map(v=>v.toFixed(3)).join(', ')}]  T=[${camT.map(v=>v.toFixed(2)).join(', ')}]  FOV=${camFovDeg.toFixed(1)}°\n` +
+          `M_orb   : R=[${worldMotors['orbital_sphere'].r.map(v=>v.toFixed(3)).join(', ')}]  T=[${orbT.map(v=>v.toFixed(2)).join(', ')}]\n` +
+          `M_sat   : R=[${worldMotors['satellite_sphere'].r.map(v=>v.toFixed(3)).join(', ')}]  T=[${satT.map(v=>v.toFixed(2)).join(', ')}]\n` +
+          `연산 원리: 정점 ${totalIceVerts.toLocaleString()}개는 GPU Static Ice에 고정, 매 프레임 8-float 로터 결합 ${motorOps}회만 수행`;
+      }
+    }
+
+    // Boot
+    loadStaticIceScene('inzoi_ue5');
+    loadBenchmarkReport();
+    syncDials();
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>

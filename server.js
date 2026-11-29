@@ -6156,8 +6156,44 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { status: 'error', message: 'world_5d.html not found' });
     }
 
+    if (method === 'GET' && pathname === '/rotor-world-4d') {
+      const htmlPath = path.join(ROOT_DIR, 'L0_substrate', 'mva', 'static', 'rotor_world_4d.html');
+      if (fs.existsSync(htmlPath)) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end(fs.readFileSync(htmlPath));
+      }
+      return sendJson(res, 404, { status: 'error', message: 'rotor_world_4d.html not found' });
+    }
+
+    if (method === 'GET' && pathname === '/api/rotor-world-4d/manifest') {
+      const scene = (parsed.searchParams.get('scene') || 'inzoi_ue5').replace(/[^a-zA-Z0-9_-]/g, '');
+      const mPath = path.join(ROOT_DIR, 'data', 'open_sandbox', 'rotor_world_4d', `${scene}_manifest.json`);
+      if (fs.existsSync(mPath)) {
+        return sendJson(res, 200, JSON.parse(fs.readFileSync(mPath, 'utf8')));
+      }
+      return sendJson(res, 404, { status: 'error', message: `Manifest not found for ${scene}` });
+    }
+
+    if (method === 'GET' && pathname === '/api/rotor-world-4d/bin') {
+      const scene = (parsed.searchParams.get('scene') || 'inzoi_ue5').replace(/[^a-zA-Z0-9_-]/g, '');
+      const bPath = path.join(ROOT_DIR, 'data', 'open_sandbox', 'rotor_world_4d', `${scene}_static_ice.bin`);
+      if (fs.existsSync(bPath)) {
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' });
+        return res.end(fs.readFileSync(bPath));
+      }
+      return sendJson(res, 404, { status: 'error', message: `Static Ice binary not found for ${scene}` });
+    }
+
+    if (method === 'GET' && pathname === '/api/rotor-world-4d/report') {
+      const rPath = path.join(ROOT_DIR, 'data', 'open_sandbox', 'rotor_world_4d', 'elysia_4d_rotor_world_report.json');
+      if (fs.existsSync(rPath)) {
+        return sendJson(res, 200, JSON.parse(fs.readFileSync(rPath, 'utf8')));
+      }
+      return sendJson(res, 404, { status: 'error', message: 'Report not generated yet' });
+    }
+
     if (method === 'GET' && pathname === '/api/world-5d/state') {
-      const mode = url.searchParams.get('mode') || 'azeria';
+      const mode = parsed.searchParams.get('mode') || 'azeria';
       const metaPath = mode === 'game_map'
         ? path.join(ROOT_DIR, 'data', 'open_sandbox', 'youtube_multimodal', 'nature_env', 'autonomous_game_map_meta.json')
         : path.join(ROOT_DIR, 'data', 'open_sandbox', 'youtube_multimodal', 'azeria', 'world_5d', 'azeria_5d_world_meta.json');
