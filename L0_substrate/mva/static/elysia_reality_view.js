@@ -53,7 +53,7 @@
   const INSPECTOR = document.getElementById('ervNodeInspector');
   const STATUS_TOAST = document.getElementById('ervStatusToast');
 
-  if (!OVERLAY || !BTN_OPEN || !CANVAS) return;
+  if (!OVERLAY || !CANVAS) return;
 
   function scaleColor(s) {
     const fixed = {
@@ -1385,11 +1385,19 @@
     }
   }
 
-  function openOverlay(initialTab) {
+  function openOverlay(initialTab, dynamicViewMode) {
     isOpen = true;
     OVERLAY.classList.add('open');
     refreshSpineState();
     setCenterTab(initialTab || centerTab);
+    if (
+      (initialTab === 'dynamic_engine' || (!initialTab && centerTab === 'dynamic_engine')) &&
+      dynamicViewMode &&
+      window.ElysiaDynamicEngine &&
+      typeof window.ElysiaDynamicEngine.setViewMode === 'function'
+    ) {
+      window.ElysiaDynamicEngine.setViewMode(dynamicViewMode);
+    }
   }
 
   function closeOverlay() {
@@ -1401,10 +1409,18 @@
     if (window.ElysiaDynamicEngine) window.ElysiaDynamicEngine.stop();
   }
 
-  BTN_OPEN.addEventListener('click', () => {
-    if (isOpen && centerTab === 'spine') closeOverlay();
-    else openOverlay('spine');
-  });
+  window.ElysiaRealityView = {
+    open: openOverlay,
+    close: closeOverlay,
+    setCenterTab,
+  };
+
+  if (BTN_OPEN) {
+    BTN_OPEN.addEventListener('click', () => {
+      if (isOpen && centerTab === 'spine') closeOverlay();
+      else openOverlay('spine');
+    });
+  }
 
   if (BTN_OPEN_WORLD_ROTOR) {
     BTN_OPEN_WORLD_ROTOR.addEventListener('click', () => {

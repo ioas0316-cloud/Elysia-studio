@@ -162,6 +162,40 @@ class DynamicStreamImaginationEngine:
         self.cross_world_transplants: List[Dict[str, Any]] = []
         self.entity_relations: Dict[str, Dict[str, Any]] = {}
         self.epistemic_research_bridges: List[Dict[str, Any]] = []
+        self.universal_form_verifications: List[Dict[str, Any]] = []
+        self.visual_physical_lens_state: Dict[str, Any] = {
+            "mode": "auto_gravity",
+            "zoom_scale": 1.0,
+            "fov_deg": 64.0,
+            "gravity_cohesion": 0.35,
+            "diffusion_relaxation": 0.65,
+            "focus_center_world": [0.5, 0.65],
+            "prev_world_radii": {},
+            "cycles_observed": 0,
+            "last_summary_ko": "시각·물리 분리 관측 대기 중",
+        }
+        self.macro_program_rotor_state: Dict[str, Any] = {
+            "observation_axis": "cross_domain_rhythm",
+            "causal_order": "resistor_equilibrium",
+            "dual_coupling_ratio": 0.5,
+            "boundary_tolerance": 0.08,
+            "rotations_count": 0,
+            "last_summary_ko": "거시 프로그램 아키텍처 로터 대기 중",
+        }
+        self.motion_receptor_reports: List[Dict[str, Any]] = []
+        self.baked_game_engine_clips: List[Dict[str, Any]] = []
+        self.causal_gap_bridges: List[Dict[str, Any]] = []
+        self.scale_rotor_4k_benchmarks: List[Dict[str, Any]] = []
+        self.layered_permanence_reports: List[Dict[str, Any]] = []
+        self.reciprocal_game_engine_state: Dict[str, Any] = {
+            "reciprocal_cycle": 0,
+            "coupling_gain": 1.0,
+            "damping_gamma": 0.14,
+            "boundary_tolerance": 0.08,
+            "last_reclassification_id": "coherent_living_motion_rotor",
+            "last_reclassification_ko": "상호 재관측 대기 중",
+            "earliest_divergence_fork_id": "stage_1_static_anchor",
+        }
         self.world_social_field: Dict[str, Any] = {
             "preset_id": "peaceful_sanctuary",
             "presence_preset_id": "balanced",
@@ -228,6 +262,18 @@ class DynamicStreamImaginationEngine:
                 if isinstance(raw.get("entity_relations"), dict):
                     self.entity_relations = dict(raw["entity_relations"])
                 self.epistemic_research_bridges = list(raw.get("epistemic_research_bridges") or [])[-24:]
+                self.universal_form_verifications = list(raw.get("universal_form_verifications") or [])[-24:]
+                if isinstance(raw.get("visual_physical_lens_state"), dict):
+                    self.visual_physical_lens_state.update(raw["visual_physical_lens_state"])
+                if isinstance(raw.get("macro_program_rotor_state"), dict):
+                    self.macro_program_rotor_state.update(raw["macro_program_rotor_state"])
+                self.motion_receptor_reports = list(raw.get("motion_receptor_reports") or [])[-12:]
+                self.baked_game_engine_clips = list(raw.get("baked_game_engine_clips") or [])[-12:]
+                self.causal_gap_bridges = list(raw.get("causal_gap_bridges") or [])[-12:]
+                self.scale_rotor_4k_benchmarks = list(raw.get("scale_rotor_4k_benchmarks") or [])[-12:]
+                self.layered_permanence_reports = list(raw.get("layered_permanence_reports") or [])[-12:]
+                if isinstance(raw.get("reciprocal_game_engine_state"), dict):
+                    self.reciprocal_game_engine_state.update(raw["reciprocal_game_engine_state"])
                 if isinstance(raw.get("world_social_field"), dict):
                     self.world_social_field.update(raw["world_social_field"])
                 if isinstance(raw.get("distilled_optical_priors"), dict):
@@ -253,6 +299,15 @@ class DynamicStreamImaginationEngine:
             "cross_world_transplants": self.cross_world_transplants[-32:],
             "entity_relations": self.entity_relations,
             "epistemic_research_bridges": self.epistemic_research_bridges[-24:],
+            "universal_form_verifications": self.universal_form_verifications[-24:],
+            "visual_physical_lens_state": self.visual_physical_lens_state,
+            "macro_program_rotor_state": self.macro_program_rotor_state,
+            "motion_receptor_reports": self.motion_receptor_reports[-12:],
+            "baked_game_engine_clips": self.baked_game_engine_clips[-12:],
+            "causal_gap_bridges": self.causal_gap_bridges[-12:],
+            "scale_rotor_4k_benchmarks": self.scale_rotor_4k_benchmarks[-12:],
+            "layered_permanence_reports": self.layered_permanence_reports[-12:],
+            "reciprocal_game_engine_state": self.reciprocal_game_engine_state,
             "world_social_field": self.world_social_field,
             "distilled_optical_priors": self.distilled_optical_priors,
         }
@@ -2102,6 +2157,566 @@ class DynamicStreamImaginationEngine:
         return snap
 
     # -------------------------------------------------------------------------
+    # 7. Universal Scale-Rotor Form Principle, Rubik Contrast & Fractal Network
+    # -------------------------------------------------------------------------
+
+    def run_universal_form_network(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Executes the unified Master Design Network (docs/ELYSIA_UNIFIED_DESIGN_NETWORK.md):
+          - 6 Orthogonal Universal Form Knobs (u_v, u_h, u_omega, u_F0, u_tract, u_gamma)
+          - Fractal Character-Customization Parameter Projection (Macro S4 -> Meso S2-S3 -> Micro S0-S1)
+          - 3x3x3 Rubik Perspective Reclassification & Unpartitioned Contrast Form Detector
+          - 3-Condition Bidirectional Self-Verification (Re-creation RMSE, Cross-Domain Transfer, Blind Self-Observation)
+        """
+        try:
+            from L1_causal_field.core.topology.causal_scale_rotor import (
+                BidirectionalFormVerifier,
+                FormKnobVector,
+            )
+        except Exception:
+            from core.topology.causal_scale_rotor import (  # type: ignore
+                BidirectionalFormVerifier,
+                FormKnobVector,
+            )
+
+        knobs = FormKnobVector(
+            vertical_scale=_clamp(float(params.get("vertical_scale", 0.55)), 0.0, 1.0),
+            horizontal_relational=_clamp(float(params.get("horizontal_relational", 0.15)), -1.0, 1.0),
+            tempo_rate=_clamp(float(params.get("tempo_rate", 1.05)), 0.4, 2.2),
+            pitch_f0=_clamp(float(params.get("pitch_f0", 1.0)), 0.65, 1.50),
+            formant_tract=_clamp(float(params.get("formant_tract", 1.02)), 0.75, 1.30),
+            law_damping=_clamp(float(params.get("law_damping", 0.08)), -0.6, 0.8),
+            harmonic_order=_clamp(float(params.get("harmonic_order", 0.85)), 0.15, 1.0),
+        )
+        rubik_face_id = str(params.get("rubik_face_id") or "micro_macro_face").strip()
+        target_domain = str(params.get("target_domain") or "acoustic_prosody_korean_cadence").strip()
+
+        raw_traj = params.get("trajectory")
+        source_domain = str(params.get("source_domain") or "").strip()
+        duration_s = float(params.get("duration_s", 1.6))
+
+        def _lin_resample(pts_2d: List[List[float]], target_n: int) -> List[List[float]]:
+            m = len(pts_2d)
+            d = len(pts_2d[0])
+            if m <= 1:
+                return [list(pts_2d[0]) for _ in range(target_n)]
+            out: List[List[float]] = []
+            for i in range(target_n):
+                pos = float(i) * float(m - 1) / float(target_n)
+                lo = int(math.floor(pos))
+                hi = min(m - 1, lo + 1)
+                frac = pos - lo
+                out.append([pts_2d[lo][c] * (1.0 - frac) + pts_2d[hi][c] * frac for c in range(d)])
+            return out
+
+        if isinstance(raw_traj, list) and len(raw_traj) >= 8:
+            src_arr = [
+                [float(v) for v in row] if isinstance(row, (list, tuple)) else [float(row)]
+                for row in raw_traj
+            ]
+            if not source_domain:
+                source_domain = "live_stream_trajectory"
+        else:
+            dna_id = str(params.get("motion_dna_id") or "").strip()
+            dna = None
+            if dna_id:
+                for item in self.motion_dna_library:
+                    if str(item.get("id")) == dna_id:
+                        dna = item
+                        break
+            if dna is None and self.motion_dna_library:
+                dna = self.motion_dna_library[-1]
+            if dna and isinstance(dna.get("trajectory_samples"), list) and len(dna["trajectory_samples"]) >= 6:
+                pts = dna["trajectory_samples"]
+                raw_pts = []
+                for p in pts:
+                    if isinstance(p, dict):
+                        raw_pts.append([
+                            float(p.get("dx", 0.0)),
+                            float(p.get("dy", 0.0)),
+                            float(p.get("scale", 1.0)),
+                        ])
+                    elif isinstance(p, (list, tuple)) and len(p) >= 2:
+                        raw_pts.append([
+                            float(p[0]),
+                            float(p[1]),
+                            float(p[2]) if len(p) >= 3 else 1.0,
+                        ])
+                src_arr = _lin_resample(raw_pts, 48)
+                source_domain = source_domain or f"motion_dna::{dna.get('name', dna.get('id', 'stream'))}"
+                dom_f = max(0.35, float(dna.get("dominant_freq_hz", 1.25)))
+                duration_s = max(0.8, round(2.0 / dom_f, 3))
+            else:
+                src_arr = [
+                    [
+                        0.08 * math.sin(2.0 * math.pi * 1.25 * (1.6 * i / 48.0)),
+                        0.04 * math.cos(2.0 * math.pi * 2.50 * (1.6 * i / 48.0)),
+                        1.0 + 0.05 * math.sin(2.0 * math.pi * 1.25 * (1.6 * i / 48.0) + 0.5),
+                    ]
+                    for i in range(48)
+                ]
+                source_domain = source_domain or "baseline_motion_stream"
+
+        wsf = self.world_social_field
+        macro_seed = {
+            "order_axis": float(wsf.get("alignment_order", 0.2)),
+            "good_axis": float(wsf.get("alignment_good", 0.35)),
+            "allure_axis": float(wsf.get("allure_gravity", 0.48)),
+            "authority_axis": float(wsf.get("authority", 0.25)),
+        }
+
+        report = BidirectionalFormVerifier.verify_three_conditions(
+            source_domain=source_domain,
+            source_trajectory=src_arr,
+            knobs=knobs,
+            duration_s=duration_s,
+            target_domain=target_domain,
+            rubik_face_id=rubik_face_id,
+            macro_seed=macro_seed,
+        )
+
+        c1 = report["condition_1_recreation"]
+        c2 = report["condition_2_cross_domain_transfer"]
+        c3 = report["condition_3_blind_self_observation"]
+        rc = c3["rubik_contrast"]
+        fp = report["fractal_customization"]
+
+        summary_ko = (
+            f"[범용 스케일 로터 3조건 검증 {'통과' if report['all_conditions_valid'] else '주의'}] "
+            f"{report['knob_interpretation_ko']} | "
+            f"재창조 RMSE {c1['rmse']:.4f} (PSNR {c1['psnr_db']:.1f}dB) · "
+            f"전이 주파수오차 {c2['freq_max_error_hz']:.4f}Hz · "
+            f"루빅 대조잔차 {rc['contrast_energy_ratio']*100:.1f}%"
+            f"{' (미감지 스케일 포착!)' if rc['undetected_scale_detected'] else ''} · "
+            f"프랙탈 {fp['root_orthogonal_axes']}축→{fp['live_projected_sub_params']}파라미터 "
+            f"(거시연동 {fp['macro_coherence_realigned_ratio']*100:.0f}%)"
+        )
+
+        entry = {
+            "id": f"uform_{len(self.universal_form_verifications) + 1}_{int(time.time())}",
+            "source_domain": source_domain,
+            "summary_ko": summary_ko,
+            "all_conditions_valid": report["all_conditions_valid"],
+            "report": report,
+            "at": _now_iso(),
+        }
+        self.universal_form_verifications.append(entry)
+        self.universal_form_verifications = self.universal_form_verifications[-24:]
+        self.updated_at = _now_iso()
+        self._save_ledger()
+
+        snap = self.get_snapshot()
+        snap["universal_form_report"] = entry
+        return snap
+
+    # -------------------------------------------------------------------------
+    # 8. Separated Physical vs Visual Observation & Gravity/Diffusion Lens Rotor
+    # -------------------------------------------------------------------------
+
+    def run_visual_physical_lens_cycle(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Executes Section 9 & 10 of docs/ELYSIA_UNIFIED_DESIGN_NETWORK.md:
+          - Strict separation of Physical Observation (world invariants) vs Visual Lens Projection
+          - Cognitive Gravitization (convergence -> Zoom-In) & Diffusion (relaxation -> Zoom-Out)
+          - Optical vs Physical size-change disambiguation & Lowest-Level Static Rotor Reconstitution
+        """
+        try:
+            from L1_causal_field.core.topology.causal_scale_rotor import SeparatedVisualPhysicalLensRotor
+        except Exception:
+            from core.topology.causal_scale_rotor import SeparatedVisualPhysicalLensRotor  # type: ignore
+
+        mode = str(params.get("mode") or self.visual_physical_lens_state.get("mode") or "auto_gravity").strip()
+        gravity_bias = float(params.get("gravity_bias", 0.0))
+        dt = float(params.get("dt", 0.08))
+        prev_zoom = float(params.get("prev_lens_zoom", self.visual_physical_lens_state.get("zoom_scale", 1.0)))
+        prev_radii = params.get("prev_world_radii")
+        if not isinstance(prev_radii, dict):
+            prev_radii = dict(self.visual_physical_lens_state.get("prev_world_radii") or {})
+
+        raw_bodies = params.get("bodies")
+        if isinstance(raw_bodies, list) and len(raw_bodies) > 0:
+            bodies = raw_bodies
+        else:
+            # Ground directly on current harvested/active world actors if caller didn't pass custom bodies
+            bodies = [
+                {
+                    "id": "actor_primary",
+                    "name": "핵심 인과 실체",
+                    "world_x": 0.56,
+                    "world_y": 0.72,
+                    "vx": 0.12,
+                    "vy": -0.04,
+                    "mass": 1.4,
+                    "elasticity": 0.78,
+                    "friction": 0.12,
+                    "world_radius": 0.14,
+                    "causal_impulse": 0.65 if mode == "zoom_in_gravity" else 0.28,
+                    "salience": 0.86 if mode != "zoom_out_diffusion" else 0.30,
+                },
+                {
+                    "id": "actor_ambient",
+                    "name": "주변 환경 실체",
+                    "world_x": 0.24,
+                    "world_y": 0.64,
+                    "vx": -0.02,
+                    "vy": 0.01,
+                    "mass": 2.2,
+                    "elasticity": 0.55,
+                    "friction": 0.20,
+                    "world_radius": 0.16,
+                    "causal_impulse": 0.05,
+                    "salience": 0.22,
+                },
+            ]
+
+        result = SeparatedVisualPhysicalLensRotor.observe_and_couple(
+            bodies=bodies,
+            mode=mode,
+            gravity_bias=gravity_bias,
+            dt=dt,
+            prev_lens_zoom=prev_zoom,
+            prev_world_radii=prev_radii,
+        )
+
+        # Persist separated invariant world radii & latest optical lens coordinates
+        new_radii = {
+            str(b["id"]): float(b["world_radius"])
+            for b in result["physical_observation"]["bodies"]
+        }
+        self.visual_physical_lens_state = {
+            "mode": result["mode"],
+            "zoom_scale": result["visual_observation_lens"]["zoom_scale"],
+            "fov_deg": result["visual_observation_lens"]["fov_deg"],
+            "sampling_density_tier": result["visual_observation_lens"]["sampling_density_tier"],
+            "peripheral_diffusion": result["visual_observation_lens"]["peripheral_diffusion"],
+            "gravity_cohesion": result["cognitive_attention_field"]["gravity_cohesion"],
+            "diffusion_relaxation": result["cognitive_attention_field"]["diffusion_relaxation"],
+            "focus_center_world": result["cognitive_attention_field"]["focus_center_world"],
+            "dominant_target_name": result["cognitive_attention_field"]["dominant_target_name"],
+            "prev_world_radii": new_radii,
+            "cycles_observed": int(self.visual_physical_lens_state.get("cycles_observed", 0)) + 1,
+            "last_summary_ko": result["summary_ko"],
+        }
+        self.updated_at = _now_iso()
+        self._save_ledger()
+
+        snap = self.get_snapshot()
+        snap["visual_physical_lens_result"] = result
+        return snap
+
+    # -------------------------------------------------------------------------
+    # 9. Macro Program Architecture Rotor (Section 11) & Motion Receptor Boundary (Section 12)
+    # -------------------------------------------------------------------------
+
+    def run_macro_program_rotor(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Executes Section 11: Demotes the entire Elysia program hierarchy to B_ice_program
+        and rotates ONE Macro Architecture Rotor above the whole system to re-align all
+        module roles, coupling edges, and the Convergent vs Unobserved Causal Boundary Map.
+        """
+        try:
+            from L1_causal_field.core.topology.causal_scale_rotor import MacroProgramArchitectureRotor
+        except Exception:
+            from core.topology.causal_scale_rotor import MacroProgramArchitectureRotor  # type: ignore
+
+        obs_axis = str(params.get("observation_axis") or self.macro_program_rotor_state.get("observation_axis") or "cross_domain_rhythm").strip()
+        causal_order = str(params.get("causal_order") or self.macro_program_rotor_state.get("causal_order") or "resistor_equilibrium").strip()
+        dual_ratio = float(params.get("dual_coupling_ratio", self.macro_program_rotor_state.get("dual_coupling_ratio", 0.5)))
+        tol = float(params.get("boundary_tolerance", self.macro_program_rotor_state.get("boundary_tolerance", 0.08)))
+
+        result = MacroProgramArchitectureRotor.rotate_program_architecture(
+            observation_axis=obs_axis,
+            causal_order=causal_order,
+            dual_coupling_ratio=dual_ratio,
+            boundary_tolerance=tol,
+        )
+
+        self.macro_program_rotor_state = {
+            "observation_axis": result["macro_rotor_state"]["observation_axis"],
+            "causal_order": result["macro_rotor_state"]["causal_order"],
+            "dual_coupling_ratio": result["macro_rotor_state"]["dual_coupling_ratio"],
+            "boundary_tolerance": result["macro_rotor_state"]["boundary_tolerance"],
+            "convergent_observable_count": result["causal_boundary_map"]["convergent_observable_count"],
+            "unobserved_residual_count": result["causal_boundary_map"]["unobserved_residual_count"],
+            "active_lightweight_vram_gb": result["causal_boundary_map"]["active_lightweight_vram_gb"],
+            "excluded_blackbox_vram_gb": result["causal_boundary_map"]["excluded_blackbox_vram_gb"],
+            "rotations_count": int(self.macro_program_rotor_state.get("rotations_count", 0)) + 1,
+            "last_summary_ko": result["summary_ko"],
+        }
+        self.updated_at = _now_iso()
+        self._save_ledger()
+
+        snap = self.get_snapshot()
+        snap["macro_program_rotor_result"] = result
+        return snap
+
+    def run_motion_receptor_boundary(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Executes Section 12: 4-Stage Lightweight Motion Receptor decomposition,
+        Dual-Axis Unification (Path A 3D Skeleton + Foot-Lock ⊗ Path B Speech/Language/Visual),
+        Causal Boundary Mapping with No-Imputation Rule, and 3-Step Re-Observation Loop.
+        """
+        try:
+            from L1_causal_field.core.topology.causal_scale_rotor import LightweightMotionReceptorAndBoundary
+        except Exception:
+            from core.topology.causal_scale_rotor import LightweightMotionReceptorAndBoundary  # type: ignore
+
+        source_name = str(params.get("source_name") or "single_cam_lightweight_stream").strip()[:60]
+        fps = float(params.get("fps", 24.0))
+        u_gamma = float(params.get("damping_u_gamma", 0.08))
+        u_omega = float(params.get("tempo_u_omega", 1.0))
+        tol = float(params.get("boundary_tolerance", 0.07))
+        base_f0 = float(params.get("base_f0_hz", 185.0))
+        obs_frames = params.get("observed_frames") if isinstance(params.get("observed_frames"), list) else None
+
+        result = LightweightMotionReceptorAndBoundary.decompose_unify_and_diagnose(
+            observed_frames=obs_frames,
+            source_name=source_name,
+            fps=fps,
+            damping_u_gamma=u_gamma,
+            tempo_u_omega=u_omega,
+            boundary_tolerance=tol,
+            base_f0_hz=base_f0,
+        )
+
+        # Persist compact summary report in disk ledger (keep full frames in live response)
+        compact_entry = {
+            "id": f"mrec_{len(self.motion_receptor_reports) + 1}_{int(time.time())}",
+            "source_name": result["source_name"],
+            "compression_ratio": result["stage_2_continuous_rotor"]["compression_ratio_vs_raw_joints"],
+            "dominant_rhythm_hz": result["stage_2_continuous_rotor"]["dominant_rhythm_hz"],
+            "foot_lock_verified": result["dual_axis_unification"]["path_a_3d_skeleton"]["foot_lock_verified"],
+            "dual_axis_phase_sync_corr": result["dual_axis_unification"]["dual_axis_phase_sync_corr"],
+            "convergent_observable_count": result["causal_boundary_diagnosis"]["convergent_observable_count"],
+            "unobserved_residual_count": result["causal_boundary_diagnosis"]["unobserved_residual_count"],
+            "no_imputation_rule_verified": result["causal_boundary_diagnosis"]["no_imputation_rule_verified"],
+            "summary_ko": result["summary_ko"],
+            "at": _now_iso(),
+        }
+        self.motion_receptor_reports.append(compact_entry)
+        self.motion_receptor_reports = self.motion_receptor_reports[-12:]
+        self.updated_at = _now_iso()
+        self._save_ledger()
+
+        snap = self.get_snapshot()
+        snap["motion_receptor_result"] = result
+        return snap
+
+    def run_game_engine_recreate(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Executes Section 14: Live Real/AI Video -> Game-Engine Rotor Scene Bridge,
+        cross-morphology retargeting (human/cat/dog) with zero-slip Foot-Lock,
+        sparse Bake persistence, and empirical stage bottleneck profiling.
+        """
+        try:
+            from L1_causal_field.core.topology.causal_scale_rotor import VideoToGameEngineRotorBridge
+        except Exception:
+            from core.topology.causal_scale_rotor import VideoToGameEngineRotorBridge  # type: ignore
+
+        prev_rec = self.reciprocal_game_engine_state
+        v_policy = str(params.get("virtualization_policy") or prev_rec.get("virtualization_policy") or "reciprocal_balanced").strip()
+        prev_edges = prev_rec.get("last_virtual_edges") if isinstance(prev_rec.get("last_virtual_edges"), list) else None
+        result = VideoToGameEngineRotorBridge.recreate_and_profile(
+            source_name=str(params.get("source_name") or "실시간 영상 스트림").strip()[:60],
+            source_type=str(params.get("source_type") or "real_video").strip(),
+            target_rig=str(params.get("target_rig") or "human").strip(),
+            bake=bool(params.get("bake", False)),
+            flow_vx=float(params.get("flow_vx", 0.45)),
+            flow_vy=float(params.get("flow_vy", 0.08)),
+            moving_ratio=float(params.get("moving_ratio", 0.24)),
+            dominant_freq_hz=float(params.get("dominant_freq_hz", 1.45)),
+            frame_count=int(params.get("frame_count", 72)),
+            fps=float(params.get("fps", 24.0)),
+            camera_yaw_deg=float(params.get("camera_yaw_deg", 24.0)),
+            camera_pitch_deg=float(params.get("camera_pitch_deg", 18.0)),
+            lens_zoom=float(params.get("lens_zoom", 1.0)),
+            stage_ms=params.get("stage_ms") if isinstance(params.get("stage_ms"), dict) else None,
+            prev_coupling_gain=float(params.get("prev_coupling_gain", prev_rec.get("coupling_gain", 1.0))),
+            prev_damping_gamma=float(params.get("prev_damping_gamma", prev_rec.get("damping_gamma", 0.14))),
+            reciprocal_cycle=int(prev_rec.get("reciprocal_cycle", 0)),
+            virtualization_policy=v_policy,
+            prev_virtual_edges=prev_edges,
+        )
+
+        # Feed backward update into persistent reciprocal observer & non-visual virtualization state!
+        rec = result["reciprocal_reobservation_loop"]
+        upd = rec["bidirectional_observer_update"]
+        virt = result["causal_structure_virtualization"]
+        self.reciprocal_game_engine_state = {
+            "reciprocal_cycle": upd["reciprocal_cycle"],
+            "coupling_gain": upd["next_coupling_gain"],
+            "damping_gamma": upd["next_damping_gamma"],
+            "boundary_tolerance": upd["next_boundary_tolerance"],
+            "last_reclassification_id": rec["reclassification_from_result"]["class_id"],
+            "last_reclassification_ko": rec["reclassification_from_result"]["label_ko"],
+            "earliest_divergence_fork_id": rec["earliest_divergence_fork"]["stage_id"],
+            "raw_vs_result_coherence": rec["raw_vs_result_coherence"],
+            "update_reason_ko": upd["update_reason_ko"],
+            "virtualization_policy": virt["policy"],
+            "virtualization_policy_ko": virt["policy_label_ko"],
+            "rewired_edge_count": virt["rebind_diff"]["rewired_count"],
+            "last_virtual_edges": [
+                {
+                    "edge_id": e["edge_id"],
+                    "from": e["from"],
+                    "to": e["to"],
+                    "relation": e["relation"],
+                    "condition": e["condition"],
+                    "state": e["state"],
+                }
+                for e in virt["edges"]
+            ],
+        }
+
+        if result["sparse_bake_clip"]["baked"]:
+            entry = {
+                "id": f"gebake_{len(self.baked_game_engine_clips) + 1}_{int(time.time())}",
+                "source_name": result["source_name"],
+                "source_type": result["source_type"],
+                "target_rig": result["target_rig"]["rig_key"],
+                "target_rig_ko": result["target_rig"]["label_ko"],
+                "compression_ratio": result["sparse_bake_clip"]["compression_ratio_vs_dense"],
+                "knot_count": result["sparse_bake_clip"]["knot_count"],
+                "foot_lock_verified": result["target_rig"]["foot_lock_verified"],
+                "primary_bottleneck": result["bottleneck_profile"]["primary_bottleneck"]["id"],
+                "total_frame_ms": result["bottleneck_profile"]["total_frame_ms"],
+                "reclassification_ko": rec["reclassification_from_result"]["label_ko"],
+                "summary_ko": result["summary_ko"],
+                "at": _now_iso(),
+            }
+            self.baked_game_engine_clips.append(entry)
+            self.baked_game_engine_clips = self.baked_game_engine_clips[-12:]
+
+        self.updated_at = _now_iso()
+        self._save_ledger()
+
+        snap = self.get_snapshot()
+        snap["game_engine_result"] = result
+        return snap
+
+    def run_sparse_gap_bridge(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Executes Section 16: Missing-Data-as-Information & Hierarchical Scale Causal Gap Bridge.
+        Turns sparse observed endpoints (e.g., 4 YouTube keyframes) into structured
+        S4/S3 bridged processes + honest S2/S1 void maps.
+        """
+        try:
+            from L1_causal_field.core.topology.causal_scale_rotor import CausalGapBridgeEngine
+        except Exception:
+            from core.topology.causal_scale_rotor import CausalGapBridgeEngine  # type: ignore
+
+        result = CausalGapBridgeEngine.analyze_sparse_gap(
+            source_name=str(params.get("source_name") or "sparse_video_endpoints").strip()[:80],
+            keyframes=params.get("keyframes") if isinstance(params.get("keyframes"), list) else None,
+        )
+        entry = {
+            "id": f"gap_{len(self.causal_gap_bridges) + 1}_{int(time.time())}",
+            "source_name": result["source_name"],
+            "endpoint_count": result["observed_endpoint_count"],
+            "interval_count": result["gap_interval_count"],
+            "flat_s0_coherence": result["coherence_comparison"]["flat_s0_pixel_blend_coherence"],
+            "hierarchical_coherence": result["coherence_comparison"]["hierarchical_scale_bridge_coherence"],
+            "summary_ko": result["summary_ko"],
+            "at": _now_iso(),
+        }
+        self.causal_gap_bridges.append(entry)
+        self.causal_gap_bridges = self.causal_gap_bridges[-12:]
+        self.updated_at = _now_iso()
+        self._save_ledger()
+
+        snap = self.get_snapshot()
+        snap["causal_gap_bridge_result"] = result
+        return snap
+
+    def run_scale_rotor_4k_probe(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Executes Section 17: 4K (3840x2160 = 8,294,400 px) Sparse Scale-Rotor
+        Virtualization & Bidirectional Pixel <-> Game-Engine Protocol.
+        """
+        try:
+            from L1_causal_field.core.topology.causal_scale_rotor import ScaleRotor4KFieldEngine
+        except Exception:
+            from core.topology.causal_scale_rotor import ScaleRotor4KFieldEngine  # type: ignore
+
+        result = ScaleRotor4KFieldEngine.evaluate_4k_field_protocol(
+            source_name=str(params.get("source_name") or "real_4k_stream").strip()[:80],
+            active_s3_tile_ratio=float(params.get("active_s3_tile_ratio", 0.16)),
+            focus_norm_x=float(params.get("focus_norm_x", 0.5)),
+            focus_norm_y=float(params.get("focus_norm_y", 0.5)),
+            local_luma=float(params.get("local_luma", 0.45)),
+            local_grad_x=float(params.get("local_grad_x", 0.12)),
+            local_grad_y=float(params.get("local_grad_y", -0.06)),
+            local_motion_mag=float(params.get("local_motion_mag", 0.25)),
+            interaction_kind=str(params.get("interaction_kind") or "gravity_ripple"),
+            impulse_radius_norm=float(params.get("impulse_radius_norm", 0.14)),
+            impulse_strength=float(params.get("impulse_strength", 0.65)),
+            measured_flat_ms=float(params["measured_flat_ms"]) if params.get("measured_flat_ms") is not None else None,
+            measured_rotor_ms=float(params["measured_rotor_ms"]) if params.get("measured_rotor_ms") is not None else None,
+            measured_active_ops=int(params["measured_active_ops"]) if params.get("measured_active_ops") is not None else None,
+        )
+        hb = result["scale_hierarchy_budget"]
+        entry = {
+            "id": f"sr4k_{len(self.scale_rotor_4k_benchmarks) + 1}_{int(time.time())}",
+            "source_name": result["source_name"],
+            "active_pixel_budget_pct": hb["active_pixel_budget_pct"],
+            "ops_reduction_ratio": hb["ops_reduction_ratio"],
+            "measured_flat_ms": hb["measured_flat_ms"],
+            "measured_rotor_ms": hb["measured_rotor_ms"],
+            "measured_speedup_x": hb["measured_speedup_x"],
+            "focus_coord_4k": result["bidirectional_protocol"]["focus_coord_4k"],
+            "interaction_kind": result["bidirectional_protocol"]["reverse_engine_to_4k"]["interaction_kind"],
+            "summary_ko": result["summary_ko"],
+            "at": _now_iso(),
+        }
+        self.scale_rotor_4k_benchmarks.append(entry)
+        self.scale_rotor_4k_benchmarks = self.scale_rotor_4k_benchmarks[-12:]
+        self.updated_at = _now_iso()
+        self._save_ledger()
+
+        snap = self.get_snapshot()
+        snap["scale_rotor_4k_result"] = result
+        return snap
+
+    def run_layered_permanence_probe(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Executes Section 18: Layered Reality-Causal Scale Rotor, Object Permanence
+        (Invisible Mental Image behind occluders), Past-vs-Present Disocclusion Atlas
+        Closure, and Macro->Micro Deterministic Dispersion.
+        """
+        try:
+            from L1_causal_field.core.topology.causal_scale_rotor import LayeredCausalPermanenceEngine
+        except Exception:
+            from core.topology.causal_scale_rotor import LayeredCausalPermanenceEngine  # type: ignore
+
+        result = LayeredCausalPermanenceEngine.evaluate_layered_permanence(
+            source_name=str(params.get("source_name") or "real_4k_forest_pine_cat_ocean").strip()[:80],
+            cam_pan_x_per_step=float(params.get("cam_pan_x_per_step", 20.0)),
+            cam_zoom_per_step=float(params.get("cam_zoom_per_step", 0.01)),
+            entity_vel_x_per_step=float(params.get("entity_vel_x_per_step", 360.0)),
+            steps=int(params.get("steps", 6)),
+        )
+        op = result["object_permanence_proof"]
+        ac = result["disocclusion_atlas_closure"]
+        entry = {
+            "id": f"lcp_{len(self.layered_permanence_reports) + 1}_{int(time.time())}",
+            "source_name": result["source_name"],
+            "zero_vis_mental_err_px": op["elysia_mental_image_err_px"],
+            "identity_preserved": op["identity_preserved_across_occlusion"],
+            "cat_void_sealed_pct": ac["initial_cat_void_sealed_pct"],
+            "honest_unobserved_void_pct": ac["honest_unobserved_void_pct"],
+            "summary_ko": result["summary_ko"],
+            "at": _now_iso(),
+        }
+        self.layered_permanence_reports.append(entry)
+        self.layered_permanence_reports = self.layered_permanence_reports[-12:]
+        self.updated_at = _now_iso()
+        self._save_ledger()
+
+        snap = self.get_snapshot()
+        snap["layered_permanence_result"] = result
+        return snap
+
+    # -------------------------------------------------------------------------
     # Public Action Router & Snapshot
     # -------------------------------------------------------------------------
 
@@ -2132,6 +2747,22 @@ class DynamicStreamImaginationEngine:
             return self.roll_character_profile(p)
         if act == "research_frontier_goal":
             return self.research_frontier_goal(p)
+        if act == "universal_form_network":
+            return self.run_universal_form_network(p)
+        if act == "visual_physical_lens_cycle":
+            return self.run_visual_physical_lens_cycle(p)
+        if act == "macro_program_rotor":
+            return self.run_macro_program_rotor(p)
+        if act == "motion_receptor_boundary":
+            return self.run_motion_receptor_boundary(p)
+        if act == "game_engine_recreate":
+            return self.run_game_engine_recreate(p)
+        if act == "bridge_sparse_gap":
+            return self.run_sparse_gap_bridge(p)
+        if act == "scale_rotor_4k_probe":
+            return self.run_scale_rotor_4k_probe(p)
+        if act == "layered_permanence_probe":
+            return self.run_layered_permanence_probe(p)
         return self.get_snapshot()
 
     def get_snapshot(self) -> Dict[str, Any]:
@@ -2155,6 +2786,11 @@ class DynamicStreamImaginationEngine:
                 "transplant_count": len(self.cross_world_transplants),
                 "bonded_entity_count": len(self.entity_relations),
                 "research_bridge_count": len(self.epistemic_research_bridges),
+                "universal_form_count": len(self.universal_form_verifications),
+                "lens_cycles_observed": int(self.visual_physical_lens_state.get("cycles_observed", 0)),
+                "macro_rotor_rotations": int(self.macro_program_rotor_state.get("rotations_count", 0)),
+                "motion_boundary_reports": len(self.motion_receptor_reports),
+                "baked_game_engine_clips": len(self.baked_game_engine_clips),
                 "total_frames_observed": self.total_frames_observed,
                 "total_self_corrections": self.total_self_corrections,
                 "mean_error_reduction_pct": avg_reduction,
@@ -2166,6 +2802,14 @@ class DynamicStreamImaginationEngine:
             },
             "scale_joy_meaning": self.compute_scale_joy_meaning_spectrum(),
             "distilled_optical_priors": self.distilled_optical_priors,
+            "visual_physical_lens_state": dict(self.visual_physical_lens_state),
+            "macro_program_rotor_state": dict(self.macro_program_rotor_state),
+            "motion_receptor_reports": list(self.motion_receptor_reports[-6:][::-1]),
+            "baked_game_engine_clips": list(self.baked_game_engine_clips[-6:][::-1]),
+            "causal_gap_bridges": list(self.causal_gap_bridges[-6:][::-1]),
+            "scale_rotor_4k_benchmarks": list(self.scale_rotor_4k_benchmarks[-6:][::-1]),
+            "layered_permanence_reports": list(self.layered_permanence_reports[-6:][::-1]),
+            "reciprocal_game_engine_state": dict(self.reciprocal_game_engine_state),
             "learned_laws": list(self.learned_laws[-8:][::-1]),
             "harvested_entities": list(self.harvested_entities),
             "intentional_creations": list(self.intentional_creations[-8:][::-1]),
@@ -2173,5 +2817,6 @@ class DynamicStreamImaginationEngine:
             "cross_world_transplants": list(self.cross_world_transplants[-8:][::-1]),
             "entity_relations": dict(self.entity_relations),
             "epistemic_research_bridges": list(self.epistemic_research_bridges[-8:][::-1]),
+            "universal_form_verifications": list(self.universal_form_verifications[-6:][::-1]),
             "updated_at": self.updated_at,
         }

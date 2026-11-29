@@ -4733,6 +4733,29 @@ const server = http.createServer(async (req, res) => {
         });
       }
     }
+    if (method === 'POST' && pathname === '/api/elysia/invoke-skill') {
+      const body = await readJsonBody(req);
+      const skillId = typeof body?.skill_id === 'string' ? body.skill_id.trim().slice(0, 64) : '';
+      if (!skillId) {
+        return sendJson(res, 400, {
+          status: 'error',
+          message: '가동할 통합 로터 스킬 ID가 필요합니다.',
+        });
+      }
+      try {
+        const params = body && typeof body.params === 'object' && body.params !== null ? body.params : {};
+        const report = await l1ScaleRotor.call('companion_invoke_skill', { skill_id: skillId, params }, 10000);
+        if (report && report.rotor_state) {
+          l1ScaleRotor.syncMetaFromState(report.rotor_state);
+        }
+        return sendJson(res, 200, report);
+      } catch (skErr) {
+        return sendJson(res, 500, {
+          status: 'error',
+          message: skErr instanceof Error ? skErr.message : '통합 로터 스킬 가동 오류',
+        });
+      }
+    }
     if (method === 'POST' && pathname === '/api/elysia/digest') {
       const body = await readJsonBody(req);
       try {
@@ -5364,6 +5387,73 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, {
           status: 'error',
           message: deErr instanceof Error ? deErr.message : '동적 학습 엔진 실행 오류',
+        });
+      }
+    }
+    if (method === 'POST' && pathname === '/api/dynamic-engine/youtube-probe') {
+      const body = await readJsonBody(req);
+      const rawUrl = typeof body?.url === 'string' ? body.url.trim() : '';
+      try {
+        const u = await assertSafeExternalUrl(rawUrl);
+        const host = u.hostname.toLowerCase();
+        if (!host.includes('youtube.com') && host !== 'youtu.be') {
+          return sendJson(res, 400, { status: 'error', message: '유효한 YouTube URL을 입력해 주세요.' });
+        }
+        const vid = extractYouTubeId(u);
+        if (!vid) {
+          return sendJson(res, 400, { status: 'error', message: 'YouTube 영상 ID를 추출할 수 없습니다.' });
+        }
+
+        let meta = { title: `YouTube (${vid})`, author_name: 'YouTube' };
+        try {
+          const oeUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${vid}`)}&format=json`;
+          const oeRes = await safeFetchBuffer(oeUrl, { headers: { Accept: 'application/json' } });
+          meta = JSON.parse(oeRes.buffer.toString('utf8'));
+        } catch {}
+
+        const frameSpecs = [
+          { key: 'maxresdefault', label: '대표 HD (1280×720)', url: `https://i.ytimg.com/vi/${vid}/maxresdefault.jpg` },
+          { key: 'hq1', label: '본편 구간 1 (~25%)', url: `https://i.ytimg.com/vi/${vid}/hq1.jpg` },
+          { key: 'hq2', label: '본편 구간 2 (~50%)', url: `https://i.ytimg.com/vi/${vid}/hq2.jpg` },
+          { key: 'hq3', label: '본편 구간 3 (~75%)', url: `https://i.ytimg.com/vi/${vid}/hq3.jpg` },
+        ];
+        const frames = [];
+        for (const fsSpec of frameSpecs) {
+          try {
+            const fr = await safeFetchBuffer(fsSpec.url, { headers: { Accept: 'image/jpeg,image/png,image/webp' } });
+            const mime = fr.contentType.split(';')[0].trim().toLowerCase();
+            if (SAFE_IMAGE_MIMES.has(mime)) {
+              frames.push({
+                key: fsSpec.key,
+                label: fsSpec.label,
+                bytes: fr.buffer.byteLength,
+                data_url: `data:${mime};base64,${fr.buffer.toString('base64')}`,
+              });
+            }
+          } catch {}
+        }
+        if (frames.length === 0) {
+          return sendJson(res, 502, { status: 'error', message: '유튜브 공개 프레임을 가져오지 못했습니다.' });
+        }
+
+        return sendJson(res, 200, {
+          status: 'ok',
+          video_id: vid,
+          title: String(meta.title || `YouTube (${vid})`),
+          author_name: String(meta.author_name || 'YouTube'),
+          source_url: `https://www.youtube.com/watch?v=${vid}`,
+          stream_access_status: 'keyframes_only_youtube_bot_guard',
+          frames,
+          capability_audit: {
+            verified_now_ko: `유튜브 실물 공개 프레임 ${frames.length}장(1280×720 대표 + 25%/50%/75% 본편)의 실제 픽셀·S4 조광·어두운 UI 비율·구간 변화량(RMSE)을 직접 실측`,
+            platform_limit_ko: '유튜브 서버 봇 차단(LOGIN_REQUIRED)으로 .mp4 직접 다운로드는 불가 → 연속 30fps 움직임 실측은 [유튜브 탭 캡처] 또는 로컬 .mp4 파일로 투입 필요',
+            model_limit_ko: '현재 경량 수용기는 광학흐름·리듬·S4 조광 추출 단계이며, 복잡한 튜토리얼 UI 화면에서 개별 관절 3D 좌표(GVHMR급 포즈 추정)를 직접 복원하지는 못함',
+          },
+        });
+      } catch (ytErr) {
+        return sendJson(res, 400, {
+          status: 'error',
+          message: ytErr instanceof Error ? ytErr.message : '유튜브 프레임 수집 오류',
         });
       }
     }

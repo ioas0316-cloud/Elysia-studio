@@ -1349,7 +1349,200 @@ def test_dynamic_stream_imagination_engine_persistence():
         assert r_ax["research_bridge"]["domain_id"] == "axiom_world_seed"
         assert r_ax["research_bridge"]["grounded_count"] >= 2
 
-        # 5. Restart persistence proof: reload from disk and verify prior recall + optical priors + Motion DNA + relations + S4 social field + research bridges survive!
+        # 4h. Universal Scale-Rotor Form Principle: Fractal Customization Projection + 3x3x3 Rubik Contrast Form + 3-Condition Bidirectional Verification
+        from core.topology.causal_scale_rotor import (
+            FractalCustomizationProjector,
+            FormKnobVector,
+            RubikContrastReclassifier,
+        )
+
+        # Base 2-mode macro wave + injected hidden higher-scale contrast oscillation (6.5 Hz) + sharp impulse knot at t=1.10
+        hidden_sig = []
+        for i in range(64):
+            tv = 2.0 * float(i) / 64.0
+            hidden_sig.append([
+                0.50 * _m.sin(2.0 * _m.pi * 1.0 * tv) + 0.22 * _m.sin(2.0 * _m.pi * 6.5 * tv),
+                0.35 * _m.cos(2.0 * _m.pi * 1.5 * tv),
+                0.20 * _m.sin(2.0 * _m.pi * 2.0 * tv) + 0.45 * _m.exp(-0.5 * ((tv - 1.10) / 0.04) ** 2),
+            ])
+        rc_hidden = RubikContrastReclassifier.reclassify_and_detect_contrast(
+            raw_trajectory=hidden_sig,
+            duration_s=2.0,
+            face_id="relational_identity_face",  # 2 modes -> cannot absorb 6.5Hz + impulse -> MUST detect Contrast Form!
+        )
+        assert rc_hidden["undetected_scale_detected"] is True
+        assert rc_hidden["contrast_energy_ratio"] > 0.12
+        assert rc_hidden["water_plus_knots_rmse"] <= rc_hidden["water_only_rmse"]
+
+        fp_check = FractalCustomizationProjector.project_hierarchy(
+            knobs=FormKnobVector(vertical_scale=0.65, horizontal_relational=0.3, tempo_rate=1.2, pitch_f0=0.95, formant_tract=1.15, law_damping=0.1),
+            n_sub_params=4096,
+        )
+        assert fp_check["live_projected_sub_params"] == 4096
+        assert fp_check["live_compression_ratio"] > 400.0
+        assert fp_check["macro_coherence_realigned_ratio"] > 0.85
+
+        r_uform = eng.apply_action("universal_form_network", {
+            "vertical_scale": 0.65,
+            "horizontal_relational": 0.25,
+            "tempo_rate": 1.15,
+            "pitch_f0": 0.92,
+            "formant_tract": 1.12,
+            "law_damping": 0.12,
+            "rubik_face_id": "micro_macro_face",
+        })
+        uf_rep = r_uform["universal_form_report"]["report"]
+        assert uf_rep["all_conditions_valid"] is True
+        assert uf_rep["condition_1_recreation"]["passed"] is True
+        assert uf_rep["condition_2_cross_domain_transfer"]["passed"] is True
+        assert uf_rep["condition_2_cross_domain_transfer"]["freq_max_error_hz"] < 1e-6
+        assert uf_rep["condition_3_blind_self_observation"]["passed"] is True
+        assert uf_rep["fractal_customization"]["live_projected_sub_params"] == 4096
+        assert uf_rep["variable_resistor_dial"]["pythagorean_closure_err"] < 1e-8
+        assert uf_rep["sampling_scale_rotation"]["fine_samples"] > uf_rep["sampling_scale_rotation"]["coarse_samples"]
+
+        # 4i. Section 9 & 10: Strict Visual vs Physical Separation, Cognitive Gravitization Zoom-In vs Diffusion Zoom-Out & Disambiguation
+        r_lens_in = eng.apply_action("visual_physical_lens_cycle", {
+            "mode": "zoom_in_gravity",
+            "prev_lens_zoom": 1.0,
+            "bodies": [
+                {"id": "cup", "name": "낙하 컵", "world_x": 0.62, "world_y": 0.70, "vx": 0.10, "vy": 0.25, "world_radius": 0.12, "causal_impulse": 0.85, "salience": 0.92},
+                {"id": "bg_tree", "name": "배경 나무", "world_x": 0.20, "world_y": 0.58, "vx": 0.0, "vy": 0.0, "world_radius": 0.18, "causal_impulse": 0.0, "salience": 0.15},
+            ],
+            "prev_world_radii": {"cup": 0.12, "bg_tree": 0.18},
+        })
+        lr_in = r_lens_in["visual_physical_lens_result"]
+        assert lr_in["cognitive_attention_field"]["gravity_cohesion"] >= 0.78
+        assert lr_in["visual_observation_lens"]["zoom_scale"] > 1.55
+        assert lr_in["visual_observation_lens"]["fov_deg"] < 45.0
+        # Physical world radius stayed strictly invariant (delta == 0) while visual apparent size grew -> MUST disambiguate as optical_lens_zoom_change!
+        d_cup_in = lr_in["optical_vs_physical_disambiguation"][0]
+        assert abs(d_cup_in["physical_size_delta"]) < 1e-9
+        assert d_cup_in["visual_apparent_delta"] > 0.05
+        assert d_cup_in["disambiguated_cause"] == "optical_lens_zoom_change"
+
+        # Now relax into Diffusion Zoom-Out -> wide FOV, lower zoom, physical world radius STILL invariant!
+        r_lens_out = eng.apply_action("visual_physical_lens_cycle", {
+            "mode": "zoom_out_diffusion",
+            "bodies": [
+                {"id": "cup", "name": "낙하 컵", "world_x": 0.62, "world_y": 0.70, "vx": 0.0, "vy": 0.0, "world_radius": 0.12, "causal_impulse": 0.0, "salience": 0.25},
+                {"id": "bg_tree", "name": "배경 나무", "world_x": 0.20, "world_y": 0.58, "vx": 0.0, "vy": 0.0, "world_radius": 0.18, "causal_impulse": 0.0, "salience": 0.22},
+            ],
+        })
+        lr_out = r_lens_out["visual_physical_lens_result"]
+        assert lr_out["cognitive_attention_field"]["diffusion_relaxation"] >= 0.75
+        assert lr_out["visual_observation_lens"]["zoom_scale"] < 1.15
+        assert lr_out["visual_observation_lens"]["fov_deg"] > 65.0
+
+        # True physical shrinkage while lens zoom is held fixed -> MUST disambiguate as intrinsic_physical_change!
+        from core.topology.causal_scale_rotor import SeparatedVisualPhysicalLensRotor
+        lr_shrink = SeparatedVisualPhysicalLensRotor.observe_and_couple(
+            bodies=[
+                {"id": "cup", "name": "낙하 컵", "world_x": 0.62, "world_y": 0.70, "vx": 0.0, "vy": 0.0, "world_radius": 0.08, "causal_impulse": 0.0, "salience": 0.25},
+                {"id": "bg_tree", "name": "배경 나무", "world_x": 0.20, "world_y": 0.58, "vx": 0.0, "vy": 0.0, "world_radius": 0.18, "causal_impulse": 0.0, "salience": 0.22},
+            ],
+            mode="zoom_out_diffusion",
+            prev_lens_zoom=lr_out["visual_observation_lens"]["zoom_scale"],
+            prev_world_radii={"cup": 0.12, "bg_tree": 0.18},
+        )
+        assert lr_shrink["optical_vs_physical_disambiguation"][0]["disambiguated_cause"] == "intrinsic_physical_change"
+
+        # 4j. Macro Program Architecture Rotor (Section 11: Whole-Program Hierarchy Rotorization)
+        r_macro_1 = eng.apply_action("macro_program_rotor", {
+            "observation_axis": "cross_domain_rhythm",
+            "causal_order": "resistor_equilibrium",
+            "dual_coupling_ratio": 0.5,
+            "boundary_tolerance": 0.08,
+        })
+        mpr1 = r_macro_1["macro_program_rotor_result"]
+        assert mpr1["variable_resistor_dial"]["balanced"] is True
+        assert mpr1["variable_resistor_dial"]["pythagorean_closure_error"] < 1e-6
+        assert mpr1["causal_boundary_map"]["convergent_observable_count"] >= 7
+        assert mpr1["causal_boundary_map"]["unobserved_residual_count"] >= 2
+        assert "EXT_heavy_multicam_mama" in mpr1["causal_boundary_map"]["unobserved_ids"]
+        assert mpr1["causal_boundary_map"]["vram_savings_pct"] > 85.0
+        assert mpr1["causal_boundary_map"]["no_imputation_enforced"] is True
+
+        # Rotate the ONE Macro Rotor to physical_causality + inverse_abduction -> whole-program order re-aligns!
+        r_macro_2 = eng.apply_action("macro_program_rotor", {
+            "observation_axis": "physical_causality",
+            "causal_order": "inverse_abduction",
+            "dual_coupling_ratio": 0.2,
+            "boundary_tolerance": 0.08,
+        })
+        mpr2 = r_macro_2["macro_program_rotor_result"]
+        assert mpr2["active_execution_order"] != mpr1["active_execution_order"]
+        assert mpr2["active_execution_order"][0] == "L1_universal_form_rotor"
+
+        # 4k. Lightweight Motion Receptor, Dual-Axis Unification & No-Imputation Causal Boundary Loop (Section 12)
+        r_mrec = eng.apply_action("motion_receptor_boundary", {
+            "source_name": "단일카메라_경량_보행시선_스트림",
+            "damping_u_gamma": 0.06,
+            "tempo_u_omega": 1.05,
+            "boundary_tolerance": 0.07,
+        })
+        mr = r_mrec["motion_receptor_result"]
+        assert mr["stage_1_static_ice_base"]["joint_count"] == 17
+        assert "MAMA_multicam_10GB_plus" in mr["stage_1_static_ice_base"]["excluded_heavy_solvers"]
+        assert mr["stage_2_continuous_rotor"]["compression_ratio_vs_raw_joints"] > 15.0
+        assert mr["stage_3_sparse_event_knots"]["foot_lock_transitions"] >= 2
+        assert mr["stage_3_sparse_event_knots"]["airborne_apex_count"] >= 1
+        assert mr["stage_3_sparse_event_knots"]["gaze_snap_count"] >= 1
+        # Dual-Axis Unification: Path A (zero foot sliding + valid BVH) ⊗ Path B (Speech F0/Breath/Lens phase-locked)
+        dau = mr["dual_axis_unification"]
+        assert dau["path_a_3d_skeleton"]["foot_lock_verified"] is True
+        assert dau["path_a_3d_skeleton"]["max_foot_sliding_m"] < 1e-6
+        assert "HIERARCHY" in dau["path_a_3d_skeleton"]["bvh_export_preview"]
+        assert dau["dual_axis_phase_sync_corr"] >= 0.85
+        assert dau["dual_axis_unified_verified"] is True
+        # Causal Boundary Mapping: Strict No-Imputation Rule + 3-Step Re-Observation Feedback Loop
+        cbd = mr["causal_boundary_diagnosis"]
+        assert cbd["no_imputation_rule_verified"] is True
+        assert cbd["cause_breakdown"]["OCCLUSION"] >= 4
+        assert cbd["cause_breakdown"]["UNOBSERVED_EXTERNAL_FORCE"] >= 1
+        assert cbd["cause_breakdown"]["SUB_SCALE_NOISE"] >= 3
+        fb = cbd["reobservation_feedback_loop"]
+        assert fb["step_1_high_density_scale_reobserve"]["triggered"] is True
+        assert fb["step_2_sparse_knot_absorption"]["triggered"] is True
+        assert fb["step_3_observation_constraint_revision"]["triggered"] is True
+        assert fb["step_3_observation_constraint_revision"]["still_unobserved_no_imputation"] is True
+
+        # 4l. Section 14: Real/AI Video -> Game-Engine Unified Rotor Bridge & Empirical Bottleneck Profiler
+        r_ge_cat = eng.apply_action("game_engine_recreate", {
+            "source_name": "ai_generated_street_walk.mp4",
+            "source_type": "ai_video",
+            "target_rig": "cat",
+            "bake": True,
+            "flow_vx": 0.62,
+            "flow_vy": 0.12,
+            "stage_ms": {
+                "decode_readback_ms": 6.4,
+                "flow_rotor_ms": 4.1,
+                "retarget_ik_ms": 0.8,
+                "scene_render_ms": 2.1,
+            },
+        })
+        ge_res = r_ge_cat["game_engine_result"]
+        assert ge_res["mode"] == "sparse_baked_ice"
+        assert ge_res["target_rig"]["rig_key"] == "cat"
+        assert ge_res["target_rig"]["bone_length_drift_clamped"] is True
+        assert ge_res["target_rig"]["foot_lock_verified"] is True
+        assert ge_res["target_rig"]["max_foot_sliding_m"] < 1e-6
+        assert ge_res["sparse_bake_clip"]["compression_ratio_vs_dense"] > 30.0
+        assert ge_res["sparse_bake_clip"]["unobserved_drift_isolated"] >= 2
+        assert ge_res["unified_data_rotor_hierarchy"]["layer_3_scale_coupled_scene"]["single_principle_unified"] is True
+        assert ge_res["unified_data_rotor_hierarchy"]["layer_4_unified_data_container"]["container_topology"] == "single_rotating_rotor_schema"
+        assert ge_res["bottleneck_profile"]["primary_bottleneck"]["id"] == "video_decode_readback"
+        assert ge_res["bottleneck_profile"]["within_60fps_budget"] is True
+        rec_loop = ge_res["reciprocal_reobservation_loop"]
+        assert rec_loop["is_bidirectional_closed_loop"] is True
+        assert rec_loop["earliest_divergence_fork"]["stage_id"] == "stage_1_static_anchor"
+        assert rec_loop["reclassification_from_result"]["class_id"] == "ai_drift_isolated_boundary"
+        assert rec_loop["bidirectional_observer_update"]["reciprocal_cycle"] >= 1
+        assert rec_loop["fractal_ring_topology"]["micro_ring"]["ring_closed"] is True
+        assert rec_loop["fractal_ring_topology"]["macro_ring"]["self_similar_fractal_rotor"] is True
+
+        # 5. Restart persistence proof: reload from disk and verify all layers survive!
         eng_reloaded = DynamicStreamImaginationEngine(ledger_path=ledger)
         snap_r = eng_reloaded.get_snapshot()
         assert snap_r["memory_summary"]["learned_law_count"] == 1
@@ -1359,6 +1552,11 @@ def test_dynamic_stream_imagination_engine_persistence():
         assert snap_r["memory_summary"]["transplant_count"] == 1
         assert snap_r["memory_summary"]["bonded_entity_count"] >= 2
         assert snap_r["memory_summary"]["research_bridge_count"] >= 1
+        assert snap_r["memory_summary"]["universal_form_count"] >= 1
+        assert snap_r["memory_summary"]["lens_cycles_observed"] >= 2
+        assert snap_r["memory_summary"]["macro_rotor_rotations"] >= 2
+        assert snap_r["memory_summary"]["motion_boundary_reports"] >= 1
+        assert snap_r["memory_summary"]["baked_game_engine_clips"] >= 1
         assert snap_r["entity_relations"]["entity::cat"]["trust"] > 0.48
         assert snap_r["world_social_field"]["race_label_ko"] == rc["race_label_ko"]
         assert snap_r["distilled_optical_priors"]["sky_to_ground_ratio"] == priors["sky_to_ground_ratio"]
@@ -1370,10 +1568,183 @@ def test_dynamic_stream_imagination_engine_persistence():
         assert recalled["prior_law"]["law_type"] == "fluid_specular_drift"
 
         print(
-            f"[PASS] Unified S4(Realm/StatRotors/Alignment)->S3->S2->S0 + Joy/Meaning + Frontier Research "
-            f"(npc_hostile_allure={t_npc_manner['tactile_result']['posture']}, "
-            f"starship_ready={rb['readiness_pct']}%/gaps={rb['unknown_count']}, "
-            f"char={rc['race_label_ko']}[{rc['alignment_label_ko']}], joy={sjm['summary_ko']})"
+            f"[PASS] Unified S4->S0 + UniversalForm(RMSE={uf_rep['condition_1_recreation']['rmse']:.4f}, "
+            f"fractal={fp_check['live_compression_ratio']}x, rubik_hidden={rc_hidden['undetected_scale_detected']}) "
+            f"+ VisualPhysicalLens(zoom_in={lr_in['visual_observation_lens']['zoom_scale']}x, "
+            f"zoom_out={lr_out['visual_observation_lens']['zoom_scale']}x, disambig={d_cup_in['disambiguated_cause']}) "
+            f"+ MacroProgramRotor(vram_save={mpr1['causal_boundary_map']['vram_savings_pct']}%) "
+            f"+ MotionBoundary(compress={mr['stage_2_continuous_rotor']['compression_ratio_vs_raw_joints']}x, "
+            f"sync_r={dau['dual_axis_phase_sync_corr']}, no_impute={cbd['no_imputation_rule_verified']})"
+        )
+
+
+def test_unified_rotor_skill_organ():
+    import tempfile
+    from core.orchestration.living_companion_field import LivingCompanionField
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        mem_file = Path(tmpdir) / "elysia_unified_skill_test.json"
+        comp = LivingCompanionField(memory_path=mem_file, auto_persist=True)
+        s0 = comp.get_state()
+        assert "rotor_skills" in s0
+        assert len(s0["rotor_skills"]["skills"]) == 7
+
+        # 0. PrimitiveLayerStructureOrgan (Mocap ⊗ Blender ⊗ Visual Hierarchy via Stick/Circle/Square)
+        from core.topology.causal_scale_rotor import PrimitiveLayerStructureOrgan
+
+        cat_dec = PrimitiveLayerStructureOrgan.decompose_and_discriminate("고양이")
+        dog_dec = PrimitiveLayerStructureOrgan.decompose_and_discriminate("개")
+        chair_dec = PrimitiveLayerStructureOrgan.decompose_and_discriminate("의자")
+        assert cat_dec["discriminated_class"] == "quadruped_elastic_feline"
+        assert dog_dec["discriminated_class"] == "quadruped_propulsive_canine"
+        assert chair_dec["discriminated_class"] == "static_orthogonal_furniture"
+        assert cat_dec["unified_three_domain_projection"]["blender_3d_rig"]["isomorphic_single_source"] is True
+        cmp_cd = PrimitiveLayerStructureOrgan.compare_entities("cat", "dog")
+        assert cmp_cd["distinguishable_without_labels"] is True
+        assert len(cmp_cd["structural_differences_ko"]) >= 2
+
+        # 1. Natural conversation organically invokes macro_rotor without raw number dump
+        s1 = comp.converse(message="흩어진 기능들을 거시 구조 로터로 한 번에 회전해서 정리해 줘")
+        inv1 = s1["causal_trace"].get("invoked_skill")
+        assert inv1 is not None and inv1["skill_id"] == "macro_rotor"
+        assert "전체 구조 계층" in s1["dialogue"]
+        assert "RMSE" not in s1["dialogue"] and "PSNR" not in s1["dialogue"]
+
+        # 2. Natural conversation organically invokes lens_focus (zoom in / gravity)
+        s2 = comp.converse(message="지금 핵심 맥락에 중력화 줌인으로 집중해서 바라봐 줘")
+        inv2 = s2["causal_trace"].get("invoked_skill")
+        assert inv2 is not None and inv2["skill_id"] == "lens_focus"
+        assert "렌즈" in s2["dialogue"]
+
+        # 2b. Natural conversation organically invokes primitive_layer_cognition (cat vs dog via Stick/Circle/Square)
+        s2b = comp.converse(message="고양이와 개를 원시 도형 동그라미 네모 작대기 레이어로 분별해 줘")
+        inv2b = s2b["causal_trace"].get("invoked_skill")
+        assert inv2b is not None and inv2b["skill_id"] == "primitive_layer_cognition"
+        assert "작대기" in s2b["dialogue"] and "블렌더" in s2b["dialogue"]
+
+        # 2c. Natural conversation organically invokes game-engine recreation & bottleneck profiler
+        s2c = comp.converse(message="실시간 AI 동영상을 게임엔진 형태로 리타기팅 재창조할 때 최적화 병목이 어디야?")
+        inv2c = s2c["causal_trace"].get("invoked_skill")
+        assert inv2c is not None and inv2c["skill_id"] == "primitive_layer_cognition"
+        assert "게임엔진 재창조" in s2c["dialogue"] and "병목" in s2c["dialogue"]
+        assert "game_engine_bridge" in inv2c["structural_snapshot"]
+
+        # 2d. Section 15: Non-visual Data & Causal Structure Virtualization (policy switch re-wires edge direction!)
+        from core.topology.causal_scale_rotor import VideoToGameEngineRotorBridge
+
+        v_static = VideoToGameEngineRotorBridge.recreate_and_profile(
+            source_name="ai_sora_walk.mp4",
+            source_type="ai_video",
+            target_rig="human",
+            virtualization_policy="static_first",
+        )
+        virt1 = v_static["causal_structure_virtualization"]
+        assert virt1["is_non_visual_virtualization"] is True
+        assert virt1["policy"] == "static_first"
+        e_am_1 = next(e for e in virt1["edges"] if e["edge_id"] == "e_anchor_motion")
+        assert e_am_1["from"] == "static_anchor" and e_am_1["to"] == "motion_phase"
+
+        v_motion = VideoToGameEngineRotorBridge.recreate_and_profile(
+            source_name="ai_sora_walk.mp4",
+            source_type="ai_video",
+            target_rig="cat",
+            virtualization_policy="motion_first",
+            prev_virtual_edges=virt1["edges"],
+        )
+        virt2 = v_motion["causal_structure_virtualization"]
+        e_am_2 = next(e for e in virt2["edges"] if e["edge_id"] == "e_anchor_motion")
+        assert e_am_2["from"] == "motion_phase" and e_am_2["to"] == "static_anchor"
+        assert virt2["rebind_diff"]["rewired_count"] >= 2
+        assert any("direction_reversed" in r["changes"] for r in virt2["rebind_diff"]["rewired_edges"])
+
+        s2d = comp.converse(message="도형 비유가 아니라 비시각적 데이터 구조와 인과 구조 자체를 가상화해서 보여줘")
+        inv2d = s2d["causal_trace"].get("invoked_skill")
+        assert inv2d is not None and inv2d["skill_id"] == "primitive_layer_cognition"
+        assert "비유" in s2d["dialogue"] and "가상" in s2d["dialogue"]
+
+        # 2e. Section 16: Missing-Data-as-Information & Hierarchical Scale Causal Gap Bridge (real iECZ5Uj00oM endpoints!)
+        from core.topology.causal_scale_rotor import CausalGapBridgeEngine
+
+        gb = CausalGapBridgeEngine.analyze_sparse_gap(source_name="YouTube_iECZ5Uj00oM")
+        assert gb["missing_data_as_information"] is True
+        assert gb["no_false_imputation_preserved"] is True
+        assert gb["gap_interval_count"] == 2
+        assert gb["intervals"][0]["s3_meso_process_bridge"]["process_id"] == "viewport_focus_zoom_in"
+        assert gb["intervals"][1]["s3_meso_process_bridge"]["process_id"] == "panel_return_zoom_out"
+        cc = gb["coherence_comparison"]
+        assert cc["hierarchical_scale_bridge_coherence"] > cc["flat_s0_pixel_blend_coherence"]
+
+        s2e = comp.converse(message="데이터가 부족하다는 것도 정보로 보고 시작과 끝 사이 비어 있는 과정을 스케일 계층으로 연결해 줘")
+        inv2e = s2e["causal_trace"].get("invoked_skill")
+        assert inv2e is not None and inv2e["skill_id"] == "primitive_layer_cognition"
+        assert "causal_gap_bridge" in inv2e["structural_snapshot"]
+        assert "비어" in s2e["dialogue"] and "계층" in s2e["dialogue"]
+
+        # 2f. Section 17: 4K (8.29M px) Sparse Scale-Rotor Field & Bidirectional Protocol
+        from core.topology.causal_scale_rotor import ScaleRotor4KFieldEngine
+
+        sr4k = ScaleRotor4KFieldEngine.evaluate_4k_field_protocol(
+            source_name="YT_iECZ5Uj00oM_4K",
+            active_s3_tile_ratio=0.17,
+            focus_norm_x=0.52,
+            focus_norm_y=0.44,
+            interaction_kind="gravity_ripple",
+            measured_flat_ms=42.5,
+            measured_rotor_ms=1.15,
+            measured_active_ops=142000,
+        )
+        assert sr4k["resolution_4k"]["total_pixels"] == 8_294_400
+        assert sr4k["scale_hierarchy_budget"]["ops_reduction_ratio"] > 50.0
+        assert sr4k["scale_hierarchy_budget"]["fits_60fps_budget_16_7ms"] is True
+        assert sr4k["bidirectional_protocol"]["round_trip_closed"] is True
+
+        s2f = comp.converse(message="4K 800만 픽셀을 언리얼 5처럼 내 작은 컴퓨터에서 스케일 로터로 실증해 봐")
+        inv2f = s2f["causal_trace"].get("invoked_skill")
+        assert inv2f is not None and inv2f["skill_id"] == "primitive_layer_cognition"
+        assert "scale_rotor_4k" in inv2f["structural_snapshot"]
+        assert "4K" in s2f["dialogue"] or "829만" in s2f["dialogue"]
+
+        # 2g. Section 18: Layered Reality-Causal Rotor & Object Permanence (Invisible Mental Image)
+        from core.topology.causal_scale_rotor import LayeredCausalPermanenceEngine
+
+        lcp = LayeredCausalPermanenceEngine.evaluate_layered_permanence()
+        op = lcp["object_permanence_proof"]
+        ac = lcp["disocclusion_atlas_closure"]
+        mm = lcp["macro_micro_dispersion"]
+        assert op["zero_visibility_encountered"] is True
+        assert op["identity_preserved_across_occlusion"] is True
+        assert ac["initial_cat_void_sealed_pct"] == 100.0
+        assert ac["honest_unobserved_void_pct"] > 0.0
+        assert mm["macro_micro_causal_active_pct"] < mm["naive_1to1_pixel_active_pct"]
+
+        s2g = comp.converse(message="고양이가 상자 안에 들어가 안 보일 때도 비시각 심상으로 대상 영속성을 유지하고 가려짐 공백을 봉합해 줘")
+        inv2g = s2g["causal_trace"].get("invoked_skill")
+        assert inv2g is not None and inv2g["skill_id"] == "primitive_layer_cognition"
+        assert "layered_permanence" in inv2g["structural_snapshot"]
+        assert "심상" in s2g["dialogue"] and "0%" in s2g["dialogue"]
+
+        # 3. Direct skill invocation: motion_boundary feeds Neural Spine and persists to disk
+        prev_nodes = len(comp.neural_spine.nodes)
+        s3 = comp.invoke_rotor_skill("motion_boundary")
+        inv3 = s3.get("invoked_skill")
+        assert inv3 is not None and inv3["skill_id"] == "motion_boundary"
+        assert inv3["structural_snapshot"]["no_imputation_verified"] is True
+        assert inv3["structural_snapshot"]["foot_lock_verified"] is True
+        assert len(comp.neural_spine.nodes) >= prev_nodes
+
+        # 4. Reload from disk -> skill usage & cognitive state survive restart
+        comp_reloaded = LivingCompanionField(memory_path=mem_file, auto_persist=True)
+        rs_r = comp_reloaded.get_state()["rotor_skills"]
+        usage_map = {s["id"]: s["usage_count"] for s in rs_r["skills"]}
+        assert usage_map["macro_rotor"] >= 1
+        assert usage_map["lens_focus"] >= 1
+        assert usage_map["primitive_layer_cognition"] >= 1
+        assert usage_map["motion_boundary"] >= 1
+        assert rs_r["last_invocation"]["skill_id"] == "motion_boundary"
+
+        print(
+            f"[PASS] UnifiedRotorSkillOrgan (skills={len(rs_r['skills'])}, "
+            f"primitive_layers=cat/dog/chair, auto_converse=macro+lens+primitive, direct_invoke=motion_boundary, persisted=True)"
         )
 
 
@@ -1395,6 +1766,7 @@ def main() -> int:
     test_one_whole_principled_spectrum_and_real_friction()
     test_scale_hierarchy_world_rotor_vs_flat_micro()
     test_dynamic_stream_imagination_engine_persistence()
+    test_unified_rotor_skill_organ()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 

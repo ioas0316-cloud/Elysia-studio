@@ -50,6 +50,7 @@ from core.orchestration.principled_spectrum_core import (
 from core.orchestration.qualitative_spectrum_field import QualitativeSpectrumField
 from core.orchestration.structural_experiment_rotor import StructuralExperimentRotor
 from core.orchestration.unified_neural_spine import UnifiedNeuralSpine
+from core.orchestration.unified_rotor_skill_organ import UnifiedRotorSkillOrgan
 
 
 EMOTION_AXES: Tuple[str, ...] = (
@@ -406,6 +407,7 @@ class LivingCompanionField:
         self.structural_rotor = StructuralExperimentRotor()
         self.principled_spectrum = PrincipledSpectrumCore()
         self.neural_spine = UnifiedNeuralSpine()
+        self.rotor_skills = UnifiedRotorSkillOrgan()
         for _c in list(self.principled_spectrum.crystals.values()):
             self.neural_spine.sync_spectrum_crystal(_c)
         opening_phrases = self.plastic_self.last_scale_articulation["s2_breath_phrases"]
@@ -500,6 +502,8 @@ class LivingCompanionField:
                 self.principled_spectrum.load_dict(raw["principled_spectrum"])
             if isinstance(raw.get("neural_spine"), dict):
                 self.neural_spine.load_dict(raw["neural_spine"])
+            if isinstance(raw.get("rotor_skills"), dict):
+                self.rotor_skills.load_dict(raw["rotor_skills"])
             for _c in list(self.principled_spectrum.crystals.values()):
                 self.neural_spine.sync_spectrum_crystal(_c)
             if isinstance(raw.get("conversation_history"), list) and raw["conversation_history"]:
@@ -562,6 +566,7 @@ class LivingCompanionField:
                 "structural_rotor": self.structural_rotor.to_dict(),
                 "principled_spectrum": self.principled_spectrum.to_dict(),
                 "neural_spine": self.neural_spine.to_dict(),
+                "rotor_skills": self.rotor_skills.to_dict(),
                 "conversation_history": self.conversation_history[-40:],
                 "last_causal_trace": self.last_causal_trace,
             }
@@ -1178,18 +1183,48 @@ class LivingCompanionField:
                 if spec_res.get("target"):
                     self.neural_spine.sync_spectrum_crystal(spec_res["target"])
 
-        # Layer 4 (One<->Whole Principled Speech OR Causal Foothold + Hangul Walker Composition)
+        # Layer 3f (Unified Rotor Skill Organ Auto-Invocation):
+        # Lets Elysia organically wield her internal rotor skills/cognitive organs in conversation
+        # instead of trapping them in disconnected frontend tabs.
+        invoked_skill_record: Optional[Dict[str, Any]] = None
+        skill_trigger = self.rotor_skills.detect_relevant_skill(clean_msg)
+        if skill_trigger is not None:
+            try:
+                invoked_skill_record = self.rotor_skills.invoke_skill(
+                    skill_trigger["skill_id"],
+                    params=skill_trigger.get("params"),
+                    companion=self,
+                )
+            except Exception:
+                invoked_skill_record = None
+
+        # Layer 4 (Unified Rotor Skill Reflection OR One<->Whole Principled Speech OR Causal Foothold Composition)
         aro_s = self.plastic_self.somatic[1]
         base_pause = max(240, min(680, int(round((460 - 150 * aro_s) * self.plastic_self.meta_params["phrase_breath_scale"]))))
         multi_axis_qual = bool(qual_cap and len(qual_cap.get("attributes") or {}) >= 2)
         use_principled = (
             spec_res is not None
+            and invoked_skill_record is None
             and not newly_forged_tool
             and applied_tool is None
             and not multi_axis_qual
             and not (spec_res.get("mode") == "principled_honest_inquiry" and graph_hit["definitions"])
         )
-        if use_principled:
+        if invoked_skill_record is not None:
+            spoken = invoked_skill_record["spoken_reflection_ko"]
+            uncaptured_q = invoked_skill_record.get("boundary_honesty_ko") or ""
+            s_parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", spoken) if p.strip()]
+            articulation = {
+                "scale_mode": "UnifiedRotorSkill",
+                "s4_whole_field": f"인지 기관 가동 · {invoked_skill_record['skill_name_ko']}",
+                "s3_relational_arc": invoked_skill_record["what_changed_in_me_ko"],
+                "s2_breath_phrases": [
+                    {"text": seg, "pause_ms": base_pause, "tone": "clear", "scale_tag": invoked_skill_record["organ_ko"]}
+                    for seg in (s_parts or [spoken])
+                ],
+                "walker_used": False,
+            }
+        elif use_principled:
             spoken = spec_res["reply"]
             uncaptured_q = spec_res.get("uncaptured_question") or ""
             s_parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", spoken) if p.strip()]
@@ -1290,6 +1325,9 @@ class LivingCompanionField:
         except Exception:
             pass
 
+        if invoked_skill_record is not None:
+            learned_updates.insert(0, f"★통합 로터 스킬 가동: {invoked_skill_record['skill_name_ko']}")
+
         self.last_causal_trace = {
             "sensory_perception": sensory_desc,
             "memory_contrast": mem_desc,
@@ -1305,6 +1343,7 @@ class LivingCompanionField:
             ],
             "learned_updates": learned_updates[:6],
             "prediction_error": pred_error,
+            "invoked_skill": invoked_skill_record,
         }
 
         # Append BOTH user turn & Elysia turn permanently into living conversation history (NEVER vanishes!)
@@ -2625,6 +2664,7 @@ class LivingCompanionField:
                 "language_engine": self.lang_engine.get_public_state(),
                 "structural_experiments": self.structural_rotor.get_public_state(),
                 "principled_spectrum": self.principled_spectrum.get_public_state(),
+                "rotor_skills": self.rotor_skills.get_public_state(),
                 "neural_spine_summary": {
                     "active_world_id": self.neural_spine.active_world_id,
                     "active_world_name": self.neural_spine._active_world()["name"],
@@ -2688,6 +2728,68 @@ class LivingCompanionField:
                 },
                 "rotor_state": rotor_state,
             }
+
+    def invoke_rotor_skill(
+        self,
+        skill_id: str,
+        *,
+        params: Optional[Dict[str, Any]] = None,
+        rotor_engine: Any = None,
+    ) -> Dict[str, Any]:
+        """Direct invocation of one of Elysia's Unified Rotor Skills & Cognitive Organs."""
+        with self._lock:
+            now = time.time()
+            rec = self.rotor_skills.invoke_skill(skill_id, params=params, companion=self)
+            self.turn_count += 1
+            self.surface_revision += 1
+            self.last_interaction_ts = now
+            spoken = rec["spoken_reflection_ko"]
+            s_parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", spoken) if p.strip()]
+            articulation = {
+                "scale_mode": "UnifiedRotorSkill",
+                "s4_whole_field": f"인지 기관 가동 · {rec['skill_name_ko']}",
+                "s3_relational_arc": rec["what_changed_in_me_ko"],
+                "s2_breath_phrases": [
+                    {"text": seg, "pause_ms": 340, "tone": "clear", "scale_tag": rec["organ_ko"]}
+                    for seg in (s_parts or [spoken])
+                ],
+                "walker_used": False,
+            }
+            self.plastic_self.last_scale_articulation = articulation
+            dom_f = self.plastic_self.feelings[0]["name"] if self.plastic_self.feelings else "고요한 이끌림"
+            self.last_causal_trace = {
+                "sensory_perception": rec["perceived_situation_ko"],
+                "memory_contrast": f"통합 로터 인지 기관 '{rec['skill_name_ko']}' ({rec['organ_ko']})을 직접 가동해 현재 맥락과 대조했다.",
+                "inner_reasoning": rec["what_changed_in_me_ko"],
+                "uncaptured_question": rec["boundary_honesty_ko"],
+                "criteria_revision": f"통합 로터 스킬 가동: {rec['skill_name_ko']}",
+                "spoken_reply": spoken,
+                "scene_mood": self.scene_mood,
+                "known_tokens": [rec["skill_name_ko"], rec["organ_ko"]],
+                "unknown_tokens": [],
+                "traversed_edges": [],
+                "learned_updates": [f"★통합 로터 스킬 가동: {rec['skill_name_ko']}"],
+                "prediction_error": round(self.last_prediction_error, 4),
+                "invoked_skill": rec,
+            }
+            self.conversation_history.append(
+                {
+                    "id": f"e_skill_{self.turn_count}_{int(now * 1000) % 100000}",
+                    "role": "elysia",
+                    "text": spoken,
+                    "phrases": articulation["s2_breath_phrases"],
+                    "dominant_feeling": f"{dom_f} · {rec['organ_ko']}",
+                    "active_value": rec["skill_name_ko"],
+                    "scale_mode": "UnifiedRotorSkill",
+                    "ts": round(now, 2),
+                }
+            )
+            self.conversation_history = self.conversation_history[-40:]
+            self.save_memory()
+            rotor_state = rotor_engine.get_state_snapshot() if rotor_engine is not None else None
+            out = self.get_state(rotor_state=rotor_state)
+            out["invoked_skill"] = rec
+            return out
 
 
 _DEFAULT_COMPANION = LivingCompanionField()
@@ -2776,6 +2878,19 @@ def handle_companion_state() -> Dict[str, Any]:
 def handle_companion_converse(*, engine: Any = None, message: str = "") -> Dict[str, Any]:
     with _DEFAULT_COMPANION._lock:
         return _DEFAULT_COMPANION.converse(message=message, rotor_engine=engine)
+
+
+def handle_companion_invoke_skill(
+    *,
+    engine: Any = None,
+    skill_id: str = "",
+    params: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    return _DEFAULT_COMPANION.invoke_rotor_skill(
+        skill_id=skill_id,
+        params=params,
+        rotor_engine=engine,
+    )
 
 
 def handle_companion_digest(

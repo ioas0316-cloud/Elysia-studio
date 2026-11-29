@@ -1,104 +1,104 @@
 {
   "schema_version": "elysia_scale_rotor_ledger_v1",
-  "saved_at": 1795867250.1182733,
-  "cycle": 454,
+  "saved_at": 1795947029.9401915,
+  "cycle": 735,
   "active_frame": "cube",
-  "ascended_level": 81,
+  "ascended_level": 115,
   "ascended_axes": [
     {
-      "level": 70,
-      "name": "상위 로터 차원 L70 (vision × language)",
+      "level": 104,
+      "name": "상위 로터 차원 L104 (vision × language)",
       "origin": "0000...(불변 결속) × 1111...(변화 결속) 교차 승격",
-      "cycle": 357
+      "cycle": 642
     },
     {
-      "level": 71,
-      "name": "상위 로터 차원 L71 (vision × language)",
+      "level": 105,
+      "name": "상위 로터 차원 L105 (vision × language)",
       "origin": "0000...(불변 결속) × 1111...(변화 결속) 교차 승격",
-      "cycle": 363
+      "cycle": 651
     },
     {
-      "level": 72,
-      "name": "상위 로터 차원 L72 (vision × language)",
+      "level": 106,
+      "name": "상위 로터 차원 L106 (vision × language)",
       "origin": "0000...(불변 결속) × 1111...(변화 결속) 교차 승격",
-      "cycle": 370
+      "cycle": 659
     },
     {
-      "level": 73,
-      "name": "상위 로터 차원 L73 (vision × language)",
+      "level": 107,
+      "name": "상위 로터 차원 L107 (vision × language)",
       "origin": "0000...(불변 결속) × 1111...(변화 결속) 교차 승격",
-      "cycle": 375
+      "cycle": 664
     },
     {
-      "level": 74,
-      "name": "상위 로터 차원 L74 (vision × language)",
+      "level": 108,
+      "name": "상위 로터 차원 L108 (vision × language)",
       "origin": "0000...(불변 결속) × 1111...(변화 결속) 교차 승격",
-      "cycle": 380
+      "cycle": 680
     },
     {
-      "level": 75,
-      "name": "상위 로터 차원 L75 (vision × language)",
+      "level": 109,
+      "name": "상위 로터 차원 L109 (vision × language)",
       "origin": "0000...(불변 결속) × 1111...(변화 결속) 교차 승격",
-      "cycle": 389
+      "cycle": 685
     },
     {
-      "level": 76,
-      "name": "상위 로터 차원 L76 (vision × language)",
+      "level": 110,
+      "name": "상위 로터 차원 L110 (vision × language)",
       "origin": "0000...(불변 결속) × 1111...(변화 결속) 교차 승격",
-      "cycle": 410
+      "cycle": 693
     },
     {
-      "level": 77,
-      "name": "상위 로터 차원 L77 (vision × language)",
+      "level": 111,
+      "name": "상위 로터 차원 L111 (vision × language)",
       "origin": "0000...(불변 결속) × 1111...(변화 결속) 교차 승격",
-      "cycle": 416
+      "cycle": 701
     },
     {
-      "level": 78,
-      "name": "상위 로터 차원 L78 (vision × language)",
+      "level": 112,
+      "name": "상위 로터 차원 L112 (vision × language)",
       "origin": "0000...(불변 결속) × 1111...(변화 결속) 교차 승격",
-      "cycle": 425
+      "cycle": 708
     },
     {
-      "level": 79,
-      "name": "상위 로터 차원 L79 (vision × language)",
+      "level": 113,
+      "name": "상위 로터 차원 L113 (vision × language)",
       "origin": "0000...(불변 결속) × 1111...(변화 결속) 교차 승격",
-      "cycle": 432
+      "cycle": 717
     },
     {
-      "level": 80,
-      "name": "상위 로터 차원 L80 (vision × language)",
+      "level": 114,
+      "name": "상위 로터 차원 L114 (vision × language)",
       "origin": "0000...(불변 결속) × 1111...(변화 결속) 교차 승격",
-      "cycle": 441
+      "cycle": 726
     },
     {
-      "level": 81,
-      "name": "상위 로터 차원 L81 (vision × language)",
+      "level": 115,
+      "name": "상위 로터 차원 L115 (vision × language)",
       "origin": "0000...(불변 결속) × 1111...(변화 결속) 교차 승격",
-      "cycle": 451
+      "cycle": 731
     }
   ],
   "zero_anchor": [
     0.6335,
     0.6511,
-    0.5986,
-    0.6971
+    0.5934,
+    0.6941
   ],
   "water_flow": [
-    0.5023,
-    0.6282,
-    0.5648,
-    0.5022
+    0.5579,
+    0.6649,
+    0.5014,
+    0.5912
   ],
   "cloud_prediction": [
-    0.526,
-    0.6385,
-    0.5799,
-    0.539
+    0.5809,
+    0.6612,
+    0.5083,
+    0.6219
   ],
-  "cloud_confidence": 0.95107,
-  "homophase_zero_energy": 0.9,
-  "homophase_one_energy": 0.3845,
+  "cloud_confidence": 0.9699,
+  "homophase_zero_energy": 1.0,
+  "homophase_one_energy": 0.58449,
   "ice_seeds": [
     {
       "seed_id": "ice_boundary_eq",
@@ -107,8 +107,8 @@
       "spectrum": [
         0.636,
         0.68,
-        0.4988,
-        0.6972
+        0.5023,
+        0.6942
       ],
       "domains": [
         "vision",
@@ -122,11 +122,11 @@
         0.0,
         0.0
       ],
-      "cycles_survived": 458,
-      "resonance_hits": 75,
+      "cycles_survived": 739,
+      "resonance_hits": 127,
       "world_tier": 7,
       "created_cycle": 1,
-      "last_updated_cycle": 448
+      "last_updated_cycle": 729
     },
     {
       "seed_id": "ice_harmonic_res",
@@ -135,8 +135,8 @@
       "spectrum": [
         0.6293,
         0.54,
-        0.6624,
-        0.6973
+        0.6444,
+        0.6943
       ],
       "domains": [
         "audio",
@@ -148,14 +148,14 @@
       "thaw_mask": [
         0.0,
         0.0,
-        0.0011,
+        0.0,
         0.0
       ],
-      "cycles_survived": 457,
-      "resonance_hits": 28,
+      "cycles_survived": 738,
+      "resonance_hits": 31,
       "world_tier": 7,
       "created_cycle": 1,
-      "last_updated_cycle": 442
+      "last_updated_cycle": 694
     },
     {
       "seed_id": "ice_constraint_conv",
@@ -165,7 +165,7 @@
         0.6351,
         0.7333,
         0.6327,
-        0.6968
+        0.6938
       ],
       "domains": [
         "behavior",
@@ -180,45 +180,45 @@
         0.0,
         0.0
       ],
-      "cycles_survived": 457,
-      "resonance_hits": 358,
+      "cycles_survived": 738,
+      "resonance_hits": 584,
       "world_tier": 7,
       "created_cycle": 1,
-      "last_updated_cycle": 454
+      "last_updated_cycle": 735
     }
   ],
   "self_boundary": {
-    "internal_origin": 0.9462,
-    "external_influence": 0.0717,
-    "ignorance_boundary": 0.1157,
-    "criteria_revision_delta": 0.0002,
+    "internal_origin": 0.95,
+    "external_influence": 0.0531,
+    "ignorance_boundary": 0.1096,
+    "criteria_revision_delta": 0.0,
     "revision_note": "0/1 이중나선 공명 안정 — 얼음 뼈대와 현재 흐름 균형 유지"
   },
   "behavior_world_tier": 7,
   "behavior_influence": 0.99,
   "trajectory_tail": [
     {
-      "cycle": 439,
+      "cycle": 720,
       "water": [
-        0.5523,
-        0.5974,
-        0.4481,
-        0.6364
+        0.5512,
+        0.6054,
+        0.5485,
+        0.6568
       ],
       "ice": [
         0.6335,
         0.6511,
-        0.5997,
-        0.6971
+        0.5945,
+        0.6941
       ],
       "cloud": [
-        0.5717,
-        0.6114,
-        0.48,
-        0.6625
+        0.5818,
+        0.6165,
+        0.5568,
+        0.6829
       ],
-      "clarity": 0.952,
-      "saturation": 0.6774,
+      "clarity": 0.9424,
+      "saturation": 0.6155,
       "luminance": 0.99,
       "compression_ratio": 4.0,
       "local_thaw_ratio": 0.0,
@@ -231,28 +231,28 @@
       ]
     },
     {
-      "cycle": 440,
+      "cycle": 721,
       "water": [
-        0.4778,
-        0.6095,
-        0.5656,
-        0.5244
+        0.53,
+        0.5882,
+        0.4499,
+        0.6251
       ],
       "ice": [
         0.6335,
         0.6511,
-        0.5998,
-        0.6971
+        0.5945,
+        0.6941
       ],
       "cloud": [
-        0.5086,
-        0.6225,
-        0.5925,
-        0.5543
+        0.5548,
+        0.6026,
+        0.4741,
+        0.639
       ],
-      "clarity": 0.8833,
-      "saturation": 0.6612,
-      "luminance": 0.9859,
+      "clarity": 0.9412,
+      "saturation": 0.6731,
+      "luminance": 0.99,
       "compression_ratio": 4.0,
       "local_thaw_ratio": 0.0,
       "uncaptured_count": 0,
@@ -264,28 +264,28 @@
       ]
     },
     {
-      "cycle": 441,
+      "cycle": 722,
       "water": [
-        0.5276,
-        0.599,
-        0.6959,
-        0.516
+        0.5665,
+        0.6132,
+        0.535,
+        0.6501
       ],
       "ice": [
         0.6335,
         0.6511,
-        0.5998,
-        0.6971
+        0.5945,
+        0.6941
       ],
       "cloud": [
-        0.5637,
-        0.6115,
-        0.6895,
-        0.5637
+        0.5901,
+        0.6272,
+        0.5638,
+        0.6658
       ],
-      "clarity": 0.9172,
-      "saturation": 0.6767,
-      "luminance": 0.9856,
+      "clarity": 0.9648,
+      "saturation": 0.697,
+      "luminance": 0.99,
       "compression_ratio": 4.0,
       "local_thaw_ratio": 0.0,
       "uncaptured_count": 0,
@@ -297,93 +297,27 @@
       ]
     },
     {
-      "cycle": 442,
+      "cycle": 723,
       "water": [
-        0.5346,
-        0.5928,
-        0.7294,
-        0.5456
-      ],
-      "ice": [
-        0.6335,
-        0.6511,
-        0.5998,
-        0.6971
-      ],
-      "cloud": [
-        0.5623,
-        0.6076,
-        0.6994,
-        0.5909
-      ],
-      "clarity": 0.9173,
-      "saturation": 0.6677,
-      "luminance": 0.9888,
-      "compression_ratio": 4.0,
-      "local_thaw_ratio": 0.0,
-      "uncaptured_count": 0,
-      "shock": 0.0,
-      "noise": 0.0,
-      "domains": [
-        "vision",
-        "language"
-      ]
-    },
-    {
-      "cycle": 443,
-      "water": [
-        0.4841,
-        0.6592,
-        0.7168,
-        0.5623
-      ],
-      "ice": [
-        0.6335,
-        0.6511,
-        0.5998,
-        0.6971
-      ],
-      "cloud": [
-        0.5168,
-        0.6669,
-        0.6833,
-        0.6012
-      ],
-      "clarity": 0.9249,
-      "saturation": 0.6799,
-      "luminance": 0.9876,
-      "compression_ratio": 4.0,
-      "local_thaw_ratio": 0.0,
-      "uncaptured_count": 0,
-      "shock": 0.0,
-      "noise": 0.0,
-      "domains": [
-        "vision",
-        "language"
-      ]
-    },
-    {
-      "cycle": 444,
-      "water": [
-        0.5632,
+        0.5723,
         0.6573,
-        0.5582,
-        0.6153
+        0.4965,
+        0.605
       ],
       "ice": [
         0.6335,
         0.6511,
-        0.5998,
-        0.6971
+        0.5945,
+        0.6941
       ],
       "cloud": [
-        0.594,
-        0.6554,
-        0.5456,
-        0.6453
+        0.5897,
+        0.6622,
+        0.5172,
+        0.6223
       ],
-      "clarity": 0.9319,
-      "saturation": 0.6466,
+      "clarity": 0.9552,
+      "saturation": 0.66,
       "luminance": 0.99,
       "compression_ratio": 4.0,
       "local_thaw_ratio": 0.0,
@@ -396,30 +330,30 @@
       ]
     },
     {
-      "cycle": 445,
+      "cycle": 724,
       "water": [
-        0.5436,
-        0.6409,
-        0.4641,
-        0.6121
+        0.5147,
+        0.6496,
+        0.3928,
+        0.6412
       ],
       "ice": [
         0.6335,
         0.6511,
-        0.5998,
-        0.6971
+        0.5931,
+        0.6941
       ],
       "cloud": [
-        0.565,
-        0.6412,
-        0.4866,
-        0.6345
+        0.5381,
+        0.6489,
+        0.4313,
+        0.6609
       ],
-      "clarity": 0.9344,
-      "saturation": 0.67,
-      "luminance": 0.99,
+      "clarity": 0.9354,
+      "saturation": 0.6869,
+      "luminance": 0.9863,
       "compression_ratio": 4.0,
-      "local_thaw_ratio": 0.0,
+      "local_thaw_ratio": 0.018,
       "uncaptured_count": 0,
       "shock": 0.0,
       "noise": 0.0,
@@ -429,129 +363,30 @@
       ]
     },
     {
-      "cycle": 446,
-      "water": [
-        0.5697,
-        0.6254,
-        0.5391,
-        0.6476
-      ],
-      "ice": [
-        0.6335,
-        0.6511,
-        0.5998,
-        0.6971
-      ],
-      "cloud": [
-        0.5908,
-        0.63,
-        0.5667,
-        0.6663
-      ],
-      "clarity": 0.9635,
-      "saturation": 0.6954,
-      "luminance": 0.99,
-      "compression_ratio": 4.0,
-      "local_thaw_ratio": 0.0,
-      "uncaptured_count": 0,
-      "shock": 0.0,
-      "noise": 0.0,
-      "domains": [
-        "vision",
-        "language"
-      ]
-    },
-    {
-      "cycle": 447,
-      "water": [
-        0.5731,
-        0.6601,
-        0.4982,
-        0.6049
-      ],
-      "ice": [
-        0.6335,
-        0.6511,
-        0.5998,
-        0.6971
-      ],
-      "cloud": [
-        0.5899,
-        0.6629,
-        0.5195,
-        0.6234
-      ],
-      "clarity": 0.9539,
-      "saturation": 0.6591,
-      "luminance": 0.99,
-      "compression_ratio": 4.0,
-      "local_thaw_ratio": 0.0,
-      "uncaptured_count": 0,
-      "shock": 0.0,
-      "noise": 0.0,
-      "domains": [
-        "vision",
-        "language"
-      ]
-    },
-    {
-      "cycle": 448,
-      "water": [
-        0.5149,
-        0.6503,
-        0.394,
-        0.6416
-      ],
-      "ice": [
-        0.6335,
-        0.6511,
-        0.598,
-        0.6971
-      ],
-      "cloud": [
-        0.5382,
-        0.649,
-        0.4335,
-        0.6621
-      ],
-      "clarity": 0.9306,
-      "saturation": 0.686,
-      "luminance": 0.9862,
-      "compression_ratio": 4.0,
-      "local_thaw_ratio": 0.0223,
-      "uncaptured_count": 0,
-      "shock": 0.0,
-      "noise": 0.0,
-      "domains": [
-        "vision",
-        "language"
-      ]
-    },
-    {
-      "cycle": 449,
+      "cycle": 725,
       "water": [
         0.5079,
-        0.6215,
-        0.5568,
-        0.5888
+        0.6214,
+        0.5558,
+        0.5882
       ],
       "ice": [
         0.6335,
         0.6511,
-        0.598,
-        0.6971
+        0.5931,
+        0.6941
       ],
       "cloud": [
         0.5408,
         0.6252,
-        0.5923,
-        0.6101
+        0.5903,
+        0.6089
       ],
-      "clarity": 0.9367,
-      "saturation": 0.6862,
+      "clarity": 0.9368,
+      "saturation": 0.6868,
       "luminance": 0.99,
       "compression_ratio": 4.0,
-      "local_thaw_ratio": 0.0107,
+      "local_thaw_ratio": 0.0086,
       "uncaptured_count": 0,
       "shock": 0.0,
       "noise": 0.0,
@@ -561,30 +396,30 @@
       ]
     },
     {
-      "cycle": 450,
+      "cycle": 726,
       "water": [
-        0.6158,
-        0.6231,
-        0.6972,
-        0.5404
+        0.4164,
+        0.6086,
+        0.6283,
+        0.5317
       ],
       "ice": [
         0.6335,
         0.6511,
-        0.598,
-        0.6971
+        0.5931,
+        0.6941
       ],
       "cloud": [
-        0.6368,
-        0.6309,
-        0.6914,
-        0.5755
+        0.4613,
+        0.6181,
+        0.6297,
+        0.5671
       ],
-      "clarity": 0.9251,
-      "saturation": 0.6839,
-      "luminance": 0.9866,
+      "clarity": 0.8818,
+      "saturation": 0.6722,
+      "luminance": 0.9818,
       "compression_ratio": 4.0,
-      "local_thaw_ratio": 0.0051,
+      "local_thaw_ratio": 0.0041,
       "uncaptured_count": 0,
       "shock": 0.0,
       "noise": 0.0,
@@ -594,63 +429,96 @@
       ]
     },
     {
-      "cycle": 451,
+      "cycle": 727,
       "water": [
-        0.5176,
-        0.618,
-        0.6734,
-        0.4895
+        0.4802,
+        0.6589,
+        0.659,
+        0.5829
       ],
       "ice": [
         0.6335,
         0.6511,
-        0.598,
-        0.6971
+        0.5931,
+        0.6941
       ],
       "cloud": [
-        0.5342,
-        0.6261,
-        0.6494,
-        0.5379
+        0.5312,
+        0.6643,
+        0.6458,
+        0.6206
       ],
-      "clarity": 0.9335,
+      "clarity": 0.9476,
+      "saturation": 0.6864,
+      "luminance": 0.99,
+      "compression_ratio": 4.0,
+      "local_thaw_ratio": 0.002,
+      "uncaptured_count": 0,
+      "shock": 0.0,
+      "noise": 0.0,
+      "domains": [
+        "vision",
+        "language"
+      ]
+    },
+    {
+      "cycle": 728,
+      "water": [
+        0.563,
+        0.6339,
+        0.5556,
+        0.6075
+      ],
+      "ice": [
+        0.6335,
+        0.6511,
+        0.5931,
+        0.6941
+      ],
+      "cloud": [
+        0.5944,
+        0.6348,
+        0.5502,
+        0.6346
+      ],
+      "clarity": 0.9307,
+      "saturation": 0.6211,
+      "luminance": 0.99,
+      "compression_ratio": 4.0,
+      "local_thaw_ratio": 0.001,
+      "uncaptured_count": 0,
+      "shock": 0.0,
+      "noise": 0.0,
+      "domains": [
+        "vision",
+        "language"
+      ]
+    },
+    {
+      "cycle": 729,
+      "water": [
+        0.5433,
+        0.6424,
+        0.4779,
+        0.6243
+      ],
+      "ice": [
+        0.6335,
+        0.6511,
+        0.5931,
+        0.6941
+      ],
+      "cloud": [
+        0.5647,
+        0.646,
+        0.4973,
+        0.6456
+      ],
+      "clarity": 0.9453,
       "saturation": 0.6674,
-      "luminance": 0.9862,
-      "compression_ratio": 4.0,
-      "local_thaw_ratio": 0.0025,
-      "uncaptured_count": 0,
-      "shock": 0.0,
-      "noise": 0.0,
-      "domains": [
-        "vision",
-        "language"
-      ]
-    },
-    {
-      "cycle": 452,
-      "water": [
-        0.6031,
-        0.6119,
-        0.562,
-        0.5242
-      ],
-      "ice": [
-        0.6335,
-        0.6511,
-        0.598,
-        0.6971
-      ],
-      "cloud": [
-        0.6241,
-        0.6216,
-        0.555,
-        0.5761
-      ],
-      "clarity": 0.9419,
-      "saturation": 0.6273,
       "luminance": 0.99,
       "compression_ratio": 4.0,
-      "local_thaw_ratio": 0.0012,
+      "local_thaw_ratio": 0.0005,
       "uncaptured_count": 0,
       "shock": 0.0,
       "noise": 0.0,
@@ -660,30 +528,96 @@
       ]
     },
     {
-      "cycle": 453,
+      "cycle": 730,
       "water": [
-        0.5807,
-        0.6008,
-        0.524,
-        0.6079
+        0.4363,
+        0.6492,
+        0.49,
+        0.5573
       ],
       "ice": [
         0.6335,
         0.6511,
-        0.598,
-        0.6971
+        0.5931,
+        0.6941
       ],
       "cloud": [
-        0.5916,
-        0.6127,
-        0.5382,
-        0.6445
+        0.4735,
+        0.6507,
+        0.5197,
+        0.5842
       ],
-      "clarity": 0.9628,
-      "saturation": 0.6513,
+      "clarity": 0.8878,
+      "saturation": 0.6774,
+      "luminance": 0.9872,
+      "compression_ratio": 4.0,
+      "local_thaw_ratio": 0.0002,
+      "uncaptured_count": 0,
+      "shock": 0.0,
+      "noise": 0.0,
+      "domains": [
+        "vision",
+        "language"
+      ]
+    },
+    {
+      "cycle": 731,
+      "water": [
+        0.5016,
+        0.6347,
+        0.6412,
+        0.4891
+      ],
+      "ice": [
+        0.6335,
+        0.6511,
+        0.5931,
+        0.6941
+      ],
+      "cloud": [
+        0.547,
+        0.637,
+        0.6509,
+        0.5342
+      ],
+      "clarity": 0.9049,
+      "saturation": 0.6723,
+      "luminance": 0.9836,
+      "compression_ratio": 4.0,
+      "local_thaw_ratio": 0.0001,
+      "uncaptured_count": 0,
+      "shock": 0.0,
+      "noise": 0.0,
+      "domains": [
+        "vision",
+        "language"
+      ]
+    },
+    {
+      "cycle": 732,
+      "water": [
+        0.5584,
+        0.6717,
+        0.6673,
+        0.5999
+      ],
+      "ice": [
+        0.6335,
+        0.6511,
+        0.5931,
+        0.6941
+      ],
+      "cloud": [
+        0.5872,
+        0.6717,
+        0.6512,
+        0.642
+      ],
+      "clarity": 0.9521,
+      "saturation": 0.6806,
       "luminance": 0.99,
       "compression_ratio": 4.0,
-      "local_thaw_ratio": 0.0006,
+      "local_thaw_ratio": 0.0,
       "uncaptured_count": 0,
       "shock": 0.0,
       "noise": 0.0,
@@ -693,30 +627,96 @@
       ]
     },
     {
-      "cycle": 454,
+      "cycle": 733,
       "water": [
-        0.5023,
-        0.6282,
-        0.5648,
-        0.5022
+        0.4416,
+        0.6577,
+        0.7235,
+        0.5415
       ],
       "ice": [
         0.6335,
         0.6511,
-        0.598,
-        0.6971
+        0.5931,
+        0.6941
       ],
       "cloud": [
-        0.526,
-        0.6385,
-        0.5799,
-        0.539
+        0.4759,
+        0.6538,
+        0.6967,
+        0.574
       ],
-      "clarity": 0.9231,
-      "saturation": 0.6654,
-      "luminance": 0.9867,
+      "clarity": 0.8793,
+      "saturation": 0.6836,
+      "luminance": 0.9787,
       "compression_ratio": 4.0,
-      "local_thaw_ratio": 0.0003,
+      "local_thaw_ratio": 0.0,
+      "uncaptured_count": 0,
+      "shock": 0.0,
+      "noise": 0.0,
+      "domains": [
+        "vision",
+        "language"
+      ]
+    },
+    {
+      "cycle": 734,
+      "water": [
+        0.5406,
+        0.6646,
+        0.6203,
+        0.5715
+      ],
+      "ice": [
+        0.6335,
+        0.6511,
+        0.5931,
+        0.6941
+      ],
+      "cloud": [
+        0.5805,
+        0.662,
+        0.5975,
+        0.6091
+      ],
+      "clarity": 0.9402,
+      "saturation": 0.6805,
+      "luminance": 0.99,
+      "compression_ratio": 4.0,
+      "local_thaw_ratio": 0.0,
+      "uncaptured_count": 0,
+      "shock": 0.0,
+      "noise": 0.0,
+      "domains": [
+        "vision",
+        "language"
+      ]
+    },
+    {
+      "cycle": 735,
+      "water": [
+        0.5579,
+        0.6649,
+        0.5014,
+        0.5912
+      ],
+      "ice": [
+        0.6335,
+        0.6511,
+        0.5931,
+        0.6941
+      ],
+      "cloud": [
+        0.5809,
+        0.6612,
+        0.5083,
+        0.6219
+      ],
+      "clarity": 0.9265,
+      "saturation": 0.6312,
+      "luminance": 0.99,
+      "compression_ratio": 4.0,
+      "local_thaw_ratio": 0.0,
       "uncaptured_count": 0,
       "shock": 0.0,
       "noise": 0.0,

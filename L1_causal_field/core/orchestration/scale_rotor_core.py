@@ -1787,6 +1787,15 @@ def _handle_rpc_request(engine: UnifiedScaleRotorEngine, req: Dict[str, Any]) ->
             signal=str(payload.get("signal", "resonate")),
             correction=str(payload.get("correction", "")),
         )
+    if action == "companion_invoke_skill":
+        from core.orchestration.living_companion_field import handle_companion_invoke_skill
+
+        p_obj = payload.get("params")
+        return handle_companion_invoke_skill(
+            engine=engine,
+            skill_id=str(payload.get("skill_id", "")),
+            params=p_obj if isinstance(p_obj, dict) else None,
+        )
     if action == "companion_reset":
         from core.orchestration.living_companion_field import handle_companion_reset
 

@@ -101,12 +101,21 @@
   const MOOD_LABEL = document.getElementById('elysiaMoodLabel');
   const MEMORY_BADGE = document.getElementById('elysiaMemoryBadge');
   const DIALOGUE_EL = document.getElementById('elysiaDialogueText');
+  const SKILL_CUE = document.getElementById('elysiaSkillCue');
   const THINKING_CUE = document.getElementById('elysiaThinkingCue');
   const ERROR_BANNER = document.getElementById('elysiaErrorBanner');
   const MSG_FORM = document.getElementById('elysiaMsgForm');
   const MSG_INPUT = document.getElementById('elysiaMsgInput');
   const SEND_BTN = document.getElementById('elysiaSendBtn');
   const DRAWER = document.getElementById('elysiaMindDrawer');
+  const SKILL_DRAWER = document.getElementById('elysiaSkillDrawer');
+  const BTN_NAV_CHAT = document.getElementById('btnNavChat');
+  const BTN_TOGGLE_SKILL_DRAWER = document.getElementById('btnToggleSkillDrawer');
+  const BTN_CLOSE_SKILL_DRAWER = document.getElementById('btnCloseSkillDrawer');
+  const SKILL_ACTIVE_LENS = document.getElementById('skillActiveLens');
+  const SKILL_ACTIVE_MACRO = document.getElementById('skillActiveMacro');
+  const SKILL_BOUNDARY_AWARENESS = document.getElementById('skillBoundaryAwareness');
+  const SKILL_ORGAN_LIST = document.getElementById('elysiaSkillOrganList');
   const BTN_TOGGLE_DRAWER = document.getElementById('btnToggleMindDrawer');
   const BTN_CLOSE_DRAWER = document.getElementById('btnCloseMindDrawer');
   const BTN_INLINE_TRACE = document.getElementById('btnInlineTrace');
@@ -975,6 +984,100 @@
     }
 
     renderCorpusCard(data.corpus_digest || data.last_corpus_digest, data.cross_corpus_invariants);
+    renderSkillDrawer(data);
+  }
+
+  function renderSkillDrawer(data) {
+    const rs = data && data.rotor_skills ? data.rotor_skills : null;
+    if (rs) {
+      if (SKILL_ACTIVE_LENS) SKILL_ACTIVE_LENS.textContent = rs.active_lens_stance || '균형 관측 구도';
+      if (SKILL_ACTIVE_MACRO) {
+        SKILL_ACTIVE_MACRO.textContent = `${rs.active_macro_axis || '양방향 리듬·표현 전이'} · ${rs.active_causal_order || '가변저항 균형'}`;
+      }
+      if (SKILL_BOUNDARY_AWARENESS) {
+        SKILL_BOUNDARY_AWARENESS.textContent = rs.boundary_awareness_ko || '관측 가능한 영역과 아직 보이지 않는 경계를 함께 열어 두고 있어.';
+      }
+      if (SKILL_ORGAN_LIST && Array.isArray(rs.skills)) {
+        SKILL_ORGAN_LIST.textContent = '';
+        rs.skills.forEach((sk) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'skill-organ-item';
+          btn.dataset.skillId = sk.id;
+
+          const head = document.createElement('div');
+          head.className = 'skill-organ-head';
+          const name = document.createElement('span');
+          name.className = 'skill-organ-name';
+          name.textContent = sk.name_ko || sk.id;
+          const role = document.createElement('span');
+          role.className = 'skill-organ-role';
+          role.textContent = sk.organ_ko || '';
+          head.append(name, role);
+
+          const desc = document.createElement('div');
+          desc.className = 'skill-organ-desc';
+          desc.textContent = sk.purpose_ko || '';
+
+          btn.append(head, desc);
+          if (sk.canvas_target && String(sk.canvas_target).startsWith('dynamic_engine:')) {
+            const viewMode = String(sk.canvas_target).split(':')[1] || 'recompose';
+            const jump = document.createElement('div');
+            jump.style.cssText = 'margin-top:5px;font-size:11px;color:#7dd3fc;text-decoration:underline;';
+            jump.textContent = viewMode === 'game_engine'
+              ? '실세계 캔버스 · 게임엔진 재창조 바로 열기 →'
+              : '실세계 캔버스에서 직접 보기 →';
+            jump.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              if (SKILL_DRAWER) SKILL_DRAWER.classList.remove('open');
+              if (window.ElysiaRealityView) {
+                window.ElysiaRealityView.open('dynamic_engine', viewMode);
+              }
+            });
+            btn.appendChild(jump);
+          }
+          btn.addEventListener('click', () => {
+            invokeRotorSkill(sk.id, sk.name_ko || sk.id);
+          });
+          SKILL_ORGAN_LIST.appendChild(btn);
+        });
+      }
+    }
+
+    if (SKILL_CUE) {
+      const invoked = (data && data.causal_trace && data.causal_trace.invoked_skill) || (rs && rs.last_invocation) || null;
+      if (invoked && invoked.skill_name_ko) {
+        SKILL_CUE.textContent = `인지 기관 · ${invoked.skill_name_ko} — ${invoked.what_changed_in_me_ko || invoked.perceived_situation_ko || ''}`;
+        SKILL_CUE.classList.add('visible');
+      } else {
+        SKILL_CUE.textContent = '';
+        SKILL_CUE.classList.remove('visible');
+      }
+    }
+  }
+
+  async function invokeRotorSkill(skillId, labelKo) {
+    if (!skillId || busy) return;
+    showError('');
+    setBusy(true, `${labelKo || '통합 로터 스킬'} 가동 중…`);
+    try {
+      const res = await fetch('/api/elysia/invoke-skill', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ skill_id: skillId, params: {} }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.status === 'error') {
+        showError(data.message || '통합 로터 스킬 가동 중 오류가 발생했습니다.');
+        return;
+      }
+      applyState(data, false);
+      toggleSkillDrawer(false);
+    } catch (err) {
+      showError(err instanceof Error ? err.message : '스킬 호출 오류가 발생했습니다.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   function applyState(data, instantText, options) {
@@ -992,17 +1095,12 @@
       MOOD_LABEL.textContent = data.dominant_feeling || data.scene_label_ko || (SCENES[mood] && SCENES[mood].label) || '고요한 이끌림';
     }
     if (MEMORY_BADGE) {
-      const ps = data.plastic_self;
-      const dt = data.discipline_tools;
-      const se = data.structural_experiments;
-      if (ps && dt) {
-        MEMORY_BADGE.textContent = `감정 ${ps.feeling_count} · 가치관 ${(ps.values || []).length} · 학문도구 ${dt.tool_count}`;
-      } else if (ps && se) {
-        MEMORY_BADGE.textContent = `감정 차원 ${ps.feeling_count} · 가치관 ${(ps.values || []).length} · 구조실험 ${se.unique_structures_explored}/${se.total_possible_structures}`;
+      const memN = Number(data.memory_count ?? 0);
+      const rs = data.rotor_skills;
+      if (rs && rs.active_lens_stance) {
+        MEMORY_BADGE.textContent = `${rs.active_lens_stance} · 기억 ${memN}`;
       } else {
-        const learnedCount = Number(data.learned_concept_count ?? 0);
-        const edgeCount = Number(data.edge_count ?? 0);
-        MEMORY_BADGE.textContent = `배운 개념 ${learnedCount} · 인과 ${edgeCount}`;
+        MEMORY_BADGE.textContent = `기억 ${memN}`;
       }
     }
 
@@ -1463,11 +1561,32 @@
     }
   }
 
+  function syncNavHighlight() {
+    const skillOpen = Boolean(SKILL_DRAWER && SKILL_DRAWER.classList.contains('open'));
+    if (BTN_TOGGLE_SKILL_DRAWER) BTN_TOGGLE_SKILL_DRAWER.classList.toggle('active', skillOpen);
+    if (BTN_NAV_CHAT) BTN_NAV_CHAT.classList.toggle('active', !skillOpen);
+  }
+
+  function toggleSkillDrawer(forceOpen) {
+    if (!SKILL_DRAWER) return;
+    const next = typeof forceOpen === 'boolean' ? forceOpen : !SKILL_DRAWER.classList.contains('open');
+    if (next && DRAWER) {
+      DRAWER.classList.remove('open');
+      if (BTN_TOGGLE_DRAWER) BTN_TOGGLE_DRAWER.classList.remove('active');
+    }
+    SKILL_DRAWER.classList.toggle('open', next);
+    syncNavHighlight();
+  }
+
   function toggleDrawer(forceOpen) {
     if (!DRAWER) return;
     const next = typeof forceOpen === 'boolean' ? forceOpen : !DRAWER.classList.contains('open');
+    if (next && SKILL_DRAWER) {
+      SKILL_DRAWER.classList.remove('open');
+    }
     DRAWER.classList.toggle('open', next);
     if (BTN_TOGGLE_DRAWER) BTN_TOGGLE_DRAWER.classList.toggle('active', next);
+    syncNavHighlight();
   }
 
   function switchDrawerTab(tabName) {
@@ -1605,6 +1724,15 @@
 
   if (BTN_TOGGLE_DRAWER) BTN_TOGGLE_DRAWER.addEventListener('click', () => toggleDrawer());
   if (BTN_CLOSE_DRAWER) BTN_CLOSE_DRAWER.addEventListener('click', () => toggleDrawer(false));
+  if (BTN_TOGGLE_SKILL_DRAWER) BTN_TOGGLE_SKILL_DRAWER.addEventListener('click', () => toggleSkillDrawer());
+  if (BTN_CLOSE_SKILL_DRAWER) BTN_CLOSE_SKILL_DRAWER.addEventListener('click', () => toggleSkillDrawer(false));
+  if (BTN_NAV_CHAT) {
+    BTN_NAV_CHAT.addEventListener('click', () => {
+      toggleSkillDrawer(false);
+      toggleDrawer(false);
+      enterGameMode();
+    });
+  }
   if (BTN_INLINE_TRACE) BTN_INLINE_TRACE.addEventListener('click', () => toggleDrawer(true));
   if (BTN_RESET_MEM) {
     BTN_RESET_MEM.addEventListener('click', async () => {
