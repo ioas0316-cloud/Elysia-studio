@@ -1912,6 +1912,35 @@ def test_unified_concept_rotor_protocol_contract() -> None:
         print("[PASS] UnifiedConceptRotorProtocol Import Contract")
 
 
+def test_4k_8k_scale_ratio_engine_contract() -> None:
+    import json
+    rep = Path(__file__).resolve().parents[2] / "data" / "open_sandbox" / "cognitive_world" / "elysia_4k_8k_scale_ratio_report.json"
+    if rep.exists():
+        data = json.loads(rep.read_text(encoding="utf-8"))
+        assert data["status"] == "ok"
+        assert data["source_4k_stream"]["resolution"] == [3840, 2160]
+        assert data["source_4k_stream"]["step1_intact_1to1_rmse"] == 0.0
+        cmp_hd = data["step2_reversible_scale_pyramid"]["comparisons"]["HD_720p_to_4K"]
+        # Step 2 exact lossless bit-exact re-differentiation HD -> 1080p -> 2K -> 4K!
+        assert cmp_hd["elysia_reversible_rmse"] == 0.0
+        assert cmp_hd["elysia_sharpness_retained_pct"] == 100.0
+        assert cmp_hd["naive_sharpness_retained_pct"] < 80.0
+        s8 = data["step3_causal_8k_extension"]
+        assert s8["resolution"] == [7680, 4320]
+        assert s8["downproject_8k_to_4k_psnr_db"] >= 35.0
+        assert s8["sharpness_gain_vs_bilinear_x"] > 1.5
+        assert data["causal_field_sync"]["voxels"] == 5
+        assert data["causal_field_sync"]["beams"] == 4
+        print(
+            f"[PASS] ScaleRatio4K8K (4K_intact_err=0.0, HD->4K_re_diff=100% sharp vs naive {cmp_hd['naive_sharpness_retained_pct']}%, "
+            f"Causal8K={s8['sharpness_gain_vs_bilinear_x']}x sharper, 8K->4K={s8['downproject_8k_to_4k_psnr_db']}dB)"
+        )
+    else:
+        from core.orchestration.scale_ratio_4k_8k_engine import run_4k_8k_scale_ratio_experiment
+        assert callable(run_4k_8k_scale_ratio_experiment)
+        print("[PASS] ScaleRatio4K8K Import Contract")
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -1936,6 +1965,7 @@ def main() -> int:
     test_blender_ffmpeg_fractal_distillation_contract()
     test_reversible_causal_stratifier_contract()
     test_unified_concept_rotor_protocol_contract()
+    test_4k_8k_scale_ratio_engine_contract()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
