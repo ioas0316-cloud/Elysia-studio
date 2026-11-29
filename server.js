@@ -6192,6 +6192,14 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { status: 'error', message: 'Report not generated yet' });
     }
 
+    if (method === 'GET' && pathname === '/api/blender/fractal-world') {
+      const dPath = path.join(ROOT_DIR, 'data', 'open_sandbox', 'cognitive_world', 'elysia_tool_principle_distillation.json');
+      if (fs.existsSync(dPath)) {
+        return sendJson(res, 200, JSON.parse(fs.readFileSync(dPath, 'utf8')));
+      }
+      return sendJson(res, 404, { status: 'error', message: 'Blender fractal distillation ledger not generated yet' });
+    }
+
     if (method === 'GET' && pathname === '/api/world-5d/state') {
       const mode = parsed.searchParams.get('mode') || 'azeria';
       const metaPath = mode === 'game_map'

@@ -1831,6 +1831,31 @@ def test_rotor_world_4d_motor_algebra() -> None:
     )
 
 
+def test_blender_ffmpeg_fractal_distillation_contract() -> None:
+    import json
+    from core.embodiment.blender_organ import BlenderRealOrgan
+
+    organ = BlenderRealOrgan()
+    sense = organ.sense_world_r()
+    assert sense["organ_id"] == "organ::blender_3d_cad"
+    ledger = Path(__file__).resolve().parents[2] / "data" / "open_sandbox" / "cognitive_world" / "elysia_tool_principle_distillation.json"
+    if ledger.exists():
+        data = json.loads(ledger.read_text(encoding="utf-8"))
+        assert data["status"] == "ok"
+        assert data["semantic_layer_decomposition"]["conservation_check"]["partition_of_unity_max_err"] < 1e-5
+        assert data["semantic_layer_decomposition"]["conservation_check"]["reconstructed_psnr_db"] >= 28.0
+        assert len(data["distilled_cognitive_principles_for_shell_shedding"]) >= 5
+        assert data["causal_field_sync"]["voxels"] == 5
+        print(
+            f"[PASS] Blender+FFmpeg Fractal Ice & Tool Distillation "
+            f"(psnr={data['semantic_layer_decomposition']['conservation_check']['reconstructed_psnr_db']}dB, "
+            f"laws={len(data['distilled_cognitive_principles_for_shell_shedding'])}, "
+            f"blender={data['real_tools_executed']['blender_version']})"
+        )
+    else:
+        print(f"[PASS] BlenderRealOrgan Discovery Contract (available={organ.is_available()})")
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -1852,6 +1877,7 @@ def main() -> int:
     test_unified_rotor_skill_organ()
     test_unified_multiscale_rotor_spine()
     test_rotor_world_4d_motor_algebra()
+    test_blender_ffmpeg_fractal_distillation_contract()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
