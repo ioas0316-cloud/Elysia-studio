@@ -15,22 +15,22 @@
       "key": "자원 공유 로터::active_circulation",
       "rotorCategory": "자원 공유 로터",
       "circuitRole": "active_circulation",
-      "count": 27216,
+      "count": 27364,
       "octaveOrder": 4,
       "symbolUnit": "천(10³) 옥타브 상징",
-      "lastSample": "GitHubDesktop.exe",
-      "lastSeen": "2026-11-30T02:03:26",
+      "lastSample": "python.exe",
+      "lastSeen": "2026-11-30T02:05:11",
       "melted": false
     },
     "자원 공유 로터::error_rotor_leak": {
       "key": "자원 공유 로터::error_rotor_leak",
       "rotorCategory": "자원 공유 로터",
       "circuitRole": "error_rotor_leak",
-      "count": 1435,
+      "count": 1441,
       "octaveOrder": 3,
       "symbolUnit": "천(10³) 옥타브 상징",
       "lastSample": "MsMpEng.exe",
-      "lastSeen": "2026-11-30T02:03:21",
+      "lastSeen": "2026-11-30T02:03:42",
       "melted": false
     },
     "자원 공유 로터::order_invariant": {
@@ -72,8 +72,8 @@
     "pendingWords": [],
     "unnamedClusters": {}
   },
-  "totalRawAbsorbed": 37472,
-  "meltedCount": 1204,
+  "totalRawAbsorbed": 37626,
+  "meltedCount": 1210,
   "decayedCount": 0,
-  "bondRejections": 876
+  "bondRejections": 880
 }
