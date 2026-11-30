@@ -2010,6 +2010,28 @@ def test_pbr_asset_scale_rotor_decomposer_contract() -> None:
     )
 
 
+def test_photogrammetry_water_world_contract() -> None:
+    import json
+    rep = Path(__file__).resolve().parents[2] / "data" / "open_sandbox" / "cognitive_world" / "elysia_photogrammetry_water_world_report.json"
+    if not rep.exists():
+        from core.embodiment.photogrammetry_water_world_assembler import run_photogrammetry_water_world
+        assert callable(run_photogrammetry_water_world)
+        print("[PASS] PhotogrammetryWaterWorld Import Contract")
+        return
+    d = json.loads(rep.read_text(encoding="utf-8"))
+    assert d["status"] == "ok"
+    bw = d["blender_world"]
+    assert bw["instanced_rock_count"] >= 6
+    assert bw["total_seq_frames"] == 48
+    assert Path(d["mp4_path"]).exists()
+    assert d["causal_field_sync"]["voxels"] == 5
+    print(
+        f"[PASS] PhotogrammetryWaterWorld 360-deg Blender {bw['blender_version']} "
+        f"(rocks={bw['instanced_rock_count']}, plants={bw['instanced_foliage_count']}, "
+        f"mp4={d['mp4_size_kb']}KB, hdri={d['assets_used']['hdri_360']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2038,6 +2060,7 @@ def main() -> int:
     test_scale_invariance_ledger_contract()
     test_wavelength_water_rotor_contract()
     test_pbr_asset_scale_rotor_decomposer_contract()
+    test_photogrammetry_water_world_contract()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
