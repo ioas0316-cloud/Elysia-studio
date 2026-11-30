@@ -514,8 +514,35 @@ class UnifiedRotorSkillOrgan:
                 intent_res = {"predicted_realm": "인지·인과", "predicted_effect": "통합 척추 재관측", "response_ko": ""}
             rot_l = spine.rotate_and_propagate("macro::world_light", 0, 1, float(p.get("light_angle_deg", 35.0)))
             rot_i = spine.rotate_and_propagate("macro::intent_realm", 2, 3, float(p.get("intent_angle_deg", 28.0)))
-            cyc = spine.step_cycle()
-            perceived_ko = f"단일 프랙탈 ScaleNode 11개(거시⇄중시⇄미시)를 '{intent_res['predicted_realm']}' 축으로 일괄 회전·결합했어."
+            supra_induction = None
+            if p.get("induce_higher_scale"):
+                from core.embodiment.photogrammetry_water_world_assembler import (
+                    load_water_rotor_signature,
+                    build_grounded_world_plan,
+                )
+                sig = load_water_rotor_signature()
+                plan = build_grounded_world_plan(sig)
+                spine.ingest_wavelength_water_rotor(sig)
+                spine.ingest_pbr_asset_crystal({
+                    "asset_name": "boulder_01.gltf",
+                    "blender_geometry": {"lod_scale_hierarchy": {
+                        "LOD0_native_100pct": {"faces": 12000},
+                        "LOD1_meso_25pct": {"faces": 3000},
+                        "LOD2_macro_5pct": {"faces": 600},
+                    }},
+                    "optical_wavelength_and_micro_physics": {
+                        "wavelength_material_classes_pct": {"mineral_or_base": 82.0, "chlorophyll_moss_or_foliage": 9.0},
+                        "surface_micro_physics": {"mean_roughness": 0.74, "mean_ambient_occlusion": 0.68},
+                        "normal_micro_roughness_slope": 0.25,
+                    },
+                })
+                spine.ingest_photogrammetry_world(plan)
+                spine.ingest_scale_invariance_ledger({})
+                supra_induction = spine.induce_higher_scale_rotor_by_contrast(float(p.get("supra_angle_deg", 24.0)))
+                cyc = supra_induction["cycle_after_induction"]
+            else:
+                cyc = spine.step_cycle()
+            perceived_ko = f"단일 프랙탈 ScaleNode {cyc['total_nodes']}개(거시⇄중시⇄미시{'⇄상위유도' if supra_induction else ''})를 '{intent_res['predicted_realm']}' 축으로 일괄 회전·결합했어."
             boundary_ko = f"피부 알베도·골격 비율(B_ice) 불변 오차 {rot_l['albedo_b_ice_invariance_err']}, 동결 얼음 노드 {cyc['frozen_static_ice_nodes']}개는 중복 연산을 건너뛰었어."
             changed_ko = f"통합 척추 일괄 전파 (CausalField {cyc['causal_field_sync']['voxels']}복셀 · {cyc['causal_field_sync']['beams']}빔)"
             spoken_ko = intent_res.get("response_ko") or (
@@ -523,6 +550,8 @@ class UnifiedRotorSkillOrgan:
                 f"거시 조명과 의도를 회전해도 변하지 말아야 할 정적 뼈대(알베도·골격)는 오차 0으로 유지되면서 반사광·자세·음성·인과 행동이 한꺼번에 연동돼."
             )
             structural_snapshot = {"zero_llm_intent": intent_res, "light_reclass": rot_l, "intent_cascade": rot_i, "cycle": cyc}
+            if supra_induction is not None:
+                structural_snapshot["higher_scale_induction"] = supra_induction
 
         else:  # self_study
             tool_count = len(getattr(getattr(companion, "tool_forge", None), "tools", [])) if companion else 0

@@ -453,6 +453,12 @@ def decompose_pbr_asset(asset_path: Path, out_dir: Optional[Path] = None) -> Dic
         "blend_file": str(blend_out),
         "proof_png_path": str(proof_png),
     }
+    try:
+        from core.orchestration.unified_multiscale_rotor_spine import UnifiedMultiScaleRotorSpine
+        spine = UnifiedMultiScaleRotorSpine(ROOT_DIR)
+        crystal["unified_spine_sync"] = spine.ingest_pbr_asset_crystal(crystal)
+    except Exception:
+        pass
     rep_path = ROOT_DIR / "data" / "open_sandbox" / "cognitive_world" / f"elysia_pbr_crystal_{stem}.json"
     rep_path.parent.mkdir(parents=True, exist_ok=True)
     rep_path.write_text(json.dumps(crystal, indent=2, ensure_ascii=False), encoding="utf-8")

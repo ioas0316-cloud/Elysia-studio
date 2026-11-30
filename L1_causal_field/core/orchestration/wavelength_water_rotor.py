@@ -214,6 +214,96 @@ def rotor_at(L: List[np.ndarray], phi: float) -> np.ndarray:
     return (1.0 - a) * L[i0] + a * L[(i0 + 1) % P]
 
 
+def rotor_at_dual_phase(L: List[np.ndarray], phi: float) -> np.ndarray:
+    """
+    Dual-phase half-cycle overlapping cyclic water rotor:
+    Blends phase `phi` and `phi + 0.5` with a C0-continuous triangular envelope
+    so neither phase ever exposes a raw wrap seam at full opacity.
+    """
+    u = phi % 1.0
+    # Triangle weight: 0 at u=0 and u=1 (where the raw seam sits), 1 at u=0.5 (seam-free center)
+    w_a = 1.0 - abs(2.0 * u - 1.0)
+    w_b = 1.0 - w_a
+    return w_a * rotor_at(L, u) + w_b * rotor_at(L, (u + 0.5) % 1.0)
+
+
+def extract_water_rotor_signature(report_or_path: Any) -> Dict[str, Any]:
+    """
+    Extracts a scale-transferable real-video water rotor signature from either
+    a wavelength_water_rotor report dict or its JSON file path so 3D engines
+    (Blender / WebGL2) and UnifiedMultiScaleRotorSpine consume real measurements
+    instead of hardcoded procedural guesses.
+    """
+    if isinstance(report_or_path, (str, Path)):
+        p = Path(report_or_path)
+        if not p.exists():
+            raise FileNotFoundError(f"Water rotor report not found: {p}")
+        data = json.loads(p.read_text(encoding="utf-8"))
+        origin = f"live_report:{p.name}"
+    elif isinstance(report_or_path, dict):
+        data = report_or_path
+        origin = str(data.get("signature_origin") or "live_report:memory")
+    else:
+        raise TypeError("Expected report dict or Path")
+
+    flow = data.get("flow", {})
+    orig = flow.get("orig", {})
+    vx = float(orig.get("vx", 0.0))
+    vy = float(orig.get("vy", 1.0))
+    mag = math.hypot(vx, vy)
+    dir_x, dir_y = (vx / mag, vy / mag) if mag > 1e-6 else (0.0, 1.0)
+    speed = float(orig.get("speed", mag))
+
+    classes_by_name = {c.get("name"): c for c in data.get("classes", []) if isinstance(c, dict) and c.get("name")}
+    water_cls = classes_by_name.get("water", {})
+    mineral_cls = classes_by_name.get("mineral", {})
+    foliage_cls = classes_by_name.get("foliage", {})
+    shadow_cls = classes_by_name.get("shadow", {})
+
+    loop_info = data.get("loop", {})
+    seam_raw = float(loop_info.get("seam_cost", 15.8))
+    seam_dual = float(loop_info.get("dual_phase_seam_cost", seam_raw))
+    rand_cost = float(loop_info.get("random_pair_cost", 17.3))
+    adj_cost = float(loop_info.get("adjacent_cost", 4.5))
+
+    return {
+        "schema": "elysia_water_rotor_signature_v1",
+        "signature_origin": origin,
+        "source_video": str(data.get("source") or "forest_river_clip.mp4"),
+        "fps": float(data.get("fps", 25.0)),
+        "water_is_fastest_class": bool(data.get("color_named_water_is_fastest_class", True)),
+        "water_pixels_pct": float(data.get("water_pixels_pct", 24.0)),
+        "flow_vector_px": {"vx": round(vx, 4), "vy": round(vy, 4), "speed": round(speed, 4)},
+        "flow_direction_unit": [round(dir_x, 5), round(dir_y, 5)],
+        "phase_reversibility": {
+            "cos_forward_vs_orig": float(flow.get("cos_forward_vs_orig", 0.999)),
+            "cos_reverse_vs_orig": float(flow.get("cos_reverse_vs_orig", -0.998)),
+            "slow_speed_ratio": round(
+                float(flow.get("slow_0.5x", {}).get("speed", 0.5 * speed)) / max(float(flow.get("forward_1x", {}).get("speed", speed)), 1e-6),
+                4,
+            ),
+        },
+        "loop_cycle": {
+            "period_frames": int(loop_info.get("period_frames", 48)),
+            "period_sec": float(loop_info.get("period_sec", 1.92)),
+            "raw_seam_cost": round(seam_raw, 3),
+            "dual_phase_seam_cost": round(seam_dual, 3),
+            "seam_reduction_pct": round(((seam_raw - seam_dual) / max(seam_raw, 1e-6)) * 100.0, 2),
+            "adjacent_cost": round(adj_cost, 3),
+            "random_pair_cost": round(rand_cost, 3),
+        },
+        "wavelength_spectrum": {
+            "water_lin_rgb": list(water_cls.get("lin_rgb", [0.18, 0.24, 0.25])),
+            "water_whiteness_foam": float(water_cls.get("w", 0.72)),
+            "water_warm_cool_s": float(water_cls.get("s", -0.14)),
+            "mineral_lin_rgb": list(mineral_cls.get("lin_rgb", [0.22, 0.19, 0.14])),
+            "foliage_lin_rgb": list(foliage_cls.get("lin_rgb", [0.10, 0.19, 0.08])),
+            "foliage_chlorophyll_g": float(foliage_cls.get("g", 0.18)),
+            "shadow_lin_rgb": list(shadow_cls.get("lin_rgb", [0.04, 0.05, 0.04])),
+        },
+    }
+
+
 def compose(env: np.ndarray, rotor: np.ndarray, alpha: np.ndarray) -> np.ndarray:
     a = alpha[..., None]
     return np.clip(env.astype(np.float32) * (1.0 - a) + rotor * a, 0, 255).astype(np.uint8)
@@ -285,6 +375,11 @@ def run_wavelength_water_rotor(out_dir: Optional[Path] = None) -> Dict[str, Any]
     me = {"orig": motion_energy(orig, water_mask), "forward_1x": motion_energy(gen["forward_1x"], water_mask),
           "reverse_1x": motion_energy(gen["reverse_1x"], water_mask), "slow_0.5x": motion_energy(gen["slow_0.5x"], water_mask)}
     wrap = np.abs(compose(env, rotor_at(L, 0.0), alpha).astype(np.float32) - compose(env, rotor_at(L, (P - 1) / P), alpha).astype(np.float32)).mean()
+    wrap_dual = np.abs(compose(env, rotor_at_dual_phase(L, 0.0), alpha).astype(np.float32) - compose(env, rotor_at_dual_phase(L, (P - 1) / P), alpha).astype(np.float32)).mean()
+    dual_seam_cost = float(np.abs(
+        cv2.cvtColor(compose(env, rotor_at_dual_phase(L, 0.0), alpha), cv2.COLOR_RGB2GRAY).astype(np.float32)[water_mask > 0]
+        - cv2.cvtColor(compose(env, rotor_at_dual_phase(L, (P - 1) / P), alpha), cv2.COLOR_RGB2GRAY).astype(np.float32)[water_mask > 0]
+    ).mean())
     typical = np.mean([np.abs(gen["forward_1x"][i + 1].astype(np.float32) - gen["forward_1x"][i].astype(np.float32)).mean() for i in range(n_out - 1)])
     dot = fl_o["vx"] * fl_r["vx"] + fl_o["vy"] * fl_r["vy"]
     cos_rev = dot / (math.hypot(fl_o["vx"], fl_o["vy"]) * math.hypot(fl_r["vx"], fl_r["vy"]) + 1e-9)
@@ -352,12 +447,12 @@ def run_wavelength_water_rotor(out_dir: Optional[Path] = None) -> Dict[str, Any]
     lines = [
         "3. Water cyclic rotor: phase control",
         f"loop start={s}f period P={P}f ({P / fps:.2f}s)",
-        f"loop seam cost {loop['match_cost']:.2f} vs adjacent {loop['adjacent_cost']:.2f} vs random {loop['random_pair_cost']:.2f}",
+        f"seam raw={loop['match_cost']:.2f} dual={dual_seam_cost:.2f} rand={loop['random_pair_cost']:.2f}",
         f"flow orig   ({fl_o['vx']:+.3f},{fl_o['vy']:+.3f}) |v|={fl_o['speed']:.2f}",
         f"flow fwd    ({fl_f['vx']:+.3f},{fl_f['vy']:+.3f}) cos={cos_fwd:+.2f}",
         f"flow rev    ({fl_r['vx']:+.3f},{fl_r['vy']:+.3f}) cos={cos_rev:+.2f}",
         f"flow slow   ({fl_s['vx']:+.3f},{fl_s['vy']:+.3f}) |v|={fl_s['speed']:.2f}",
-        f"wrap jump {wrap:.2f} vs typical step {typical:.2f}",
+        f"wrap raw={wrap:.2f} dual={wrap_dual:.2f} step={typical:.2f}",
         f"outside-water PSNR (static ice) {np.mean(bg_psnr):.1f}dB",
     ]
     for i, ln in enumerate(lines):
@@ -391,15 +486,23 @@ def run_wavelength_water_rotor(out_dir: Optional[Path] = None) -> Dict[str, Any]
         "color_named_water_is_fastest_class": agree,
         "water_class_used": names[water_cls], "water_pixels_pct": round(float(water_mask.mean() * 100), 2),
         "loop": {"start_frame": s, "period_frames": P, "period_sec": round(P / fps, 3), "seam_cost": round(loop["match_cost"], 3),
+                 "dual_phase_seam_cost": round(dual_seam_cost, 3),
                  "adjacent_cost": round(loop["adjacent_cost"], 3), "random_pair_cost": round(loop["random_pair_cost"], 3)},
         "flow": {"orig": fl_o, "forward_1x": fl_f, "reverse_1x": fl_r, "slow_0.5x": fl_s,
                  "cos_forward_vs_orig": round(cos_fwd, 3), "cos_reverse_vs_orig": round(cos_rev, 3)},
         "motion_energy_in_water": {k: round(v, 3) for k, v in me.items()},
-        "wrap_jump": round(float(wrap), 3), "typical_step": round(float(typical), 3),
+        "wrap_jump": round(float(wrap), 3), "wrap_jump_dual_phase": round(float(wrap_dual), 3), "typical_step": round(float(typical), 3),
         "outside_water_psnr_db": round(float(np.mean(bg_psnr)), 2),
         "causal_field_sync": {"voxels": len(cf.voxels), "beams": len(cf.beams)},
         "proof_png_path": str(proof), "mp4_path": str(mp4),
     }
+    report["water_rotor_signature"] = extract_water_rotor_signature(report)
+    try:
+        from core.orchestration.unified_multiscale_rotor_spine import UnifiedMultiScaleRotorSpine
+        spine = UnifiedMultiScaleRotorSpine(ROOT_DIR)
+        report["unified_spine_sync"] = spine.ingest_wavelength_water_rotor(report)
+    except Exception:
+        pass
     rep = ROOT_DIR / "data" / "open_sandbox" / "cognitive_world" / "elysia_wavelength_water_rotor_report.json"
     rep.parent.mkdir(parents=True, exist_ok=True)
     rep.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")

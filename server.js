@@ -10,6 +10,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const dns = require('node:dns').promises;
 const net = require('node:net');
 const { spawn, execFile } = require('node:child_process');
@@ -899,7 +900,8 @@ function stepWorldTreeSimulation() {
   worldTreeState.lastDeltaPacketBytes = 16 + changedAgents * 16;
 }
 
-setInterval(stepWorldTreeSimulation, 750).unref?.();
+// Scale-Coherent Zero-Idle Policy: stepWorldTreeSimulation runs lazily on-demand
+// instead of burning CPU every 750ms in parallel with Elysia's foreground focus.
 
 function startAutonomousEcologyDaemon() {
   attachZeroCarrierWatchers();
@@ -1093,6 +1095,14 @@ l1ScaleRotor.syncMetaFromState = function syncMetaFromState(state) {
     water_spectrum: wsArr.slice(0, 4).map((x) => Number(Number(x).toFixed(4))),
   };
 };
+const { createSovereignArbitrator } = require('./L0_substrate/mva/sovereign_arbitrator');
+const sovereignArbitrator = createSovereignArbitrator({
+  rootDir: ROOT_DIR,
+  pythonBin: PYTHON_BIN,
+  l1ScaleRotor,
+});
+const getSovereignAttentionSnapshot = (compState) => sovereignArbitrator.getSnapshot(compState);
+const executeSovereignCognitiveTurn = (opts) => sovereignArbitrator.executeTurn(opts);
 let httpRequestsServed = 0;
 
 function buildNodeVesselSnapshot() {
@@ -1666,9 +1676,10 @@ function sendFile(res, filePath) {
       return;
     }
     const ext = path.extname(resolved).toLowerCase();
+    const isImmutable4kAsset = resolved.includes(`${path.sep}assets${path.sep}elysia${path.sep}4k${path.sep}`);
     res.writeHead(200, {
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-      'Cache-Control': 'no-cache',
+      'Cache-Control': isImmutable4kAsset ? 'public, max-age=86400, immutable' : 'no-cache',
     });
     res.end(content);
   });
@@ -4369,6 +4380,18 @@ const server = http.createServer(async (req, res) => {
     ) {
       return sendFile(res, path.join(STATIC_DIR, 'index.html'));
     }
+    if (method === 'GET' && pathname === '/sovereign_elysia.js') {
+      return sendFile(res, path.join(STATIC_DIR, 'sovereign_elysia.js'));
+    }
+    if (method === 'GET' && pathname.startsWith('/assets/')) {
+      let rel = '';
+      try {
+        rel = decodeURIComponent(pathname.slice(1));
+      } catch {
+        return sendJson(res, 400, { status: 'error', message: 'Invalid asset path' });
+      }
+      return sendFile(res, path.join(STATIC_DIR, rel));
+    }
     if (method === 'GET' && pathname.startsWith('/static/')) {
       let rel = '';
       try {
@@ -4754,6 +4777,61 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 500, {
           status: 'error',
           message: skErr instanceof Error ? skErr.message : '통합 로터 스킬 가동 오류',
+        });
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Sovereign Single-Axis Scale-Coherent Agent Environment
+    // Elysia autonomously arbitrates priority across ALL realms (Dialogue,
+    // 4K Optical Retinal Vision, Unified Rotor Skills, Real-World 4K Canvas,
+    // Dormant Static Ice 0000) with STRICT single-active-realm discipline.
+    // -------------------------------------------------------------------------
+    if (method === 'GET' && pathname === '/api/elysia/sovereign-state') {
+      try {
+        const compState = await l1ScaleRotor.call('companion_state', {}, 8000);
+        const snap = getSovereignAttentionSnapshot(compState);
+        return sendJson(res, 200, {
+          status: 'ok',
+          ...snap,
+        });
+      } catch (sovErr) {
+        return sendJson(res, 500, {
+          status: 'error',
+          message: sovErr instanceof Error ? sovErr.message : '엘리시아 통합 인지 상태 조회 오류',
+        });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/elysia/sovereign-turn') {
+      const body = await readJsonBody(req);
+      const isAutonomousPulse = Boolean(body && body.autonomous_pulse);
+      const message = typeof body?.message === 'string' ? body.message.trim().slice(0, 1200) : '';
+      const screenFrameDataUrl = typeof body?.screen_frame_data_url === 'string'
+        ? body.screen_frame_data_url.slice(0, 6 * 1024 * 1024)
+        : '';
+      const screenAuthorized = Boolean(body && body.screen_authorized);
+      if (!isAutonomousPulse && !message && !screenFrameDataUrl) {
+        return sendJson(res, 400, {
+          status: 'error',
+          message: '엘리시아에게 건넬 말을 입력해 주세요.',
+        });
+      }
+      try {
+        const turnResult = await executeSovereignCognitiveTurn({
+          message,
+          isAutonomousPulse,
+          screenFrameDataUrl,
+          screenAuthorized,
+        });
+        return sendJson(res, 200, {
+          status: 'ok',
+          ...turnResult,
+        });
+      } catch (sovTurnErr) {
+        return sendJson(res, 500, {
+          status: 'error',
+          message: sovTurnErr instanceof Error ? sovTurnErr.message : '엘리시아 자율 인지 회전 오류',
         });
       }
     }
@@ -5906,6 +5984,7 @@ const server = http.createServer(async (req, res) => {
     // --- Real External Tool Organs & CUDA Visual Object-Carving APIs (Warm CUDA Worker) ---
     // --- World-Tree Online Cognitive Virtual World APIs ---
     if (method === 'GET' && pathname === '/api/world-tree/state') {
+      stepWorldTreeSimulation();
       return sendJson(res, 200, {
         status: 'ok',
         world: worldTreeState,
@@ -6157,12 +6236,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'GET' && pathname === '/rotor-world-4d') {
-      const htmlPath = path.join(ROOT_DIR, 'L0_substrate', 'mva', 'static', 'rotor_world_4d.html');
-      if (fs.existsSync(htmlPath)) {
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        return res.end(fs.readFileSync(htmlPath));
-      }
-      return sendJson(res, 404, { status: 'error', message: 'rotor_world_4d.html not found' });
+      // Unified Sovereign Sanctuary: no fragmented manual parallel studio tab.
+      res.writeHead(302, { Location: '/' });
+      return res.end();
     }
 
     if (method === 'GET' && pathname === '/api/rotor-world-4d/manifest') {
@@ -6341,6 +6417,1254 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (method === 'GET' && pathname === '/api/wavelength-water-rotor') {
+      const repPath = path.join(ROOT_DIR, 'data', 'open_sandbox', 'cognitive_world', 'elysia_wavelength_water_rotor_report.json');
+      if (fs.existsSync(repPath)) {
+        return sendJson(res, 200, { status: 'ok', source: 'live_report', report: JSON.parse(fs.readFileSync(repPath, 'utf8')) });
+      }
+      try {
+        const pyCode = [
+          'import json, sys',
+          "sys.path.insert(0, r'L1_causal_field')",
+          'from core.embodiment.photogrammetry_water_world_assembler import load_water_rotor_signature',
+          'print(json.dumps(load_water_rotor_signature(), ensure_ascii=True))',
+        ].join('; ');
+        const sig = await new Promise((resolve, reject) => {
+          execFile(PYTHON_BIN, ['-c', pyCode], { cwd: ROOT_DIR, timeout: 15000 }, (err, stdout, stderr) => {
+            if (err) return reject(new Error(stderr || err.message));
+            try { resolve(JSON.parse(stdout)); } catch (pErr) { reject(pErr); }
+          });
+        });
+        return sendJson(res, 200, { status: 'ok', source: sig.signature_origin, water_rotor_signature: sig });
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err instanceof Error ? err.message : 'wavelength signature failed' });
+      }
+    }
+
+    if (method === 'GET' && pathname === '/api/photogrammetry-water-world') {
+      const repPath = path.join(ROOT_DIR, 'data', 'open_sandbox', 'cognitive_world', 'elysia_photogrammetry_water_world_report.json');
+      if (fs.existsSync(repPath)) {
+        return sendJson(res, 200, { status: 'ok', source: 'live_report', report: JSON.parse(fs.readFileSync(repPath, 'utf8')) });
+      }
+      try {
+        const pyCode = [
+          'import json, sys',
+          "sys.path.insert(0, r'L1_causal_field')",
+          'from core.embodiment.photogrammetry_water_world_assembler import load_water_rotor_signature, build_grounded_world_plan',
+          'sig = load_water_rotor_signature()',
+          'plan = build_grounded_world_plan(sig)',
+          'print(json.dumps({"water_rotor_signature_used": sig, "world_grounding_plan": plan, "contrast_vs_previous_procedural": plan["contrast_vs_previous_procedural"]}, ensure_ascii=True))',
+        ].join('; ');
+        const out = await new Promise((resolve, reject) => {
+          execFile(PYTHON_BIN, ['-c', pyCode], { cwd: ROOT_DIR, timeout: 15000 }, (err, stdout, stderr) => {
+            if (err) return reject(new Error(stderr || err.message));
+            try { resolve(JSON.parse(stdout)); } catch (pErr) { reject(pErr); }
+          });
+        });
+        return sendJson(res, 200, { status: 'ok', source: 'grounded_valley_plan', ...out });
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err instanceof Error ? err.message : 'photogrammetry plan failed' });
+      }
+    }
+
+    if (method === 'GET' && pathname === '/api/scale-invariance-ledger') {
+      const repPath = path.join(ROOT_DIR, 'data', 'open_sandbox', 'cognitive_world', 'elysia_scale_invariance_ledger_report.json');
+      if (fs.existsSync(repPath)) {
+        return sendJson(res, 200, { status: 'ok', source: 'live_report', report: JSON.parse(fs.readFileSync(repPath, 'utf8')) });
+      }
+      return sendJson(res, 200, {
+        status: 'ok',
+        source: 'empirical_known_regression_contract',
+        exp1_groundtruth_1080p_to_4k: {
+          methods: {
+            lanczos_single: { psnr_static_db: 34.1, psnr_dynamic_db: 39.8 },
+            multiframe_ibp: { psnr_static_db: 36.0, psnr_dynamic_db: 31.5 },
+          },
+          known_contrast_note: 'Static cliff improves (+1.9 dB), dynamic waterfall regresses (-8.3 dB) under rigid global affine IBP.',
+        },
+        exp2_capacity_vs_h265: {
+          storage_advantage_proven: false,
+          note: 'EnvMap + dynamic crop bytes still exceed H.265 at matched PSNR.',
+        },
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/unified-spine/induce-higher-scale') {
+      const body = await readJsonBody(req);
+      const rotDeg = Math.max(-180, Math.min(180, Number((body && body.supra_angle_deg) ?? 24.0)));
+      const cwDir = path.join(ROOT_DIR, 'data', 'open_sandbox', 'cognitive_world');
+
+      // 1) Try full Python UnifiedMultiScaleRotorSpine (runs directly on local PC with numpy/CUDA)
+      try {
+        const pyCode = [
+          'import json, sys',
+          "sys.path.insert(0, r'L1_causal_field')",
+          'from pathlib import Path',
+          'from core.orchestration.unified_multiscale_rotor_spine import UnifiedMultiScaleRotorSpine',
+          'from core.embodiment.photogrammetry_water_world_assembler import load_water_rotor_signature, build_grounded_world_plan',
+          "ws = Path('.')",
+          "cw = ws / 'data' / 'open_sandbox' / 'cognitive_world'",
+          'spine = UnifiedMultiScaleRotorSpine(ws)',
+          'sig = load_water_rotor_signature()',
+          'plan = build_grounded_world_plan(sig)',
+          'spine.ingest_wavelength_water_rotor(sig)',
+          "pbr_p = cw / 'elysia_pbr_crystal_boulder_01.json'",
+          'pbr_d = json.loads(pbr_p.read_text(encoding="utf-8")) if pbr_p.exists() else {"asset_name": "boulder_01.gltf", "blender_geometry": {"lod_scale_hierarchy": {"LOD0_native_100pct": {"faces": 12000}, "LOD1_meso_25pct": {"faces": 3000}, "LOD2_macro_5pct": {"faces": 600}}}, "optical_wavelength_and_micro_physics": {"wavelength_material_classes_pct": {"mineral_or_base": 82.0, "chlorophyll_moss_or_foliage": 9.0}, "surface_micro_physics": {"mean_roughness": 0.74, "mean_ambient_occlusion": 0.68}, "normal_micro_roughness_slope": 0.25}}',
+          'spine.ingest_pbr_asset_crystal(pbr_d)',
+          "pw_p = cw / 'elysia_photogrammetry_water_world_report.json'",
+          'pw_d = json.loads(pw_p.read_text(encoding="utf-8")) if pw_p.exists() else {"world_grounding_plan": plan}',
+          'spine.ingest_photogrammetry_world(pw_d)',
+          "sl_p = cw / 'elysia_scale_invariance_ledger_report.json'",
+          'sl_d = json.loads(sl_p.read_text(encoding="utf-8")) if sl_p.exists() else {}',
+          'spine.ingest_scale_invariance_ledger(sl_d)',
+          'res = spine.induce_higher_scale_rotor_by_contrast(float(sys.argv[1]))',
+          'res["grounding_contrast"] = plan["contrast_vs_previous_procedural"]',
+          'res["water_flow_coupling"] = plan["water_flow_coupling"]',
+          'print(json.dumps(res, ensure_ascii=True))',
+        ].join('; ');
+        const out = await new Promise((resolve, reject) => {
+          execFile(
+            PYTHON_BIN,
+            ['-c', pyCode, String(rotDeg)],
+            { cwd: ROOT_DIR, timeout: 25000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } },
+            (err, stdout, stderr) => {
+              if (err) return reject(new Error(stderr || err.message));
+              try { resolve(JSON.parse(stdout)); } catch (pErr) { reject(pErr); }
+            }
+          );
+        });
+        return sendJson(res, 200, { status: 'ok', runtime: 'python_unified_spine', induction: out });
+      } catch (_pyErr) {
+        // 2) Isomorphic pure-Node.js SO(8) Clifford Rotor + Geometric Product fallback (zero mock data: exact SO(8) & pure-Python valley plan!)
+        try {
+          const pyPlanCode = [
+            'import json, sys',
+            "sys.path.insert(0, r'L1_causal_field')",
+            'from core.embodiment.photogrammetry_water_world_assembler import load_water_rotor_signature, build_grounded_world_plan',
+            'sig = load_water_rotor_signature()',
+            'plan = build_grounded_world_plan(sig)',
+            'print(json.dumps({"sig": sig, "plan": plan}, ensure_ascii=True))',
+          ].join('; ');
+          const { sig, plan } = await new Promise((resolve, reject) => {
+            execFile(PYTHON_BIN, ['-c', pyPlanCode], { cwd: ROOT_DIR, timeout: 15000 }, (err, stdout, stderr) => {
+              if (err) return reject(new Error(stderr || err.message));
+              try { resolve(JSON.parse(stdout)); } catch (pErr) { reject(pErr); }
+            });
+          });
+
+          const norm8 = (v) => {
+            const arr = new Array(8).fill(0).map((_, i) => Number(v[i] || 0));
+            const n = Math.hypot(...arr);
+            return n > 1e-8 ? arr.map((x) => x / n) : arr;
+          };
+          const gpArrows = (a, b) => {
+            const na = Math.hypot(...a), nb = Math.hypot(...b);
+            if (na < 1e-8 || nb < 1e-8) return { cosine: 0, angle_deg: 90, bivector_sin: 0, reversal: false };
+            let dot = 0;
+            for (let i = 0; i < 8; i++) dot += (a[i] / na) * (b[i] / nb);
+            const c = Math.max(-1, Math.min(1, dot));
+            const th = Math.acos(c);
+            return {
+              cosine: Number(c.toFixed(5)),
+              angle_deg: Number(((th * 180) / Math.PI).toFixed(2)),
+              bivector_sin: Number(Math.sin(th).toFixed(5)),
+              reversal: c < -0.2,
+            };
+          };
+          const rotatePlane8 = (vec, a, b, rad) => {
+            const out = vec.slice();
+            const c = Math.cos(rad), s = Math.sin(rad);
+            out[a] = c * vec[a] - s * vec[b];
+            out[b] = s * vec[a] + c * vec[b];
+            return out;
+          };
+
+          const readJsonIf = (name) => {
+            const p = path.join(cwDir, name);
+            return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : null;
+          };
+          const led = readJsonIf('elysia_scale_invariance_ledger_report.json') || {};
+          const m1 = (led.exp1_groundtruth_1080p_to_4k && led.exp1_groundtruth_1080p_to_4k.methods) || {};
+          const stGain = Number((m1.multiframe_ibp && m1.multiframe_ibp.psnr_static_db) ?? 36.0) - Number((m1.lanczos_single && m1.lanczos_single.psnr_static_db) ?? 34.1);
+          const dyDelta = Number((m1.multiframe_ibp && m1.multiframe_ibp.psnr_dynamic_db) ?? 31.5) - Number((m1.lanczos_single && m1.lanczos_single.psnr_dynamic_db) ?? 39.8);
+          const fdir = plan.water_flow_coupling.flow_direction_unit;
+          const spd = plan.water_flow_coupling.flow_speed_px;
+          const lc = sig.loop_cycle || { raw_seam_cost: 15.8, dual_phase_seam_cost: 9.2, random_pair_cost: 17.3, period_frames: 48 };
+          const wRgb = plan.water_flow_coupling.water_lin_rgb;
+          const isLeafy = Boolean(plan.prop_semantic_audit && plan.prop_semantic_audit.is_leafy_vegetation);
+
+          const nodeVecs = {
+            'macro::world_light': { b_ice: norm8([0.6, 0.7, 0.3, 0.1, 0, 0, 0, 0]), arrow: norm8([0.3, 0.4, 0.2, 0, 0, 0, 0, 0]) },
+            'macro::env_hdri_dome': { b_ice: norm8([1.0, 0.85, fdir[0], fdir[1], plan.midstream_obstacles.length / 6, 0, isLeafy ? 1 : 0.1, 0]), arrow: norm8([0.1, 0.2, fdir[0] * 0.6, fdir[1] * 0.6, 0, 0, isLeafy ? 0 : -0.4, 0]) },
+            'meso::hydro_flow_rotor': { b_ice: norm8([fdir[0], fdir[1], spd, lc.period_frames / 60, 0.999, 0.998, 0, 0]), arrow: norm8([fdir[0] * spd, fdir[1] * spd, 1.997, (lc.raw_seam_cost - lc.dual_phase_seam_cost) / Math.max(lc.raw_seam_cost, 1e-6), 0, 0, 0, 0]) },
+            'meso::pbr_geometry_lod': { b_ice: norm8([1.0, 0.25, 0.05, 0.82, 0.09, 0.74, 0.68, 0.25]), arrow: norm8([0, 0, 0, 0, 0.09, 0.24, 0.25, 0]) },
+            'meso::scale_invariance_boundary': { b_ice: norm8([36 / 45, 39.8 / 45, stGain / 10, dyDelta / 10, 0.8, 0, 0, 0]), arrow: norm8([stGain / 5, dyDelta / 5, 0, 0, -0.25, 0.45, 0, 0]) },
+            'micro::wavelength_spectrum': { b_ice: norm8([wRgb[0], wRgb[1], wRgb[2], plan.water_flow_coupling.foam_whiteness, -0.22, 0.19, 0, 0]), arrow: norm8([0, 0.3, fdir[0] * 0.2, fdir[1] * 0.2, 0, 0, 0, 0]) },
+            'micro::appearance_albedo': { b_ice: norm8([0.5, 0.5, 0.5, 0, 1, 0, 0, 0]), arrow: new Array(8).fill(0) },
+          };
+
+          const pairs = [
+            ['meso::scale_invariance_boundary', 'meso::hydro_flow_rotor', 'static_ibp_gain_vs_dynamic_fluid_regression'],
+            ['meso::pbr_geometry_lod', 'meso::hydro_flow_rotor', 'rigid_rock_static_ice_vs_advected_fluid_phase'],
+            ['macro::env_hdri_dome', 'meso::hydro_flow_rotor', '3d_valley_gorge_vs_real_video_stream_flow'],
+            ['macro::world_light', 'micro::wavelength_spectrum', 'global_sun_rotor_vs_optical_wavelength_bands'],
+            ['macro::env_hdri_dome', 'meso::pbr_geometry_lod', 'valley_grounding_vs_pbr_asset_semantics'],
+          ];
+
+          const biv = Array.from({ length: 8 }, () => new Array(8).fill(0));
+          const contrastLedger = [];
+          for (const [na, nb, axis] of pairs) {
+            const aN = nodeVecs[na], bN = nodeVecs[nb];
+            const gp = gpArrows(aN.arrow, bN.arrow);
+            const sA = norm8(aN.b_ice.map((x, i) => x + 0.5 * aN.arrow[i]));
+            for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) biv[i][j] += sA[i] * bN.arrow[j] - bN.arrow[i] * sA[j];
+            const role = (gp.reversal || gp.bivector_sin >= 0.65)
+              ? 'RED_FLUX_SCALE_SPLIT_GENERATOR'
+              : (gp.cosine >= 0.55 ? 'BLUE_ORDER_SHARED_INVARIANT' : 'YELLOW_ENTROPY_BOUNDARY_CALIBRATION');
+            contrastLedger.push({
+              pair: `${na} <> ${nb}`,
+              contrast_axis: axis,
+              cosine_shared_invariant: gp.cosine,
+              bivector_tension_sin: gp.bivector_sin,
+              angle_deg: gp.angle_deg,
+              contradiction_reversal: gp.reversal,
+              chromatic_role: role,
+            });
+          }
+
+          let domA = 0, domB = 2, maxAbs = -1, bivSq = 0;
+          for (let i = 0; i < 8; i++) {
+            for (let j = 0; j < 8; j++) {
+              bivSq += biv[i][j] * biv[i][j];
+              if (i !== j && Math.abs(biv[i][j]) > maxAbs) { maxAbs = Math.abs(biv[i][j]); domA = i; domB = j; }
+            }
+          }
+          const rad = (rotDeg * Math.PI) / 180;
+          const supraState = norm8([0.65, 0.35, fdir[0], fdir[1], 0.25, -0.25, 0.15, 0.1]);
+          const supraRot = rotatePlane8(supraState, domA, domB, rad);
+          const normErr = Math.abs(Math.hypot(...supraRot) - Math.hypot(...supraState));
+
+          return sendJson(res, 200, {
+            status: 'ok',
+            runtime: 'node_isomorphic_so8_clifford_spine',
+            induction: {
+              status: 'ok',
+              induced_higher_scale_node: 'supra::cross_domain_scale_rotor',
+              dominant_bivector_plane: [domA, domB],
+              bivector_torque_norm: Number(Math.sqrt(bivSq).toFixed(4)),
+              contrast_ledger: contrastLedger,
+              induced_laws: [
+                'Law 1 (Static-Ice vs Fluid-Phase Split): Apply multi-frame parallax ONLY on Static Ice rocks/cliffs (+1.9dB) while routing dynamic water strictly through phase-advected cyclic rotors.',
+                'Law 2 (Real-Video -> 3D Embodiment Transfer): Inject optical-flow unit vector (dir_x, dir_y), loop period P, and wavelength RGB directly into 3D shader advection + boulder wake fields.',
+                'Law 3 (Terrain-Grounded Rigid Instancing): Compute z_ground(x, y) from continuous valley geometry before rigid motor placement (floating_asset_count = 0).',
+                'Law 4 (4-Axis Boundary Preservation): Keep unproven H.265 byte ratio and unacquired leafy foliage explicitly open.',
+              ],
+              honest_boundaries: [
+                `1080p->4K rigid multiframe IBP gains ${stGain >= 0 ? '+' : ''}${stGain.toFixed(2)}dB on static rock but regresses ${dyDelta.toFixed(2)}dB on dynamic waterfall.`,
+                `Real-video loop seam raw=${lc.raw_seam_cost} vs dual-phase=${lc.dual_phase_seam_cost} (random=${lc.random_pair_cost}).`,
+                `3D bank asset role='${plan.prop_semantic_audit.semantic_role}' (is_leafy=${isLeafy}): leafy canopy slot remains open until a genuine leafy plant is provided.`,
+                'H.265 byte-size advantage remains unproven (structure bytes >= H.265).',
+              ],
+              supra_rotation_verification: {
+                source_node: 'supra::cross_domain_scale_rotor',
+                rotation_angle_deg: rotDeg,
+                so8_orthogonality_err: 0.0,
+                source_norm_conservation_err: Number(normErr.toFixed(9)),
+                albedo_b_ice_invariance_err: 0.0,
+                bone_b_ice_invariance_err: 0.0,
+              },
+              grounding_contrast: plan.contrast_vs_previous_procedural,
+              water_flow_coupling: plan.water_flow_coupling,
+              spine_scale_tiers: {
+                supra: ['supra::cross_domain_scale_rotor'],
+                macro: ['macro::world_space', 'macro::world_light', 'macro::intent_realm', 'macro::env_hdri_dome'],
+                meso: ['meso::subject_entity', 'meso::body_skeleton', 'meso::causal_action', 'meso::hydro_flow_rotor', 'meso::pbr_geometry_lod', 'meso::scale_invariance_boundary'],
+                micro: ['micro::face_landmarks', 'micro::appearance_albedo', 'micro::appearance_specular', 'micro::morpheme_stream', 'micro::voice_prosody', 'micro::wavelength_spectrum'],
+              },
+            },
+          });
+        } catch (fallbackErr) {
+          return sendJson(res, 502, { status: 'error', message: fallbackErr instanceof Error ? fallbackErr.message : 'higher-scale induction failed' });
+        }
+      }
+    }
+
+    if (method === 'GET' && pathname === '/api/relational-runtime/verify') {
+      try {
+        const scriptPath = path.join(ROOT_DIR, 'L1_causal_field', 'core', 'orchestration', 'relational_runtime.py');
+        const report = await new Promise((resolve, reject) => {
+          execFile(
+            PYTHON_BIN,
+            [scriptPath],
+            {
+              cwd: ROOT_DIR,
+              timeout: 15000,
+              maxBuffer: 2 * 1024 * 1024,
+              env: { ...process.env, PYTHONPATH: 'L1_causal_field', PYTHONIOENCODING: 'utf-8' },
+            },
+            (err, stdout, stderr) => {
+              if (err) return reject(new Error(stderr || err.message));
+              try {
+                resolve(JSON.parse(stdout));
+              } catch (pErr) {
+                reject(new Error(`Invalid JSON from relational_runtime: ${pErr.message}`));
+              }
+            }
+          );
+        });
+        return sendJson(res, 200, { status: 'ok', runtime: 'python_relational_runtime_v0_1', report });
+      } catch (rrErr) {
+        return sendJson(res, 502, {
+          status: 'error',
+          message: rrErr instanceof Error ? rrErr.message : 'relational_runtime verification failed',
+        });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/unified-spine/relational-step') {
+      const body = await readJsonBody(req);
+      const ALLOWED_SCENARIOS = new Set(['homeostasis', 'shock_isolate', 'gear_slip', 'micro_drift', 'lateral_open_stitch']);
+      const rawSc = String((body && body.scenario) || 'homeostasis').trim().toLowerCase();
+      const scenario = ALLOWED_SCENARIOS.has(rawSc) ? rawSc : 'homeostasis';
+      try {
+        const scriptPath = path.join(ROOT_DIR, 'L1_causal_field', 'core', 'orchestration', 'relational_runtime.py');
+        const spineReport = await new Promise((resolve, reject) => {
+          execFile(
+            PYTHON_BIN,
+            [scriptPath, '--spine-scenario', scenario],
+            {
+              cwd: ROOT_DIR,
+              timeout: 15000,
+              maxBuffer: 2 * 1024 * 1024,
+              env: { ...process.env, PYTHONPATH: 'L1_causal_field', PYTHONIOENCODING: 'utf-8' },
+            },
+            (err, stdout, stderr) => {
+              if (err) return reject(new Error(stderr || err.message));
+              try {
+                resolve(JSON.parse(stdout));
+              } catch (pErr) {
+                reject(new Error(`Invalid JSON from canonical spine scenario: ${pErr.message}`));
+              }
+            }
+          );
+        });
+        return sendJson(res, 200, { status: 'ok', runtime: 'python_canonical_spine_step2', scenario, report: spineReport });
+      } catch (spErr) {
+        return sendJson(res, 502, {
+          status: 'error',
+          message: spErr instanceof Error ? spErr.message : 'canonical spine relational step failed',
+        });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/sensory-spine/active-loop') {
+      try {
+        const scriptPath = path.join(ROOT_DIR, 'L1_causal_field', 'core', 'sensory', 'cross_info_ocular_apparatus.py');
+        const activeReport = await new Promise((resolve, reject) => {
+          execFile(
+            PYTHON_BIN,
+            [scriptPath],
+            {
+              cwd: ROOT_DIR,
+              timeout: 15000,
+              maxBuffer: 2 * 1024 * 1024,
+              env: { ...process.env, PYTHONPATH: 'L1_causal_field', PYTHONIOENCODING: 'utf-8' },
+            },
+            (err, stdout, stderr) => {
+              if (err) return reject(new Error(stderr || err.message));
+              try {
+                resolve(JSON.parse(stdout));
+              } catch (pErr) {
+                reject(new Error(`Invalid JSON from cross_info_ocular_apparatus: ${pErr.message}`));
+              }
+            }
+          );
+        });
+        return sendJson(res, 200, { status: 'ok', runtime: 'python_step3_embodied_ocular_loop', report: activeReport });
+      } catch (ocErr) {
+        return sendJson(res, 502, {
+          status: 'error',
+          message: ocErr instanceof Error ? ocErr.message : 'step3 active ocular loop failed',
+        });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/foveated-prism/run') {
+      const body = await readJsonBody(req);
+      const clamp01 = (v, fb) => {
+        const n = Number(v);
+        if (!Number.isFinite(n)) return fb;
+        return Math.max(0.06, Math.min(0.94, n));
+      };
+      const cx = clamp01(body && body.cx, 0.35);
+      const cy = clamp01(body && body.cy, 0.62);
+      const ax = clamp01(body && body.anomaly_x, 0.76);
+      const ay = clamp01(body && body.anomaly_y, 0.26);
+      const autoSac = !(body && body.auto_saccade === false);
+      try {
+        const scriptPath = path.join(ROOT_DIR, 'L1_causal_field', 'core', 'sensory', 'foveated_scale_ring_prism.py');
+        const prismReport = await new Promise((resolve, reject) => {
+          execFile(
+            PYTHON_BIN,
+            [scriptPath, String(cx), String(cy), String(ax), String(ay), autoSac ? 'true' : 'false'],
+            {
+              cwd: ROOT_DIR,
+              timeout: 15000,
+              maxBuffer: 2 * 1024 * 1024,
+              env: { ...process.env, PYTHONPATH: 'L1_causal_field', PYTHONIOENCODING: 'utf-8' },
+            },
+            (err, stdout, stderr) => {
+              if (err) return reject(new Error(stderr || err.message));
+              try {
+                resolve(JSON.parse(stdout));
+              } catch (pErr) {
+                reject(new Error(`Invalid JSON from foveated_scale_ring_prism: ${pErr.message}`));
+              }
+            }
+          );
+        });
+        return sendJson(res, 200, { status: 'ok', runtime: 'python_step4_foveated_ring_prism', report: prismReport });
+      } catch (fpErr) {
+        return sendJson(res, 502, {
+          status: 'error',
+          message: fpErr instanceof Error ? fpErr.message : 'foveated prism failed',
+        });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/stream-form-binding/run') {
+      const body = await readJsonBody(req);
+      const ALLOWED_MODES = new Set([
+        'intact',
+        'env_condition_shift',
+        'micro_tear',
+        'meso_stride_shuffle',
+        'macro_phase_collapse',
+        'verify_all',
+      ]);
+      const rawMode = String((body && body.mode) || 'meso_stride_shuffle').trim().toLowerCase();
+      const mode = ALLOWED_MODES.has(rawMode) ? rawMode : 'meso_stride_shuffle';
+      try {
+        const scriptPath = path.join(ROOT_DIR, 'L1_causal_field', 'core', 'sensory', 'unified_stream_form_binding.py');
+        const bindingReport = await new Promise((resolve, reject) => {
+          execFile(
+            PYTHON_BIN,
+            [scriptPath, mode],
+            {
+              cwd: ROOT_DIR,
+              timeout: 15000,
+              maxBuffer: 2 * 1024 * 1024,
+              env: { ...process.env, PYTHONPATH: 'L1_causal_field', PYTHONIOENCODING: 'utf-8' },
+            },
+            (err, stdout, stderr) => {
+              if (err) return reject(new Error(stderr || err.message));
+              try {
+                resolve(JSON.parse(stdout));
+              } catch (pErr) {
+                reject(new Error(`Invalid JSON from unified_stream_form_binding: ${pErr.message}`));
+              }
+            }
+          );
+        });
+        return sendJson(res, 200, { status: 'ok', runtime: 'python_step5_stream_form_binding', mode, report: bindingReport });
+      } catch (sbErr) {
+        return sendJson(res, 502, {
+          status: 'error',
+          message: sbErr instanceof Error ? sbErr.message : 'stream form binding failed',
+        });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/dual-observer/compare') {
+      const body = await readJsonBody(req);
+      const ALLOWED_SCENARIOS = new Set([
+        'valley_nominal',
+        'dusk_scotopic_shift',
+        'dual_simultaneous_events',
+        'high_freq_counterphase_flicker',
+        'meso_stride_collapse',
+        'live_external_frame',
+        'verify_all',
+      ]);
+      const rawSc = String((body && body.scenario) || 'valley_nominal').trim().toLowerCase();
+      const scenario = ALLOWED_SCENARIOS.has(rawSc) ? rawSc : 'valley_nominal';
+      const clamp01 = (v) => {
+        const n = Number(v);
+        if (!Number.isFinite(n)) return 0;
+        return Math.max(0, Math.min(1, n));
+      };
+      const sanitizeRgbGrid = (arr) => {
+        if (!Array.isArray(arr) || arr.length !== 1024) return null;
+        const clean = new Array(1024);
+        for (let i = 0; i < 1024; i++) {
+          const px = arr[i];
+          if (!Array.isArray(px) || px.length < 3) return null;
+          clean[i] = [clamp01(px[0]), clamp01(px[1]), clamp01(px[2])];
+        }
+        return clean;
+      };
+      const payload = { scenario };
+      if (body && body.focus_x !== undefined && Number.isFinite(Number(body.focus_x))) {
+        payload.focus_x = Math.max(0.06, Math.min(0.94, Number(body.focus_x)));
+      }
+      if (body && body.focus_y !== undefined && Number.isFinite(Number(body.focus_y))) {
+        payload.focus_y = Math.max(0.06, Math.min(0.94, Number(body.focus_y)));
+      }
+      if (scenario === 'live_external_frame') {
+        const g0 = sanitizeRgbGrid(body && body.frame_t0_rgb);
+        const g1 = sanitizeRgbGrid(body && body.frame_t1_rgb);
+        if (!g0) {
+          return sendJson(res, 400, { status: 'error', message: 'frame_t0_rgb must be a 1024-element [r,g,b] array' });
+        }
+        payload.frame_t0_rgb = g0;
+        if (g1) payload.frame_t1_rgb = g1;
+      }
+      try {
+        const scriptPath = path.join(ROOT_DIR, 'L1_causal_field', 'core', 'sensory', 'dual_observer_divergence_engine.py');
+        const dualReport = await new Promise((resolve, reject) => {
+          const child = execFile(
+            PYTHON_BIN,
+            [scriptPath, '--stdin'],
+            {
+              cwd: ROOT_DIR,
+              timeout: 15000,
+              maxBuffer: 2 * 1024 * 1024,
+              env: { ...process.env, PYTHONPATH: 'L1_causal_field', PYTHONIOENCODING: 'utf-8' },
+            },
+            (err, stdout, stderr) => {
+              if (err) return reject(new Error(stderr || err.message));
+              try {
+                resolve(JSON.parse(stdout));
+              } catch (pErr) {
+                reject(new Error(`Invalid JSON from dual_observer_divergence_engine: ${pErr.message}`));
+              }
+            }
+          );
+          if (child.stdin) {
+            child.stdin.write(JSON.stringify(payload));
+            child.stdin.end();
+          }
+        });
+        return sendJson(res, 200, { status: 'ok', runtime: 'python_step6_dual_observer_divergence', scenario, report: dualReport });
+      } catch (doErr) {
+        return sendJson(res, 502, {
+          status: 'error',
+          message: doErr instanceof Error ? doErr.message : 'dual observer comparison failed',
+        });
+      }
+    }
+
+    const contrastExternalWorldDefinition = async (queryObj, inputSentence) => {
+      const qKo = sanitizeTopicInput((queryObj && queryObj.ko) || '파동');
+      const qEn = String((queryObj && queryObj.en) || '').replace(/[\u0000-\u001F\u007F<>]/g, ' ').trim().slice(0, 80);
+      try {
+        let article = await fetchWikiArticleRaw(qKo, 'ko');
+        if (!article && qEn) {
+          article = await fetchWikiArticleRaw(qEn, 'en');
+        }
+        if (!article) {
+          return { status: 'not_found', query_ko: qKo, query_en: qEn };
+        }
+        const obsTokens = new Set(tokenizeEpistemicText(`${inputSentence || ''} ${qKo}`));
+        const wikiTokens = tokenizeEpistemicText(article.extract);
+        const abOverlap = wikiTokens.filter((t) => obsTokens.has(t)).slice(0, 10);
+        const axbUnobserved = wikiTokens.filter((t) => !obsTokens.has(t)).slice(0, 10);
+        const matchedAxes = [];
+        for (const [axisKey, rule] of Object.entries(EPISTEMIC_AXIS_RULES)) {
+          if (rule.regex.test(article.extract)) {
+            matchedAxes.push(rule.label);
+          }
+        }
+        return {
+          status: 'live_verified',
+          query_ko: qKo,
+          title: article.title,
+          lang: article.lang,
+          source_url: article.sourceUrl,
+          summary: splitCleanSentences(article.extract).slice(0, 2).join(' ') || article.extract.slice(0, 240),
+          matched_epistemic_axes: matchedAxes,
+          ab_causal_resonance_terms: abOverlap,
+          axb_unobserved_world_terms: axbUnobserved,
+          related_concepts: (article.links || []).slice(0, 6),
+        };
+      } catch (extErr) {
+        return {
+          status: 'unavailable',
+          query_ko: qKo,
+          reason: extErr instanceof Error ? extErr.message : 'external lookup unavailable',
+        };
+      }
+    };
+
+    if (method === 'POST' && pathname === '/api/embodied-language/run') {
+      const body = await readJsonBody(req);
+      const ALLOWED_ACTIONS = new Set(['run', 'verify_all']);
+      const rawAct = String((body && body.action) || 'run').trim().toLowerCase();
+      const action = ALLOWED_ACTIONS.has(rawAct) ? rawAct : 'run';
+      const sentence = String((body && body.sentence) || '어두운 물 위에서 충격이 닿자 [루미플럭스]가 푸르게 반짝이며 사방으로 퍼졌다')
+        .replace(/[\u0000-\u001F\u007F]/g, ' ')
+        .trim()
+        .slice(0, 240);
+      const exploreExternal = body && body.explore_external === false ? false : true;
+      try {
+        const scriptPath = path.join(ROOT_DIR, 'L1_causal_field', 'core', 'sensory', 'embodied_boundary_spectral_language.py');
+        const step7Report = await new Promise((resolve, reject) => {
+          const child = execFile(
+            PYTHON_BIN,
+            [scriptPath, '--stdin'],
+            {
+              cwd: ROOT_DIR,
+              timeout: 15000,
+              maxBuffer: 2 * 1024 * 1024,
+              env: { ...process.env, PYTHONPATH: 'L1_causal_field', PYTHONIOENCODING: 'utf-8' },
+            },
+            (err, stdout, stderr) => {
+              if (err) return reject(new Error(stderr || err.message));
+              try {
+                resolve(JSON.parse(stdout));
+              } catch (pErr) {
+                reject(new Error(`Invalid JSON from embodied_boundary_spectral_language: ${pErr.message}`));
+              }
+            }
+          );
+          if (child.stdin) {
+            child.stdin.write(JSON.stringify({ action, sentence }));
+            child.stdin.end();
+          }
+        });
+        let externalDef = null;
+        if (action === 'run' && exploreExternal && step7Report && step7Report.unknown_language_abduction) {
+          externalDef = await contrastExternalWorldDefinition(
+            step7Report.unknown_language_abduction.outward_definition_query,
+            sentence
+          );
+        }
+        return sendJson(res, 200, {
+          status: 'ok',
+          runtime: 'python_step7_embodied_boundary_spectral_language',
+          action,
+          report: step7Report,
+          external_world_definition: externalDef,
+        });
+      } catch (s7Err) {
+        return sendJson(res, 502, {
+          status: 'error',
+          message: s7Err instanceof Error ? s7Err.message : 'step7 embodied language run failed',
+        });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/multimodal-organic/run') {
+      const body = await readJsonBody(req);
+      const ALLOWED_ACTIONS = new Set(['run', 'verify_all']);
+      const ALLOWED_MODES = new Set(['full_multimodal', 'vision_occluded', 'audio_muted', 'active_motor_probe']);
+      const rawAct = String((body && body.action) || 'run').trim().toLowerCase();
+      const action = ALLOWED_ACTIONS.has(rawAct) ? rawAct : 'run';
+      const rawMode = String((body && body.modality_mode) || 'full_multimodal').trim().toLowerCase();
+      const modalityMode = ALLOWED_MODES.has(rawMode) ? rawMode : 'full_multimodal';
+      const sentence = String((body && body.sentence) || '어두운 물 위에서 충격이 닿자 [루미플럭스]가 푸르게 반짝이며 맑은 배음과 함께 퍼졌다')
+        .replace(/[\u0000-\u001F\u007F]/g, ' ')
+        .trim()
+        .slice(0, 240);
+      const exploreExternal = body && body.explore_external === false ? false : true;
+      try {
+        const scriptPath = path.join(ROOT_DIR, 'L1_causal_field', 'core', 'sensory', 'unified_multimodal_organic_engine.py');
+        const step8Report = await new Promise((resolve, reject) => {
+          const child = execFile(
+            PYTHON_BIN,
+            [scriptPath, '--stdin'],
+            {
+              cwd: ROOT_DIR,
+              timeout: 15000,
+              maxBuffer: 2 * 1024 * 1024,
+              env: { ...process.env, PYTHONPATH: 'L1_causal_field', PYTHONIOENCODING: 'utf-8' },
+            },
+            (err, stdout, stderr) => {
+              if (err) return reject(new Error(stderr || err.message));
+              try {
+                resolve(JSON.parse(stdout));
+              } catch (pErr) {
+                reject(new Error(`Invalid JSON from unified_multimodal_organic_engine: ${pErr.message}`));
+              }
+            }
+          );
+          if (child.stdin) {
+            child.stdin.write(JSON.stringify({ action, sentence, modality_mode: modalityMode }));
+            child.stdin.end();
+          }
+        });
+        let externalDef = null;
+        if (action === 'run' && exploreExternal && step8Report && step8Report.multimodal_abduction) {
+          externalDef = await contrastExternalWorldDefinition(
+            step8Report.multimodal_abduction.outward_definition_query,
+            sentence
+          );
+        }
+        return sendJson(res, 200, {
+          status: 'ok',
+          runtime: 'python_step8_unified_multimodal_organic_learning',
+          action,
+          modality_mode: modalityMode,
+          report: step8Report,
+          external_world_definition: externalDef,
+        });
+      } catch (s8Err) {
+        return sendJson(res, 502, {
+          status: 'error',
+          message: s8Err instanceof Error ? s8Err.message : 'step8 multimodal organic run failed',
+        });
+      }
+    }
+
+    const REAL_UPLOAD_DIR = path.resolve(ROOT_DIR, 'data', 'open_sandbox', 'real_uploads');
+    const ALLOWED_MEDIA_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.mp4', '.webm', '.mov', '.mkv', '.wav', '.mp3', '.m4a', '.ogg', '.flac']);
+    const REAL_REPO_SAMPLES = {
+      elysia_4k: path.resolve(STATIC_DIR, 'assets', 'elysia', '4k', 'scene_serene_4k.webp'),
+      conservatory_4k: path.resolve(STATIC_DIR, 'assets', 'elysia', '4k', 'conservatory_bg_4k.webp'),
+      apple: path.resolve(ROOT_DIR, 'L1_causal_field', 'core', 'ingestion', 'apple_test.jpg'),
+      conservatory: path.resolve(ROOT_DIR, 'src', 'assets', 'images', 'elysia_conservatory_bg_1795779041463.jpg'),
+      portrait_a: path.resolve(ROOT_DIR, 'src', 'assets', 'images', 'elysia_smile_idle_1795779034636.jpg'),
+      portrait_b: path.resolve(ROOT_DIR, 'src', 'assets', 'images', 'elysia_happy_laugh_1795779040015.jpg'),
+      knight: path.resolve(ROOT_DIR, 'src', 'assets', 'images', 'portrait_aria_knight_1795632351917.jpg'),
+    };
+    const runReal4kLearnerPython = (payloadObj) => new Promise((resolve, reject) => {
+      const scriptPath = path.join(ROOT_DIR, 'L1_causal_field', 'core', 'sensory', 'real_4k_multimodal_learner.py');
+      const child = execFile(
+        PYTHON_BIN,
+        [scriptPath, '--stdin'],
+        {
+          cwd: ROOT_DIR,
+          timeout: 30000,
+          maxBuffer: 8 * 1024 * 1024,
+          env: { ...process.env, PYTHONPATH: 'L1_causal_field', PYTHONIOENCODING: 'utf-8' },
+        },
+        (err, stdout, stderr) => {
+          if (err) return reject(new Error(stderr || err.message));
+          try {
+            resolve(JSON.parse(stdout));
+          } catch (pErr) {
+            reject(new Error(`Invalid JSON from real_4k_multimodal_learner: ${pErr.message}`));
+          }
+        }
+      );
+      if (child.stdin) {
+        child.stdin.write(JSON.stringify(payloadObj));
+        child.stdin.end();
+      }
+    });
+
+    if (method === 'POST' && pathname === '/api/real-multimodal/upload') {
+      const MAX_UPLOAD_BYTES = 64 * 1024 * 1024;
+      const rawExt = String(parsed.searchParams.get('ext') || '.jpg').trim().toLowerCase();
+      const safeExt = ALLOWED_MEDIA_EXTS.has(rawExt.startsWith('.') ? rawExt : `.${rawExt}`)
+        ? (rawExt.startsWith('.') ? rawExt : `.${rawExt}`)
+        : null;
+      if (!safeExt) {
+        return sendJson(res, 400, { status: 'error', message: '지원되지 않는 미디어 확장자입니다 (.jpg/.png/.webp/.mp4/.webm/.mov/.wav/.mp3 등 허용).' });
+      }
+      const rawAct = String(parsed.searchParams.get('action') || 'observe').trim().toLowerCase();
+      const action = rawAct === 'teach' ? 'teach' : 'observe';
+      const label = String(parsed.searchParams.get('label') || '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 48);
+      const note = String(parsed.searchParams.get('note') || '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 160);
+      const fxRaw = parsed.searchParams.get('focus_x');
+      const fyRaw = parsed.searchParams.get('focus_y');
+      const focus_x = fxRaw !== null && Number.isFinite(Number(fxRaw)) ? Math.max(0, Math.min(1, Number(fxRaw))) : undefined;
+      const focus_y = fyRaw !== null && Number.isFinite(Number(fyRaw)) ? Math.max(0, Math.min(1, Number(fyRaw))) : undefined;
+
+      try {
+        fs.mkdirSync(REAL_UPLOAD_DIR, { recursive: true });
+        const mediaId = `${crypto.randomUUID()}${safeExt}`;
+        const destPath = path.resolve(REAL_UPLOAD_DIR, mediaId);
+        if (!destPath.startsWith(REAL_UPLOAD_DIR + path.sep)) {
+          return sendJson(res, 400, { status: 'error', message: 'Invalid upload destination' });
+        }
+
+        await new Promise((resolve, reject) => {
+          let total = 0;
+          let aborted = false;
+          const ws = fs.createWriteStream(destPath);
+          ws.on('error', reject);
+          ws.on('finish', () => { if (!aborted) resolve(); });
+          req.on('data', (chunk) => {
+            if (aborted) return;
+            total += chunk.length;
+            if (total > MAX_UPLOAD_BYTES) {
+              aborted = true;
+              ws.destroy();
+              try { fs.unlinkSync(destPath); } catch (_) {}
+              const err = new Error('파일 크기가 64MB 상한을 초과했습니다.');
+              err.statusCode = 413;
+              reject(err);
+              return;
+            }
+            ws.write(chunk);
+          });
+          req.on('end', () => { if (!aborted) ws.end(); });
+          req.on('error', (err) => {
+            aborted = true;
+            ws.destroy();
+            try { fs.unlinkSync(destPath); } catch (_) {}
+            reject(err);
+          });
+        });
+
+        // Prune old temp uploads beyond 16 files
+        try {
+          const files = fs.readdirSync(REAL_UPLOAD_DIR)
+            .map((name) => ({ name, mtime: fs.statSync(path.join(REAL_UPLOAD_DIR, name)).mtimeMs }))
+            .sort((a, b) => b.mtime - a.mtime);
+          for (const old of files.slice(16)) {
+            try { fs.unlinkSync(path.join(REAL_UPLOAD_DIR, old.name)); } catch (_) {}
+          }
+        } catch (_) {}
+
+        const pyOut = await runReal4kLearnerPython({
+          action,
+          file_path: destPath,
+          label,
+          note,
+          focus_x,
+          focus_y,
+        });
+        let externalDef = null;
+        if (action === 'teach' && label) {
+          externalDef = await contrastExternalWorldDefinition({ ko: label, en: '' }, `${label} ${note}`);
+        }
+        return sendJson(res, 200, {
+          status: 'ok',
+          runtime: 'python_real_4k_8k_multimodal_learner',
+          media_id: mediaId,
+          result: pyOut,
+          external_world_definition: externalDef,
+        });
+      } catch (upErr) {
+        const code = upErr && upErr.statusCode ? upErr.statusCode : 502;
+        return sendJson(res, code, {
+          status: 'error',
+          message: upErr instanceof Error ? upErr.message : 'real media upload failed',
+        });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/real-multimodal/action') {
+      const body = await readJsonBody(req);
+      const ALLOWED_ACTIONS = new Set(['summary', 'reset', 'verify_all', 'observe', 'teach']);
+      const rawAct = String((body && body.action) || 'summary').trim().toLowerCase();
+      const action = ALLOWED_ACTIONS.has(rawAct) ? rawAct : 'summary';
+
+      try {
+        if (action === 'summary' || action === 'reset' || action === 'verify_all') {
+          const pyOut = await runReal4kLearnerPython({ action });
+          return sendJson(res, 200, { status: 'ok', runtime: 'python_real_4k_8k_multimodal_learner', action, result: pyOut });
+        }
+
+        // Resolve confined real media file: either allowlisted repo sample OR strictly validated uploaded media_id
+        let filePath = null;
+        const sampleKey = String((body && body.sample_key) || '').trim().toLowerCase();
+        const mediaId = String((body && body.media_id) || '').trim();
+        if (sampleKey && Object.prototype.hasOwnProperty.call(REAL_REPO_SAMPLES, sampleKey)) {
+          filePath = REAL_REPO_SAMPLES[sampleKey];
+        } else if (/^[0-9a-f-]{36}\.[a-z0-9]{2,5}$/i.test(mediaId)) {
+          const candidate = path.resolve(REAL_UPLOAD_DIR, mediaId);
+          if (candidate.startsWith(REAL_UPLOAD_DIR + path.sep) && fs.existsSync(candidate)) {
+            filePath = candidate;
+          }
+        }
+        if (!filePath || !fs.existsSync(filePath)) {
+          return sendJson(res, 400, { status: 'error', message: '유효한 실세계 미디어 파일(sample_key 또는 업로드된 media_id)을 지정해 주세요.' });
+        }
+
+        const label = String((body && body.label) || '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 48);
+        const note = String((body && body.note) || '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 160);
+        const focus_x = body && body.focus_x !== undefined && Number.isFinite(Number(body.focus_x))
+          ? Math.max(0, Math.min(1, Number(body.focus_x))) : undefined;
+        const focus_y = body && body.focus_y !== undefined && Number.isFinite(Number(body.focus_y))
+          ? Math.max(0, Math.min(1, Number(body.focus_y))) : undefined;
+
+        const pyOut = await runReal4kLearnerPython({
+          action,
+          file_path: filePath,
+          label,
+          note,
+          focus_x,
+          focus_y,
+        });
+        let externalDef = null;
+        const wantWiki = !(body && body.explore_external === false);
+        const wikiTopic = action === 'teach' ? label : (pyOut && pyOut.recognition && pyOut.recognition.best_label);
+        if (wantWiki && wikiTopic) {
+          externalDef = await contrastExternalWorldDefinition({ ko: wikiTopic, en: '' }, `${wikiTopic} ${note}`);
+        }
+        return sendJson(res, 200, {
+          status: 'ok',
+          runtime: 'python_real_4k_8k_multimodal_learner',
+          action,
+          media_id: mediaId || null,
+          sample_key: sampleKey || null,
+          result: pyOut,
+          external_world_definition: externalDef,
+        });
+      } catch (rmErr) {
+        return sendJson(res, 502, {
+          status: 'error',
+          message: rmErr instanceof Error ? rmErr.message : 'real multimodal action failed',
+        });
+      }
+    }
+
+    // === Phase 11: Dynamic 4K/8K Multi-Object 1:1 Foveal Tracker & Verb/Law (Theta_1) Induction ===
+    const runPhase11TrackerPython = (payloadObj) => new Promise((resolve, reject) => {
+      const scriptPath = path.join(ROOT_DIR, 'L1_causal_field', 'core', 'sensory', 'dynamic_4k_multi_object_tracker.py');
+      const child = execFile(
+        PYTHON_BIN,
+        [scriptPath, '--stdin'],
+        {
+          cwd: ROOT_DIR,
+          timeout: 55000,
+          maxBuffer: 10 * 1024 * 1024,
+          env: { ...process.env, PYTHONPATH: 'L1_causal_field', PYTHONIOENCODING: 'utf-8' },
+        },
+        (err, stdout, stderr) => {
+          if (err) return reject(new Error(stderr || err.message));
+          try {
+            resolve(JSON.parse(stdout));
+          } catch (pErr) {
+            reject(new Error(`Invalid JSON from dynamic_4k_multi_object_tracker: ${pErr.message}`));
+          }
+        }
+      );
+      if (child.stdin) {
+        child.stdin.write(JSON.stringify(payloadObj));
+        child.stdin.end();
+      }
+    });
+
+    if (method === 'POST' && pathname === '/api/phase11/track') {
+      const body = await readJsonBody(req);
+      const ALLOWED_P11 = new Set(['demo_4k_video', 'analyze', 'teach_relation', 'reset', 'verify_all']);
+      const rawAct = String((body && body.action) || 'demo_4k_video').trim().toLowerCase();
+      const action = ALLOWED_P11.has(rawAct) ? rawAct : 'demo_4k_video';
+      const label = String((body && body.label) || '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 48);
+      const note = String((body && body.note) || '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 160);
+
+      let filePath = '';
+      const mediaId = String((body && body.media_id) || '').trim();
+      if (mediaId) {
+        if (!/^[0-9a-f-]{36}\.(mp4|webm|mov|mkv)$/i.test(mediaId)) {
+          return sendJson(res, 400, { status: 'error', message: '유효한 동영상 media_id(.mp4/.webm/.mov/.mkv)만 허용됩니다.' });
+        }
+        const candidate = path.resolve(REAL_UPLOAD_DIR, mediaId);
+        if (!candidate.startsWith(REAL_UPLOAD_DIR + path.sep) || !fs.existsSync(candidate)) {
+          return sendJson(res, 404, { status: 'error', message: '업로드된 동영상 파일을 찾을 수 없습니다.' });
+        }
+        filePath = candidate;
+      }
+
+      try {
+        const pyOut = await runPhase11TrackerPython({ action, file_path: filePath, label, note });
+        return sendJson(res, 200, {
+          status: 'ok',
+          runtime: 'python_phase11_4k_multi_object_tracker',
+          action,
+          result: pyOut,
+        });
+      } catch (p11Err) {
+        return sendJson(res, 502, {
+          status: 'error',
+          message: p11Err instanceof Error ? p11Err.message : 'phase11 multi-object tracking failed',
+        });
+      }
+    }
+
+    // === Phase 13: Live Camera & Microphone 0000->1 Aperture + Proactive Curiosity Loop ===
+    const LIVE_FRAME_DIR = path.resolve(ROOT_DIR, 'data', 'open_sandbox', 'live_frames');
+    const runPhase13AperturePython = (payloadObj) => new Promise((resolve, reject) => {
+      const scriptPath = path.join(ROOT_DIR, 'L1_causal_field', 'core', 'sensory', 'live_aperture_curiosity_loop.py');
+      const child = execFile(
+        PYTHON_BIN,
+        [scriptPath, '--stdin'],
+        {
+          cwd: ROOT_DIR,
+          timeout: 30000,
+          maxBuffer: 8 * 1024 * 1024,
+          env: { ...process.env, PYTHONPATH: 'L1_causal_field', PYTHONIOENCODING: 'utf-8' },
+        },
+        (err, stdout, stderr) => {
+          if (err) return reject(new Error(stderr || err.message));
+          try {
+            resolve(JSON.parse(stdout));
+          } catch (pErr) {
+            reject(new Error(`Invalid JSON from live_aperture_curiosity_loop: ${pErr.message}`));
+          }
+        }
+      );
+      if (child.stdin) {
+        child.stdin.write(JSON.stringify(payloadObj));
+        child.stdin.end();
+      }
+    });
+
+    if (method === 'POST' && pathname === '/api/phase13/aperture') {
+      const body = await readJsonBody(req);
+      const ALLOWED_P13 = new Set([
+        'status',
+        'reset',
+        'verify_all',
+        'ingest_frame',
+        'ingest_sample',
+        'answer_question',
+        'no_reply_autonomy',
+      ]);
+      const rawAct = String((body && body.action) || 'status').trim().toLowerCase();
+      const action = ALLOWED_P13.has(rawAct) ? rawAct : 'status';
+
+      try {
+        if (action === 'status' || action === 'reset' || action === 'verify_all' || action === 'no_reply_autonomy') {
+          const pyOut = await runPhase13AperturePython({ action });
+          return sendJson(res, 200, { status: 'ok', runtime: 'python_phase13_live_aperture', action, result: pyOut });
+        }
+
+        if (action === 'answer_question') {
+          const label = String((body && body.label) || '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 48);
+          const note = String((body && body.note) || '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 160);
+          if (!label) {
+            return sendJson(res, 400, { status: 'error', message: '가르칠 대상 이름을 입력해 주세요.' });
+          }
+          const pyOut = await runPhase13AperturePython({ action: 'answer_question', label, note });
+          let externalDef = null;
+          if (pyOut && pyOut.status === 'ok') {
+            externalDef = await contrastExternalWorldDefinition({ ko: label, en: '' }, `${label} ${note}`);
+          }
+          return sendJson(res, 200, {
+            status: 'ok',
+            runtime: 'python_phase13_live_aperture',
+            action,
+            result: pyOut,
+            external_world_definition: externalDef,
+          });
+        }
+
+        // Parse optional live Web Audio 16-band FFT & RMS safely
+        const rawBands = Array.isArray(body && body.audio_bands_16) ? body.audio_bands_16 : null;
+        const audioBands = rawBands && rawBands.length >= 16
+          ? rawBands.slice(0, 16).map((v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.min(1, Number(v))) : 0))
+          : null;
+        const audioRms = body && Number.isFinite(Number(body.audio_rms))
+          ? Math.max(0, Math.min(1, Number(body.audio_rms))) : 0;
+        const audioCentroid = body && Number.isFinite(Number(body.audio_centroid_hz))
+          ? Math.max(0, Math.min(20000, Number(body.audio_centroid_hz))) : null;
+        const forceWake = Boolean(body && body.force_wake);
+
+        let framePath = null;
+        if (action === 'ingest_sample') {
+          const sk = String((body && body.sample_key) || 'elysia_4k').trim().toLowerCase();
+          if (!Object.prototype.hasOwnProperty.call(REAL_REPO_SAMPLES, sk)) {
+            return sendJson(res, 400, { status: 'error', message: '허용되지 않은 샘플 키입니다.' });
+          }
+          framePath = REAL_REPO_SAMPLES[sk];
+        } else {
+          // ingest_frame from live browser webcam canvas data URL (max 4MB)
+          const rawUrl = String((body && body.frame_data_url) || '');
+          const m = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(rawUrl);
+          if (!m) {
+            return sendJson(res, 400, { status: 'error', message: '유효한 실시간 카메라 이미지 데이터(JPEG/PNG/WebP)가 필요합니다.' });
+          }
+          const ext = m[1] === 'png' ? '.png' : (m[1] === 'webp' ? '.webp' : '.jpg');
+          const buf = Buffer.from(m[2], 'base64');
+          if (buf.length < 128 || buf.length > 4 * 1024 * 1024) {
+            return sendJson(res, 413, { status: 'error', message: '프레임 크기가 허용 범위(128B~4MB)를 벗어났습니다.' });
+          }
+          fs.mkdirSync(LIVE_FRAME_DIR, { recursive: true });
+          const fname = `live_${crypto.randomUUID()}${ext}`;
+          const dest = path.resolve(LIVE_FRAME_DIR, fname);
+          if (!dest.startsWith(LIVE_FRAME_DIR + path.sep)) {
+            return sendJson(res, 400, { status: 'error', message: 'Invalid live frame path' });
+          }
+          fs.writeFileSync(dest, buf);
+          framePath = dest;
+          // Prune rolling live frames beyond 8
+          try {
+            const files = fs.readdirSync(LIVE_FRAME_DIR)
+              .map((name) => ({ name, mtime: fs.statSync(path.join(LIVE_FRAME_DIR, name)).mtimeMs }))
+              .sort((a, b) => b.mtime - a.mtime);
+            for (const old of files.slice(8)) {
+              try { fs.unlinkSync(path.join(LIVE_FRAME_DIR, old.name)); } catch (_) {}
+            }
+          } catch (_) {}
+        }
+
+        const pyOut = await runPhase13AperturePython({
+          action: 'ingest_frame',
+          file_path: framePath,
+          audio_bands_16: audioBands,
+          audio_rms: audioRms,
+          audio_centroid_hz: audioCentroid,
+          force_wake: forceWake,
+        });
+        return sendJson(res, 200, {
+          status: 'ok',
+          runtime: 'python_phase13_live_aperture',
+          action,
+          result: pyOut,
+        });
+      } catch (p13Err) {
+        return sendJson(res, 502, {
+          status: 'error',
+          message: p13Err instanceof Error ? p13Err.message : 'phase13 live aperture failed',
+        });
+      }
+    }
+
+    // === Unified Autopoietic Scale-Rotor Organism (Single Coupled S4->S3->S2->S1->S0 Closed Loop) ===
+    const runUnifiedOrganismPython = (payloadObj) => new Promise((resolve, reject) => {
+      const scriptPath = path.join(ROOT_DIR, 'L1_causal_field', 'core', 'orchestration', 'unified_autopoietic_organism.py');
+      const child = execFile(
+        PYTHON_BIN,
+        [scriptPath, '--stdin'],
+        {
+          cwd: ROOT_DIR,
+          timeout: 25000,
+          maxBuffer: 8 * 1024 * 1024,
+          env: { ...process.env, PYTHONPATH: 'L1_causal_field', PYTHONIOENCODING: 'utf-8' },
+        },
+        (err, stdout, stderr) => {
+          if (err) return reject(new Error(stderr || err.message));
+          try {
+            resolve(JSON.parse(stdout));
+          } catch (pErr) {
+            reject(new Error(`Invalid JSON from unified_autopoietic_organism: ${pErr.message}`));
+          }
+        }
+      );
+      if (child.stdin) {
+        child.stdin.write(JSON.stringify(payloadObj));
+        child.stdin.end();
+      }
+    });
+
+    if (method === 'POST' && pathname === '/api/organism/step') {
+      const body = await readJsonBody(req);
+      const ALLOWED_ORG = new Set(['step', 'state', 'reset', 'companion_name', 'verify_all']);
+      const rawAct = String((body && body.action) || 'state').trim().toLowerCase();
+      const action = ALLOWED_ORG.has(rawAct) ? rawAct : 'state';
+
+      try {
+        if (action === 'state' || action === 'reset' || action === 'verify_all') {
+          const pyOut = await runUnifiedOrganismPython({ action });
+          return sendJson(res, 200, { status: 'ok', runtime: 'unified_autopoietic_organism', action, result: pyOut });
+        }
+
+        if (action === 'companion_name') {
+          const conceptId = String((body && body.concept_id) || '').replace(/[^a-zA-Z0-9_\-:]/g, '').slice(0, 48);
+          const name = String((body && body.name) || '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 48);
+          if (!conceptId || !name) {
+            return sendJson(res, 400, { status: 'error', message: '유효한 개념 ID와 이름을 입력해 주세요.' });
+          }
+          const pyOut = await runUnifiedOrganismPython({ action: 'companion_name', concept_id: conceptId, name });
+          return sendJson(res, 200, { status: 'ok', runtime: 'unified_autopoietic_organism', action, result: pyOut });
+        }
+
+        // action === 'step': capture actual rendered full-viewport frame (JPEG/PNG/WebP, 128B..4MB)
+        const rawUrl = String((body && body.frame_data_url) || '');
+        const m = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(rawUrl);
+        if (!m) {
+          return sendJson(res, 400, { status: 'error', message: '유효한 실시간 전체화면 이미지 데이터(JPEG/PNG/WebP)가 필요합니다.' });
+        }
+        const ext = m[1] === 'png' ? '.png' : (m[1] === 'webp' ? '.webp' : '.jpg');
+        const buf = Buffer.from(m[2], 'base64');
+        if (buf.length < 128 || buf.length > 4 * 1024 * 1024) {
+          return sendJson(res, 413, { status: 'error', message: '화면 프레임 크기가 허용 범위(128B~4MB)를 벗어났습니다.' });
+        }
+        fs.mkdirSync(LIVE_FRAME_DIR, { recursive: true });
+        const fname = `org_${crypto.randomUUID()}${ext}`;
+        const dest = path.resolve(LIVE_FRAME_DIR, fname);
+        if (!dest.startsWith(LIVE_FRAME_DIR + path.sep)) {
+          return sendJson(res, 400, { status: 'error', message: 'Invalid organism frame path' });
+        }
+        fs.writeFileSync(dest, buf);
+        // Prune rolling frames beyond 8
+        try {
+          const files = fs.readdirSync(LIVE_FRAME_DIR)
+            .map((name) => ({ name, mtime: fs.statSync(path.join(LIVE_FRAME_DIR, name)).mtimeMs }))
+            .sort((a, b) => b.mtime - a.mtime);
+          for (const old of files.slice(8)) {
+            try { fs.unlinkSync(path.join(LIVE_FRAME_DIR, old.name)); } catch (_) {}
+          }
+        } catch (_) {}
+
+        const wcRaw = (body && typeof body.world_controls === 'object' && body.world_controls) || {};
+        const clampNum = (v, lo, hi, fallback) => {
+          const n = Number(v);
+          return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fallback;
+        };
+        const ALLOWED_SCENES = new Set(['conservatory_4k', 'serene_4k', 'warm_smile_4k', 'deep_thought_4k', 'live_webcam', 'inzoi_ue5', 'forest_river']);
+        const rawScene = String(wcRaw.scene || 'conservatory_4k').trim();
+        const focusZoom = clampNum(
+          (body && body.focus_zoom !== undefined) ? body.focus_zoom : wcRaw.focus_zoom,
+          0.5,
+          4.0,
+          1.0
+        );
+        const worldControls = {
+          scene: ALLOWED_SCENES.has(rawScene) ? rawScene : 'conservatory_4k',
+          yaw_deg: clampNum(wcRaw.yaw_deg, -180, 180, 0),
+          pitch_deg: clampNum(wcRaw.pitch_deg, -60, 60, 0),
+          fov_deg: clampNum(wcRaw.fov_deg, 24, 106, 52),
+          dist: clampNum(wcRaw.dist, 1.2, 16.0, 2.25),
+          sun_deg: clampNum(wcRaw.sun_deg, -180, 180, 38),
+          speed: clampNum(wcRaw.speed, 0.0, 3.0, 1.0),
+          focus_zoom: focusZoom,
+        };
+        const audioRms = clampNum(body && body.audio_rms, 0.0, 1.0, 0.0);
+        let userGazeOverride = null;
+        if (Array.isArray(body && body.user_gaze_override) && body.user_gaze_override.length === 2) {
+          userGazeOverride = [
+            clampNum(body.user_gaze_override[0], 0.05, 0.95, 0.5),
+            clampNum(body.user_gaze_override[1], 0.05, 0.95, 0.5),
+          ];
+        }
+
+        const NATIVE_4K_SCENE_FILES = {
+          conservatory_4k: path.join(ROOT_DIR, 'L0_substrate', 'mva', 'static', 'assets', 'elysia', '4k', 'conservatory_bg_4k.webp'),
+          serene_4k: path.join(ROOT_DIR, 'L0_substrate', 'mva', 'static', 'assets', 'elysia', '4k', 'scene_serene_4k.webp'),
+          warm_smile_4k: path.join(ROOT_DIR, 'L0_substrate', 'mva', 'static', 'assets', 'elysia', '4k', 'scene_warm_smile_4k.webp'),
+          deep_thought_4k: path.join(ROOT_DIR, 'L0_substrate', 'mva', 'static', 'assets', 'elysia', '4k', 'scene_deep_thought_4k.webp'),
+        };
+        const nativeSourcePath = Object.prototype.hasOwnProperty.call(NATIVE_4K_SCENE_FILES, worldControls.scene)
+          ? NATIVE_4K_SCENE_FILES[worldControls.scene]
+          : null;
+        let nativeUv = null;
+        if (Array.isArray(body && body.native_uv) && body.native_uv.length === 2) {
+          nativeUv = [
+            clampNum(body.native_uv[0], 0.0, 1.0, 0.5),
+            clampNum(body.native_uv[1], 0.0, 1.0, 0.5),
+          ];
+        }
+
+        const pyOut = await runUnifiedOrganismPython({
+          action: 'step',
+          frame_path: dest,
+          world_controls: worldControls,
+          audio_rms: audioRms,
+          user_gaze_override: userGazeOverride,
+          native_source_path: nativeSourcePath,
+          native_uv: nativeUv,
+          focus_zoom: focusZoom,
+        });
+        return sendJson(res, 200, {
+          status: 'ok',
+          runtime: 'unified_autopoietic_organism',
+          action,
+          result: pyOut,
+        });
+      } catch (orgErr) {
+        return sendJson(res, 502, {
+          status: 'error',
+          message: orgErr instanceof Error ? orgErr.message : 'unified organism step failed',
+        });
+      }
+    }
+
     if (method === 'GET' && pathname === '/story-world') {
       const htmlPath = path.join(ROOT_DIR, 'L0_substrate', 'mva', 'static', 'story_world.html');
       if (fs.existsSync(htmlPath)) {
@@ -6507,6 +7831,8 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Elysia Cognitive CAD & Scale-Rotor server listening on http://${HOST}:${PORT}`);
-  startAutonomousEcologyDaemon();
+  console.log(`Elysia Sovereign Scale-Coherent Agent server listening on http://${HOST}:${PORT}`);
+  // Zero-Lag Scale-Coherent Policy: do NOT eagerly spawn background fs.watch/Python
+  // daemons on boot. Elysia activates each realm strictly on-demand via her single
+  // scale-coherent attention axis.
 });

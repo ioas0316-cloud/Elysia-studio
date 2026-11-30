@@ -35,6 +35,13 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
+from core.orchestration.relational_runtime import (
+    ComputationNecessityGate,
+    GateDecision,
+    GearSpectrum,
+    NodeMode,
+    TIER_GEAR_SPEC,
+)
 
 DIM_UNIFIED = 8  # Shared compact geometric state dimension across every ScaleNode
 
@@ -85,9 +92,14 @@ def _geometric_product_arrows(a: np.ndarray, b: np.ndarray) -> Dict[str, Any]:
 
 @dataclass
 class ScaleNode:
-    """Single fractal unit shared identically across Macro (S4), Meso (S2-S3), and Micro (S0-S1)."""
+    """
+    Single fractal unit shared identically across Supra, Macro (S4), Meso (S2-S3), and Micro (S0-S1).
+    Step 2: Mounted directly on Relational Runtime 0.1 (GearSpectrum, 4-Gate Necessity,
+    Continuous Fold/Expand/Isolate/Merge with micro-drift preservation, Dimensional Opening,
+    and 4-Rule Boundary Stitching).
+    """
     node_id: str
-    scale: str                 # "macro" | "meso" | "micro"
+    scale: str                 # "supra" | "macro" | "meso" | "micro"
     modality: str              # "world" | "intent" | "body" | "entity" | "face" | "appearance" | "language" | "voice"
     parent_id: Optional[str] = None
     children_ids: List[str] = field(default_factory=list)
@@ -99,6 +111,25 @@ class ScaleNode:
     awake: bool = True
     coupling_gain: float = 0.75
     payload: Dict[str, Any] = field(default_factory=dict)
+    # --- Step 2 Relational Runtime 0.1 Fields ---
+    mode: NodeMode = NodeMode.FOLDED
+    depth: int = 0
+    active_axes: int = 1
+    gear: GearSpectrum = field(default_factory=lambda: GearSpectrum(period=4.0, phase=0.0, angular_velocity=0.36))
+    micro_drift_accum: float = 0.0
+    micro_variance_accum: float = 0.0
+    persistence_steps: int = 0
+    calm_steps: int = 0
+    lateral_pressure_steps: int = 0
+    lateral_calm_steps: int = 0
+    propagation_gate: float = 1.0
+    residual_buffer: List[float] = field(default_factory=list)
+    quarantine_steps: int = 0
+    persistent_shift_streak: int = 0
+    shared_boundaries: Dict[str, float] = field(default_factory=dict)
+    interior_absorbed_residual: float = 0.0
+    purpose_weight: float = 1.0
+    last_gate_decision: str = GateDecision.BYPASS_HOMEOSTASIS.value
 
     def to_summary(self) -> Dict[str, Any]:
         return {
@@ -108,6 +139,15 @@ class ScaleNode:
             "parent_id": self.parent_id,
             "children_count": len(self.children_ids),
             "awake": self.awake,
+            "mode": self.mode.value,
+            "depth": self.depth,
+            "active_axes": self.active_axes,
+            "propagation_gate": round(float(self.propagation_gate), 3),
+            "micro_drift_accum": round(float(self.micro_drift_accum), 5),
+            "quarantine_len": len(self.residual_buffer),
+            "last_gate_decision": self.last_gate_decision,
+            "gear_period": self.gear.period,
+            "gear_phase": round(float(self.gear.phase), 4),
             "residual": round(float(self.residual), 5),
             "b_ice_norm": round(float(np.linalg.norm(self.b_ice)), 5),
             "arrow_norm": round(float(np.linalg.norm(self.arrow)), 5),
@@ -119,14 +159,17 @@ class ScaleNode:
 class UnifiedMultiScaleRotorSpine:
     """
     ONE coherent fractal cognitive-physical spine connecting:
+      Supra (Cross-Domain Comparative Contrast)
+        ↕  (Harmonic Gear Meshing + Upward Parallel-Vector Embrace / Downward SO(8) Clifford Projection)
       Macro (S4: World Depth/Light + Intent Realm)
-        ↕  (Upward Parallel-Vector Embrace / Downward SO(8) Clifford Projection)
+        ↕
       Meso  (S2-S3: Entity Identity + 33-Joint Kinematic Skeleton + Causal Action)
-        ↕  (Upward Parallel-Vector Embrace / Downward SO(8) Clifford Projection)
+        ↕
       Micro (S0-S1: 478-pt Face Eyes/Nose/Mouth + Real Appearance Albedo/Specular + Morphemes + Praat Voice)
 
-    Horizontal links (`a b = a.b + a^b`) couple nodes across modalities at EVERY scale,
-    and sparse residual gating ensures unchanged Static Ice nodes consume ZERO recomputation!
+    Step 2: Driven directly by Relational Runtime 0.1 (4-Gate Computation Necessity,
+    Gear-Spectrum Resonance/Slip, Continuous Fold/Expand/Isolate/Merge with micro-drift
+    preservation, Dimensional Opening, and 4-Rule Boundary Stitching).
     """
 
     RESIDUAL_WAKE_TAU = 0.035
@@ -138,9 +181,16 @@ class UnifiedMultiScaleRotorSpine:
         self.step_count: int = 0
         self.compute_ops_executed: int = 0
         self.compute_ops_skipped_ice: int = 0
+        self.compute_ops_realigned_rotor: int = 0
+        self.compute_ops_isolated_shock: int = 0
+        self.necessity_gate = ComputationNecessityGate()
         self._init_canonical_hierarchy()
 
     def _add_node(self, node: ScaleNode) -> ScaleNode:
+        # Assign exact harmonic tier gear (36 : 12 : 4 : 1) so cross-scale phase locking emerges structurally
+        period, omega = TIER_GEAR_SPEC.get(node.scale, (4.0, 0.36))
+        node.gear = GearSpectrum(period=period, phase=0.0, angular_velocity=omega)
+        node.mode = NodeMode.EXPANDED if (node.awake and node.coupling_gain > 1e-4) else NodeMode.FOLDED
         self.nodes[node.node_id] = node
         if node.parent_id and node.parent_id in self.nodes:
             parent = self.nodes[node.parent_id]
@@ -491,11 +541,19 @@ class UnifiedMultiScaleRotorSpine:
                 continue
             visited.add(cid)
             ch = self.nodes[cid]
-            if ch.coupling_gain <= 1e-4:
-                # Pure Static Ice invariant (e.g., skin albedo!) stays strictly frozen -> ZERO wasted ops!
+            if ch.coupling_gain <= 1e-4 or ch.propagation_gate <= 0.0:
+                # Pure Static Ice invariant (e.g., skin albedo!) or Isolated Quarantine wall -> ZERO wasted/contaminated ops!
                 self.compute_ops_skipped_ice += 1
-                ch.awake = False
-                propagated_down.append({"node_id": cid, "scale": ch.scale, "frozen_ice_preserved": True, "delta": 0.0})
+                if ch.coupling_gain <= 1e-4:
+                    ch.awake = False
+                    ch.mode = NodeMode.FOLDED
+                propagated_down.append({
+                    "node_id": cid,
+                    "scale": ch.scale,
+                    "frozen_ice_preserved": bool(ch.coupling_gain <= 1e-4),
+                    "isolated_quarantine_wall": bool(ch.propagation_gate <= 0.0),
+                    "delta": 0.0,
+                })
                 continue
             child_rad = eff_rad * ch.coupling_gain
             R_c = _clifford_plane_rotor(DIM_UNIFIED, axis_a, axis_b, child_rad)
@@ -549,54 +607,243 @@ class UnifiedMultiScaleRotorSpine:
             "horizontal_coupled": horizontal_coupled,
         }
 
-    def step_cycle(self) -> Dict[str, Any]:
+    def _enforce_spine_boundary_stitching(self) -> Dict[str, Any]:
+        """Enforces all 4 Boundary Stitching Rules across coupled parent-child and horizontal spine links."""
+        adj: Dict[str, List[str]] = {nid: [] for nid in self.nodes}
+        for nid, node in self.nodes.items():
+            if node.parent_id and node.parent_id in adj:
+                adj[nid].append(node.parent_id)
+                adj[node.parent_id].append(nid)
+        for na, nb, _ in self.horizontal_links:
+            if na in adj and nb in adj:
+                if nb not in adj[na]:
+                    adj[na].append(nb)
+                if na not in adj[nb]:
+                    adj[nb].append(na)
+
+        # Rule 2: 1-Level Depth Balance (|depth(u) - depth(v)| <= 1)
+        changed = True
+        balance_adj = 0
+        while changed:
+            changed = False
+            for nid, u in self.nodes.items():
+                if u.coupling_gain <= 1e-4 or u.propagation_gate <= 0.0:
+                    continue
+                for nb_id in adj[nid]:
+                    v = self.nodes[nb_id]
+                    if v.coupling_gain <= 1e-4 or v.propagation_gate <= 0.0:
+                        continue
+                    if u.depth - v.depth > 1:
+                        v.depth = u.depth - 1
+                        if v.depth >= 1 and v.mode == NodeMode.FOLDED:
+                            v.mode = NodeMode.EXPANDED
+                            v.awake = True
+                        changed = True
+                        balance_adj += 1
+
+        max_depth_diff = 0
+        max_seam_mismatch = 0.0
+        visited = set()
+        for nid, u in self.nodes.items():
+            u_scalar = float(np.linalg.norm(u.state))
+            for nb_id in adj[nid]:
+                ek = tuple(sorted((nid, nb_id)))
+                if ek in visited:
+                    continue
+                visited.add(ek)
+                v = self.nodes[nb_id]
+                if u.coupling_gain <= 1e-4 or v.coupling_gain <= 1e-4:
+                    continue
+                if u.propagation_gate <= 0.0 or v.propagation_gate <= 0.0:
+                    continue
+                max_depth_diff = max(max_depth_diff, abs(u.depth - v.depth))
+                v_scalar = float(np.linalg.norm(v.state))
+                w_u = 1.0 + 0.25 * u.depth
+                w_v = 1.0 + 0.25 * v.depth
+                shared = (w_u * u_scalar + w_v * v_scalar) / (w_u + w_v)
+                u.interior_absorbed_residual += (u.shared_boundaries.get(nb_id, shared) - shared) * 0.5
+                v.interior_absorbed_residual += (v.shared_boundaries.get(nid, shared) - shared) * 0.5
+                u.shared_boundaries[nb_id] = shared
+                v.shared_boundaries[nid] = shared
+                max_seam_mismatch = max(max_seam_mismatch, abs(u.shared_boundaries[nb_id] - v.shared_boundaries[nid]))
+
+        return {
+            "depth_balance_adjustments": balance_adj,
+            "max_depth_diff": max_depth_diff,
+            "max_seam_mismatch": round(max_seam_mismatch, 12),
+        }
+
+    def step_cycle(
+        self,
+        shock_node_id: Optional[str] = None,
+        shock_magnitude: float = 0.0,
+        lateral_pressure_nodes: Optional[Dict[str, float]] = None,
+        gear_phase_nudges: Optional[Dict[str, float]] = None,
+    ) -> Dict[str, Any]:
         """
-        Executes ONE unified cycle of the 4-part Scale-Rotor law across the ENTIRE tree:
-          1. Upward Embrace (Micro -> Meso -> Macro, skipping frozen Static Ice!)
-          2. Horizontal Vector-Connectivity (`a b = a.b + a^b` across all modality pairs)
-          3. Residual & Blind-Spot Re-Observation Audit (waking ONLY contradictory scales!)
-          4. Live `CausalField` Synchronization
+        Executes ONE unified Step 2 cycle across the ENTIRE tree:
+          1. Harmonic Gear-Spectrum Meshing + 4-Gate Computation Necessity + Continuous Mode Transition
+             (`Fold` with micro-drift preservation, `Expand` + Dimensional Opening, `Isolate` shock quarantine,
+              `Merge` recovery)
+          2. Upward Embrace (Micro -> Meso -> Macro -> Supra, skipping frozen Static Ice & isolated walls!)
+          3. Horizontal Vector-Connectivity (`a b = a.b + a^b` across all modality pairs)
+          4. 4-Rule Boundary Stitching (`max_depth_diff <= 1`, `max_seam_mismatch == 0.0`)
+          5. Residual Re-Observation Audit + Live `CausalField` Synchronization
         """
         from core.physics.causal_field import CausalField, ConnectivityBeam, InformationVoxel
 
         self.step_count += 1
-        # 1. Upward Parallel-Vector Embrace (Micro -> Meso -> Macro)
+        lateral_pressure_nodes = lateral_pressure_nodes or {}
+        gear_phase_nudges = gear_phase_nudges or {}
+
+        # 0. Advance harmonic gears & evaluate 4-Gate Computation Necessity on every node
+        for nid, node in self.nodes.items():
+            node.gear.advance(dt=1.0, phase_nudge=gear_phase_nudges.get(nid, 0.0))
+
+        gate_counts: Dict[str, int] = {}
+        gear_mesh_links: List[Dict[str, Any]] = []
+        for nid, node in self.nodes.items():
+            pid = node.parent_id
+            if pid and pid in self.nodes:
+                mesh = self.nodes[pid].gear.mesh_with(node.gear)
+                gear_mesh_links.append({
+                    "parent": pid,
+                    "child": nid,
+                    "gear_ratio": mesh["gear_ratio"],
+                    "resonance": mesh["resonance"],
+                    "slip_magnitude": mesh["slip_magnitude"],
+                })
+            else:
+                mesh = {"slip_magnitude": 0.0, "phase_error_rad": 0.0, "resonance": 1.0}
+
+            if node.coupling_gain <= 1e-4:
+                node.mode = NodeMode.FOLDED
+                node.awake = False
+                node.depth = 0
+                node.last_gate_decision = "pure_static_ice_bypass"
+                gate_counts["pure_static_ice_bypass"] = gate_counts.get("pure_static_ice_bypass", 0) + 1
+                self.compute_ops_skipped_ice += 1
+                continue
+
+            injected_shock = float(shock_magnitude) if (shock_node_id and nid == shock_node_id) else 0.0
+            raw_delta = injected_shock if abs(injected_shock) > 1e-9 else float(node.residual)
+            ext_lat = abs(float(lateral_pressure_nodes.get(nid, 0.0)))
+
+            if abs(raw_delta) >= self.necessity_gate.instant_noise_floor:
+                node.persistence_steps += 1
+                node.calm_steps = 0
+            else:
+                node.persistence_steps = 0
+                node.calm_steps += 1
+
+            if ext_lat >= 0.12:
+                node.lateral_pressure_steps += 1
+                node.lateral_calm_steps = 0
+                if node.lateral_pressure_steps >= 2 and node.active_axes < 2:
+                    node.active_axes = 2
+            else:
+                node.lateral_calm_steps += 1
+                node.lateral_pressure_steps = 0
+                if node.lateral_calm_steps >= 3 and node.active_axes > 1:
+                    node.active_axes = 1
+
+            assessment = self.necessity_gate.evaluate(
+                node=node,
+                raw_delta=raw_delta,
+                neighbor_pressure=ext_lat,
+                gear_slip_mag=mesh["slip_magnitude"],
+                gear_phase_err=mesh["phase_error_rad"],
+            )
+            dk = assessment.decision.value
+            node.last_gate_decision = dk
+            gate_counts[dk] = gate_counts.get(dk, 0) + 1
+
+            if assessment.decision == GateDecision.ISOLATE_SHOCK:
+                self.compute_ops_isolated_shock += 1
+                node.mode = NodeMode.ISOLATED
+                node.propagation_gate = 0.0
+                node.awake = False  # Quarantined: cut outward propagation to parent/siblings!
+                node.quarantine_steps += 1
+                node.residual_buffer.append(round(raw_delta, 6))
+                node.residual = abs(raw_delta)
+            elif assessment.decision == GateDecision.REALIGN_ROTOR_FIRST:
+                self.compute_ops_realigned_rotor += 1
+                node.gear.advance(dt=0.0, phase_nudge=assessment.rotor_phase_correction)
+                node.micro_drift_accum += raw_delta * 0.5
+            elif assessment.decision in (
+                GateDecision.SKIP_IRRELEVANT,
+                GateDecision.BYPASS_HOMEOSTASIS,
+                GateDecision.FOLD_BYPASS,
+            ):
+                node.micro_drift_accum += raw_delta
+                node.micro_variance_accum += raw_delta * raw_delta
+                if node.mode == NodeMode.ISOLATED and node.calm_steps >= 2:
+                    node.mode = NodeMode.MERGING
+                    node.propagation_gate = 0.5
+                elif node.mode == NodeMode.MERGING and node.calm_steps >= 3:
+                    node.mode = NodeMode.FOLDED
+                    node.depth = 0
+                    node.propagation_gate = 1.0
+                    node.residual_buffer.clear()
+            elif assessment.decision == GateDecision.ALLOW_COMPUTE_EXPAND:
+                node.mode = NodeMode.EXPANDED
+                node.depth = min(2, max(1, node.active_axes))
+                node.propagation_gate = 1.0
+                node.awake = True
+                node.micro_drift_accum = 0.0
+
+        # 1. Upward Parallel-Vector Embrace (Micro -> Meso -> Macro -> Supra),
+        #    skipping frozen Static Ice AND Isolated Quarantine nodes (`propagation_gate == 0`)!
         upward_events = []
-        for tier in ("meso", "macro"):
+        for tier in ("meso", "macro", "supra"):
             for nid, node in self.nodes.items():
-                if node.scale != tier or not node.children_ids:
+                if node.scale != tier or not node.children_ids or node.propagation_gate <= 0.0:
                     continue
-                awake_children = [self.nodes[cid] for cid in node.children_ids if cid in self.nodes and self.nodes[cid].awake]
+                awake_children = [
+                    self.nodes[cid]
+                    for cid in node.children_ids
+                    if cid in self.nodes and self.nodes[cid].awake and self.nodes[cid].propagation_gate > 0.0
+                ]
                 if not awake_children:
                     self.compute_ops_skipped_ice += 1
                     node.awake = False
+                    node.mode = NodeMode.FOLDED
                     continue
                 # Embrace parallel child arrows into parent's unified directional arrow & bivector energy!
                 child_arrows = np.stack([c.arrow for c in awake_children], axis=0)
                 embraced_arrow = np.mean(child_arrows, axis=0)
-                # Parallel bivector torque: sum of outer wedges (state_i ^ arrow_i)
                 B_embrace = np.zeros((DIM_UNIFIED, DIM_UNIFIED), dtype=np.float64)
                 for c in awake_children:
                     B_embrace += np.outer(c.state, c.arrow) - np.outer(c.arrow, c.state)
                 biv_energy = float(np.linalg.norm(B_embrace))
-                # Compare upward embraced state against downward prediction -> residual!
                 upward_obs = _norm_vec(node.b_ice + 0.65 * node.arrow + 0.35 * embraced_arrow)
                 pred_ref = node.predicted_state if float(np.linalg.norm(node.predicted_state)) > 1e-6 else node.state
                 res_val = float(np.linalg.norm(upward_obs - pred_ref))
                 node.residual = max(node.residual * 0.5, res_val)
                 node.state = upward_obs
-                node.awake = bool(node.residual >= self.RESIDUAL_WAKE_TAU or float(np.linalg.norm(embraced_arrow)) > 0.05)
+                should_stay_awake = bool(
+                    node.residual >= self.RESIDUAL_WAKE_TAU
+                    or float(np.linalg.norm(embraced_arrow)) > 0.05
+                    or abs(node.micro_drift_accum) >= self.necessity_gate.drift_wake_threshold
+                )
+                node.awake = should_stay_awake
+                node.mode = NodeMode.EXPANDED if should_stay_awake else NodeMode.FOLDED
+                if should_stay_awake and node.depth == 0:
+                    node.depth = max(1, node.active_axes)
                 self.compute_ops_executed += 1
                 upward_events.append({
                     "parent": nid,
                     "awake_children": len(awake_children),
                     "embraced_bivector_energy": round(biv_energy, 4),
                     "residual": round(node.residual, 4),
+                    "mode": node.mode.value,
                 })
 
         # 2. Horizontal Vector-Connectivity (`a b = a.b + a^b`) across ALL cross-modality links
         horizontal_report = []
         for na, nb, rel in self.horizontal_links:
+            if na not in self.nodes or nb not in self.nodes:
+                continue
             a_n, b_n = self.nodes[na], self.nodes[nb]
             gp = _geometric_product_arrows(a_n.arrow if np.linalg.norm(a_n.arrow) > 1e-6 else a_n.state,
                                            b_n.arrow if np.linalg.norm(b_n.arrow) > 1e-6 else b_n.state)
@@ -609,31 +856,42 @@ class UnifiedMultiScaleRotorSpine:
                 "contradiction_reversal": gp["reversal"],
             })
 
-        # 3. Residual Re-Observation Audit (honestly lists any scale/node needing re-observation)
+        # 3. 4-Rule Boundary Stitching across coupled spine nodes
+        stitching = self._enforce_spine_boundary_stitching()
+
+        # 4. Residual Re-Observation Audit (honestly lists any scale/node needing re-observation)
         reobs_triggers = []
         for nid, node in self.nodes.items():
-            if node.residual >= 0.35 or node.payload.get("blind_spot"):
+            if node.residual >= 0.35 or node.mode == NodeMode.ISOLATED or node.payload.get("blind_spot"):
                 reobs_triggers.append({
                     "node_id": nid,
                     "scale": node.scale,
+                    "mode": node.mode.value,
                     "residual": round(node.residual, 4),
-                    "action": f"Wake targeted {node.modality} re-observation lens (keep frozen Ice untouched)",
+                    "quarantine_len": len(node.residual_buffer),
+                    "action": (
+                        f"Quarantined in residual_buffer (blast radius cut; keep frozen Ice untouched)"
+                        if node.mode == NodeMode.ISOLATED
+                        else f"Wake targeted {node.modality} re-observation lens (keep frozen Ice untouched)"
+                    ),
                 })
 
-        # 4. Sync EVERY ScaleNode + Vertical & Horizontal Rotor Link into live `CausalField`!
+        # 5. Sync EVERY ScaleNode + Vertical & Horizontal Rotor Link into live `CausalField`!
         cf = CausalField(dimensions=3)
-        tier_z = {"macro": 1.0, "meso": 0.0, "micro": -1.0}
-        tier_counts = {"macro": 0, "meso": 0, "micro": 0}
+        tier_z = {"supra": 2.0, "macro": 1.0, "meso": 0.0, "micro": -1.0}
+        tier_counts = {"supra": 0, "macro": 0, "meso": 0, "micro": 0}
         for nid, node in self.nodes.items():
-            idx = tier_counts[node.scale]
-            tier_counts[node.scale] += 1
-            ang = 2.0 * math.pi * idx / 5.0
+            tier_key = node.scale if node.scale in tier_z else "meso"
+            idx = tier_counts[tier_key]
+            tier_counts[tier_key] += 1
+            ang = 2.0 * math.pi * idx / 6.0
+            mass_val = 3.0 if tier_key == "supra" else (2.2 if tier_key == "macro" else (1.5 if tier_key == "meso" else 1.0))
             cf.voxels[nid] = InformationVoxel(
                 id=nid,
-                content=f"{node.scale}:{node.modality}",
+                content=f"{node.scale}:{node.modality}:{node.mode.value}",
                 tensor=node.state[:4].astype(np.float32),
-                mass=2.2 if node.scale == "macro" else (1.5 if node.scale == "meso" else 1.0),
-                position=np.array([math.cos(ang), math.sin(ang), tier_z[node.scale]], dtype=np.float32),
+                mass=mass_val,
+                position=np.array([math.cos(ang), math.sin(ang), tier_z[tier_key]], dtype=np.float32),
                 chromatic_vector=np.array([
                     min(1.0, float(np.linalg.norm(node.arrow))),
                     min(1.0, float(np.linalg.norm(node.b_ice))),
@@ -642,7 +900,8 @@ class UnifiedMultiScaleRotorSpine:
             )
         for nid, node in self.nodes.items():
             if node.parent_id and node.parent_id in cf.voxels:
-                cf.beams.append(ConnectivityBeam(node.parent_id, nid, strength=max(0.1, node.coupling_gain), rest_length=1.0))
+                eff_strength = max(0.0, node.coupling_gain * node.propagation_gate)
+                cf.beams.append(ConnectivityBeam(node.parent_id, nid, strength=max(0.05, eff_strength), rest_length=1.0))
         for na, nb, _ in self.horizontal_links:
             if na in cf.voxels and nb in cf.voxels:
                 cf.beams.append(ConnectivityBeam(na, nb, strength=0.75, rest_length=1.0))
@@ -656,10 +915,420 @@ class UnifiedMultiScaleRotorSpine:
             "frozen_static_ice_nodes": frozen_cnt,
             "compute_ops_executed": self.compute_ops_executed,
             "compute_ops_skipped_ice": self.compute_ops_skipped_ice,
+            "compute_ops_realigned_rotor": self.compute_ops_realigned_rotor,
+            "compute_ops_isolated_shock": self.compute_ops_isolated_shock,
+            "relational_gate_counts": gate_counts,
+            "gear_mesh_links": gear_mesh_links,
+            "boundary_stitching": stitching,
+            "isolated_nodes": [nid for nid, n in self.nodes.items() if n.mode == NodeMode.ISOLATED],
+            "dimensional_openings": {nid: n.active_axes for nid, n in self.nodes.items() if n.active_axes > 1},
             "upward_embrace_events": upward_events,
             "horizontal_vector_connectivity": horizontal_report,
             "reobservation_triggers": reobs_triggers,
             "causal_field_sync": {"voxels": len(cf.voxels), "beams": len(cf.beams)},
+        }
+
+    # -------------------------------------------------------------------------
+    # Cross-Domain Real-Organ Ingestion & Comparative-Contrast Higher-Scale Induction
+    # -------------------------------------------------------------------------
+    def _ensure_horizontal_link(self, node_a: str, node_b: str, relation: str) -> None:
+        key = (node_a, node_b, relation)
+        if key not in self.horizontal_links and (node_b, node_a, relation) not in self.horizontal_links:
+            self.horizontal_links.append(key)
+
+    def ingest_wavelength_water_rotor(self, report_or_sig: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Brings `wavelength_water_rotor` (real river video optical wavelength classes +
+        cyclic phase-controlled flow vector) directly into the shared ScaleNode spine.
+        """
+        sig = report_or_sig.get("water_rotor_signature") if isinstance(report_or_sig.get("water_rotor_signature"), dict) else report_or_sig
+        fvec = sig.get("flow_vector_px") or (report_or_sig.get("flow", {}).get("orig", {})) or {}
+        fdir = sig.get("flow_direction_unit")
+        vx = float(fvec.get("vx", 0.18))
+        vy = float(fvec.get("vy", 1.42))
+        spd = float(fvec.get("speed", math.hypot(vx, vy)))
+        if not fdir:
+            mag = math.hypot(vx, vy) or 1.0
+            fdir = [vx / mag, vy / mag]
+
+        rev = sig.get("phase_reversibility") or {}
+        cos_fwd = float(rev.get("cos_forward_vs_orig", report_or_sig.get("flow", {}).get("cos_forward_vs_orig", 0.999)))
+        cos_rev = float(rev.get("cos_reverse_vs_orig", report_or_sig.get("flow", {}).get("cos_reverse_vs_orig", -0.998)))
+        loop_c = sig.get("loop_cycle") or report_or_sig.get("loop", {}) or {}
+        raw_seam = float(loop_c.get("raw_seam_cost", loop_c.get("seam_cost", 15.8)))
+        dual_seam = float(loop_c.get("dual_phase_seam_cost", raw_seam))
+        rand_cost = float(loop_c.get("random_pair_cost", 17.3))
+        period_f = int(loop_c.get("period_frames", 48))
+        spec = sig.get("wavelength_spectrum") or {}
+        w_rgb = list(spec.get("water_lin_rgb", [0.14, 0.21, 0.22]))
+        foam_w = float(spec.get("water_whiteness_foam", 0.74))
+        seam_ratio = min(1.0, raw_seam / max(rand_cost, 1e-6))
+
+        n_flow = ScaleNode(
+            node_id="meso::hydro_flow_rotor",
+            scale="meso",
+            modality="fluid_rotor",
+            parent_id="macro::world_space",
+            b_ice=_norm_vec([float(fdir[0]), float(fdir[1]), spd, period_f / 60.0, abs(cos_fwd), abs(cos_rev), 0.0, 0.0]),
+            arrow=_norm_vec([vx, vy, cos_fwd - cos_rev, (raw_seam - dual_seam) / max(raw_seam, 1e-6), 0.0, 0.0, 0.0, 0.0]) * 0.52,
+            residual=round(max(0.0, seam_ratio - 0.55), 4),  # Honest seam residual!
+            awake=True,
+            coupling_gain=0.84,
+            payload={
+                "source": str(sig.get("source_video", report_or_sig.get("source", "forest_river_clip.mp4"))),
+                "signature_origin": str(sig.get("signature_origin", "live_wavelength_water_rotor")),
+                "flow_direction_unit": [round(float(fdir[0]), 4), round(float(fdir[1]), 4)],
+                "flow_speed_px": round(spd, 4),
+                "period_frames": period_f,
+                "cos_forward": round(cos_fwd, 4),
+                "cos_reverse": round(cos_rev, 4),
+                "raw_seam_cost": round(raw_seam, 3),
+                "dual_phase_seam_cost": round(dual_seam, 3),
+                "random_pair_cost": round(rand_cost, 3),
+                "water_is_fastest_class": bool(sig.get("water_is_fastest_class", report_or_sig.get("color_named_water_is_fastest_class", True))),
+            },
+        )
+        n_flow.state = _norm_vec(n_flow.b_ice + n_flow.arrow)
+        self._add_node(n_flow)
+
+        n_spec = ScaleNode(
+            node_id="micro::wavelength_spectrum",
+            scale="micro",
+            modality="wavelength_optics",
+            parent_id="meso::hydro_flow_rotor",
+            b_ice=_norm_vec([w_rgb[0], w_rgb[1], w_rgb[2], foam_w, float(spec.get("water_warm_cool_s", -0.2)), float(spec.get("foliage_chlorophyll_g", 0.18)), 0.0, 0.0]),
+            arrow=_norm_vec([0.0, foam_w * 0.4, float(fdir[0]) * 0.2, float(fdir[1]) * 0.2, 0.0, 0.0, 0.0, 0.0]) * 0.30,
+            residual=0.04,
+            awake=True,
+            coupling_gain=0.76,
+            payload={
+                "water_lin_rgb": [round(float(x), 4) for x in w_rgb],
+                "foam_whiteness": round(foam_w, 4),
+                "water_pixels_pct": float(sig.get("water_pixels_pct", report_or_sig.get("water_pixels_pct", 24.5))),
+            },
+        )
+        n_spec.state = _norm_vec(n_spec.b_ice + n_spec.arrow)
+        self._add_node(n_spec)
+
+        self._ensure_horizontal_link("macro::world_light", "micro::wavelength_spectrum", "light_x_water_wavelength_optics")
+        self._ensure_horizontal_link("meso::hydro_flow_rotor", "micro::appearance_specular", "flow_phase_x_specular_glint")
+        return {
+            "ingested_nodes": ["meso::hydro_flow_rotor", "micro::wavelength_spectrum"],
+            "flow_direction_unit": n_flow.payload["flow_direction_unit"],
+            "seam_residual": n_flow.residual,
+        }
+
+    def ingest_pbr_asset_crystal(self, crystal: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Brings `pbr_asset_scale_rotor_decomposer` (LOD0/1/2 mesh scale ratios +
+        optical chlorophyll/mineral/roughness micro-physics) into the shared spine.
+        """
+        bg = crystal.get("blender_geometry", {})
+        lod = bg.get("lod_scale_hierarchy", {})
+        f0 = float(lod.get("LOD0_native_100pct", {}).get("faces", 12000))
+        f1 = float(lod.get("LOD1_meso_25pct", {}).get("faces", f0 * 0.25))
+        f2 = float(lod.get("LOD2_macro_5pct", {}).get("faces", f0 * 0.05))
+        wl = crystal.get("optical_wavelength_and_micro_physics", {})
+        cls_pct = wl.get("wavelength_material_classes_pct", {})
+        mp = wl.get("surface_micro_physics", {})
+        moss_pct = float(cls_pct.get("chlorophyll_moss_or_foliage", 8.0))
+        mineral_pct = float(cls_pct.get("mineral_or_base", 78.0))
+        rough = float(mp.get("mean_roughness", 0.72))
+        ao = float(mp.get("mean_ambient_occlusion", 0.65))
+        slope = float(wl.get("normal_micro_roughness_slope", 0.24))
+
+        n_pbr = ScaleNode(
+            node_id="meso::pbr_geometry_lod",
+            scale="meso",
+            modality="pbr_static_ice",
+            parent_id="macro::world_space",
+            b_ice=_norm_vec([1.0, f1 / max(f0, 1.0), f2 / max(f0, 1.0), mineral_pct / 100.0, moss_pct / 100.0, rough, ao, slope]),
+            arrow=_norm_vec([0.0, 0.0, 0.0, 0.0, moss_pct / 100.0, rough - 0.5, slope, 0.0]) * 0.12,
+            residual=0.02,
+            awake=True,
+            coupling_gain=0.15,  # Static Ice 3D rock topology changes minimally under light/flow!
+            payload={
+                "asset_name": str(crystal.get("asset_name", "boulder_01.gltf")),
+                "lod_faces": {"LOD0": int(f0), "LOD1": int(f1), "LOD2": int(f2)},
+                "mineral_pct": round(mineral_pct, 2),
+                "moss_chlorophyll_pct": round(moss_pct, 2),
+                "mean_roughness": round(rough, 3),
+                "mean_ao": round(ao, 3),
+                "normal_slope": round(slope, 4),
+            },
+        )
+        n_pbr.state = _norm_vec(n_pbr.b_ice + n_pbr.arrow)
+        self._add_node(n_pbr)
+
+        if "meso::hydro_flow_rotor" in self.nodes:
+            self._ensure_horizontal_link("meso::pbr_geometry_lod", "meso::hydro_flow_rotor", "static_rock_obstacle_x_flowing_water")
+        return {"ingested_nodes": ["meso::pbr_geometry_lod"], "asset_name": n_pbr.payload["asset_name"]}
+
+    def ingest_photogrammetry_world(self, world_report: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Brings `photogrammetry_water_world_assembler` (360 HDRI dome, grounded U-valley,
+        real-flow coupled water, boulder wake obstacles, honest driftwood/foliage audit)
+        directly into the shared spine.
+        """
+        plan = world_report.get("world_grounding_plan") or world_report
+        fc = plan.get("water_flow_coupling", {})
+        role_audit = plan.get("prop_semantic_audit") or world_report.get("assets_used", {})
+        floating = int(plan.get("floating_asset_count", 0))
+        is_leafy = bool(role_audit.get("is_leafy_vegetation", False))
+        fdir = fc.get("flow_direction_unit", [0.12, 0.99])
+        n_obs = len(plan.get("midstream_obstacles", []))
+
+        # Honest epistemic boundary if leafy vegetation is still missing
+        veg_residual = 0.05 if is_leafy else 0.42
+        n_env = ScaleNode(
+            node_id="macro::env_hdri_dome",
+            scale="macro",
+            modality="hdri_world_360",
+            parent_id="macro::world_space",
+            b_ice=_norm_vec([1.0, 0.85, float(fdir[0]), float(fdir[1]), float(n_obs) / 6.0, 0.0 if floating == 0 else -0.5, 1.0 if is_leafy else 0.1, 0.0]),
+            arrow=_norm_vec([0.1, 0.2, float(fdir[0]) * 0.6, float(fdir[1]) * 0.6, 0.0, 0.0, 0.0 if is_leafy else -0.4, 0.0]) * 0.40,
+            residual=veg_residual,
+            awake=True,
+            coupling_gain=0.82,
+            payload={
+                "terrain_mode": str(plan.get("terrain_mode", "sculpted_meandering_u_valley_gorge")),
+                "floating_asset_count": floating,
+                "midstream_wake_obstacles": n_obs,
+                "flow_coupled_origin": str(fc.get("signature_origin", "live_wavelength_water_rotor")),
+                "bank_prop_semantic_role": str(role_audit.get("semantic_role", role_audit.get("bank_prop_semantic_role", "fallen_driftwood_log"))),
+                "is_leafy_vegetation": is_leafy,
+                "blind_spot": not is_leafy,
+            },
+        )
+        n_env.state = _norm_vec(n_env.b_ice + n_env.arrow)
+        self._add_node(n_env)
+
+        self._ensure_horizontal_link("macro::env_hdri_dome", "macro::world_light", "hdri_360_ibl_x_sun_rotor")
+        if "meso::hydro_flow_rotor" in self.nodes:
+            self._ensure_horizontal_link("macro::env_hdri_dome", "meso::hydro_flow_rotor", "valley_gorge_x_real_video_flow")
+        if "meso::pbr_geometry_lod" in self.nodes:
+            self._ensure_horizontal_link("macro::env_hdri_dome", "meso::pbr_geometry_lod", "valley_grounding_x_static_rocks")
+        return {
+            "ingested_nodes": ["macro::env_hdri_dome"],
+            "floating_asset_count": floating,
+            "is_leafy_vegetation": is_leafy,
+        }
+
+    def ingest_scale_invariance_ledger(self, ledger_report: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Brings `scale_invariance_ledger` (honest 1080p->4K static gain vs dynamic
+        waterfall regression + H.265 byte contrast) into the shared spine as an
+        explicit scale-boundary tension node.
+        """
+        exp1 = ledger_report.get("exp1_groundtruth_1080p_to_4k", {})
+        methods = exp1.get("methods", {})
+        lan = methods.get("lanczos_single", {})
+        mf = methods.get("multiframe_ibp", {})
+        st_lan = float(lan.get("psnr_static_db", 34.1))
+        st_mf = float(mf.get("psnr_static_db", 36.0))
+        dy_lan = float(lan.get("psnr_dynamic_db", 39.8))
+        dy_mf = float(mf.get("psnr_dynamic_db", 31.5))
+        static_gain = st_mf - st_lan       # Positive (+1.9 dB) -> rigid parallax helps static ice!
+        dynamic_delta = dy_mf - dy_lan     # Negative (-8.3 dB) -> rigid affine breaks on flowing waterfall!
+
+        exp2 = ledger_report.get("exp2_capacity_vs_h265", {})
+        h265_min = min((float(b.get("bytes", 1.0)) for b in exp2.get("baseline_h265", [])), default=1.0)
+        struct_min = min((float(s.get("bytes", 1.25)) for s in exp2.get("structure", [])), default=1.25)
+        storage_ratio = struct_min / max(h265_min, 1.0)
+
+        # Opposing signs between static_gain (>0) and dynamic_delta (<0) create a genuine scale-split bivector!
+        n_led = ScaleNode(
+            node_id="meso::scale_invariance_boundary",
+            scale="meso",
+            modality="scale_boundary_ledger",
+            parent_id="macro::world_space",
+            b_ice=_norm_vec([st_mf / 45.0, dy_lan / 45.0, static_gain / 10.0, dynamic_delta / 10.0, 1.0 / max(storage_ratio, 0.1), 0.0, 0.0, 0.0]),
+            arrow=_norm_vec([static_gain / 5.0, dynamic_delta / 5.0, 0.0, 0.0, -(storage_ratio - 1.0), 0.45, 0.0, 0.0]) * 0.65,
+            residual=round(min(1.0, abs(dynamic_delta) / 12.0), 4),
+            awake=True,
+            coupling_gain=0.80,
+            payload={
+                "static_psnr_lanczos_db": round(st_lan, 2),
+                "static_psnr_multiframe_db": round(st_mf, 2),
+                "static_gain_db": round(static_gain, 2),
+                "dynamic_psnr_lanczos_db": round(dy_lan, 2),
+                "dynamic_psnr_multiframe_db": round(dy_mf, 2),
+                "dynamic_regression_db": round(dynamic_delta, 2),
+                "storage_ratio_vs_h265": round(storage_ratio, 3),
+                "dynamic_regression_detected": bool(dynamic_delta < 0.0),
+                "storage_advantage_proven": bool(storage_ratio < 1.0),
+                "blind_spot": bool(dynamic_delta < -1.0 or storage_ratio >= 1.0),
+            },
+        )
+        n_led.state = _norm_vec(n_led.b_ice + n_led.arrow)
+        self._add_node(n_led)
+
+        if "meso::hydro_flow_rotor" in self.nodes:
+            self._ensure_horizontal_link("meso::scale_invariance_boundary", "meso::hydro_flow_rotor", "static_vs_dynamic_scale_contradiction")
+        if "meso::pbr_geometry_lod" in self.nodes:
+            self._ensure_horizontal_link("meso::scale_invariance_boundary", "meso::pbr_geometry_lod", "static_ice_gain_x_pbr_lod_invariance")
+        return {
+            "ingested_nodes": ["meso::scale_invariance_boundary"],
+            "static_gain_db": round(static_gain, 2),
+            "dynamic_regression_db": round(dynamic_delta, 2),
+            "storage_ratio_vs_h265": round(storage_ratio, 3),
+        }
+
+    def induce_higher_scale_rotor_by_contrast(self, test_rotation_deg: float = 24.0) -> Dict[str, Any]:
+        """
+        Comparative-Contrast Higher-Scale Rotor Induction (비교대조 → 상위 스케일 로터 유도·확장):
+        Takes all ingested cross-domain rotors (real video wavelength flow, PBR static-ice
+        geometry, 360 valley photogrammetry world, and 1080p->4K scale invariance ledger),
+        computes pairwise Clifford Geometric Products `a b = (a . b) + (a ^ b)` and empirical
+        metric contrasts, and INDUCES a higher-order `supra::cross_domain_scale_rotor` that:
+          1. Preserves shared invariants (`Order / Blue` -> Static Ice `B_ice`)
+          2. Resolves flat-scale contradictions (`Flux / Red` -> bivector torque `a ^ b`
+             separating Static-Ice Macro Frame from Advected Fluid Phase Rotor)
+          3. Preserves honest epistemic boundaries (`Entropy / Yellow` -> unrecoverable Nyquist
+             bands, missing leafy foliage asset, unproved H.265 size advantage)
+        """
+        # Pairwise comparative contrast table across ingested cross-domain rotors
+        contrast_pairs = [
+            ("meso::scale_invariance_boundary", "meso::hydro_flow_rotor", "static_ibp_gain_vs_dynamic_fluid_regression"),
+            ("meso::pbr_geometry_lod", "meso::hydro_flow_rotor", "rigid_rock_static_ice_vs_advected_fluid_phase"),
+            ("macro::env_hdri_dome", "meso::hydro_flow_rotor", "3d_valley_gorge_vs_real_video_stream_flow"),
+            ("macro::world_light", "micro::wavelength_spectrum", "global_sun_rotor_vs_optical_wavelength_bands"),
+            ("macro::env_hdri_dome", "meso::pbr_geometry_lod", "valley_grounding_vs_pbr_asset_semantics"),
+        ]
+
+        contrast_ledger: List[Dict[str, Any]] = []
+        bivector_accumulator = np.zeros((DIM_UNIFIED, DIM_UNIFIED), dtype=np.float64)
+        shared_invariant_vec = np.zeros(DIM_UNIFIED, dtype=np.float64)
+        tension_arrow_vec = np.zeros(DIM_UNIFIED, dtype=np.float64)
+
+        for na, nb, label in contrast_pairs:
+            if na not in self.nodes or nb not in self.nodes:
+                continue
+            a_n, b_n = self.nodes[na], self.nodes[nb]
+            va = a_n.arrow if float(np.linalg.norm(a_n.arrow)) > 1e-6 else a_n.state
+            vb = b_n.arrow if float(np.linalg.norm(b_n.arrow)) > 1e-6 else b_n.state
+            gp = _geometric_product_arrows(va, vb)
+            wedge = np.outer(a_n.state, vb) - np.outer(vb, a_n.state)
+            bivector_accumulator += wedge
+            shared_invariant_vec += 0.5 * (a_n.b_ice + b_n.b_ice)
+            tension_arrow_vec += (va - vb) * max(0.25, gp["bivector_sin"])
+
+            # Chromatic triad classification of this comparative contrast
+            if gp["reversal"] or gp["bivector_sin"] >= 0.65:
+                chromatic_role = "RED_FLUX_SCALE_SPLIT_GENERATOR"
+                induction_rule = "Contradiction/orthogonality between lower scales demands an explicit higher-order phase-split rotor."
+            elif gp["cosine"] >= 0.55:
+                chromatic_role = "BLUE_ORDER_SHARED_INVARIANT"
+                induction_rule = "High alignment across scales crystallizes into shared Static Ice invariant."
+            else:
+                chromatic_role = "YELLOW_ENTROPY_BOUNDARY_CALIBRATION"
+                induction_rule = "Partial overlap; keep dynamic coupling active while flagging unobserved boundary."
+
+            contrast_ledger.append({
+                "pair": f"{na} <> {nb}",
+                "contrast_axis": label,
+                "cosine_shared_invariant": gp["cosine"],
+                "bivector_tension_sin": gp["bivector_sin"],
+                "angle_deg": gp["angle_deg"],
+                "contradiction_reversal": gp["reversal"],
+                "chromatic_role": chromatic_role,
+                "induction_rule": induction_rule,
+            })
+
+        # Extract dominant rotation plane (i, j) from accumulated bivector tensor `B = sum(state_a ^ arrow_b)`
+        abs_biv = np.abs(bivector_accumulator)
+        np.fill_diagonal(abs_biv, 0.0)
+        flat_idx = int(np.argmax(abs_biv))
+        dom_a, dom_b = divmod(flat_idx, DIM_UNIFIED)
+        if dom_a == dom_b:
+            dom_a, dom_b = 0, 2
+        biv_norm = float(np.linalg.norm(bivector_accumulator))
+
+        # Gather explicit empirical boundaries so higher-scale induction NEVER hides regressions or gaps
+        honest_boundaries: List[str] = []
+        led_node = self.nodes.get("meso::scale_invariance_boundary")
+        if led_node is not None:
+            if led_node.payload.get("dynamic_regression_detected"):
+                honest_boundaries.append(
+                    f"1080p->4K rigid multiframe IBP gains {led_node.payload['static_gain_db']:+.2f}dB on static rock "
+                    f"but regresses {led_node.payload['dynamic_regression_db']:+.2f}dB on dynamic waterfall -> "
+                    "induces mandatory Static-Ice vs Advected-Fluid-Phase separation at Supra scale."
+                )
+            if not led_node.payload.get("storage_advantage_proven"):
+                honest_boundaries.append(
+                    f"Structure bytes vs H.265 ratio={led_node.payload['storage_ratio_vs_h265']}x (>=1.0): "
+                    "storage advantage over H.265 remains unproven and explicitly open."
+                )
+        env_node = self.nodes.get("macro::env_hdri_dome")
+        if env_node is not None and not env_node.payload.get("is_leafy_vegetation", False):
+            honest_boundaries.append(
+                f"3D bank asset is '{env_node.payload.get('bank_prop_semantic_role')}' (not leafy foliage); "
+                "leafy canopy slot stays explicitly marked as unobserved until a real leafy asset is ingested."
+            )
+        flow_node = self.nodes.get("meso::hydro_flow_rotor")
+        if flow_node is not None:
+            honest_boundaries.append(
+                f"Real-video loop seam raw={flow_node.payload.get('raw_seam_cost')} vs dual-phase={flow_node.payload.get('dual_phase_seam_cost')} "
+                f"(random={flow_node.payload.get('random_pair_cost')}): dual-phase crossfade bridges 2D frame loop into continuous 3D flow advection."
+            )
+
+        # Construct / mount the induced Supra-Scale Rotor above `macro::world_space`!
+        supra_id = "supra::cross_domain_scale_rotor"
+        supra_b_ice = _norm_vec(shared_invariant_vec if float(np.linalg.norm(shared_invariant_vec)) > 1e-6 else np.array([1, 0, 1, 0, 0, 0, 0, 0], dtype=np.float64))
+        supra_arrow = _norm_vec(tension_arrow_vec if float(np.linalg.norm(tension_arrow_vec)) > 1e-6 else np.array([0, 1, 0, 1, 0, 0, 0, 0], dtype=np.float64)) * 0.55
+        supra_node = ScaleNode(
+            node_id=supra_id,
+            scale="supra",
+            modality="meta_scale_rotor",
+            parent_id=None,
+            children_ids=[],
+            b_ice=supra_b_ice,
+            arrow=supra_arrow,
+            state=_norm_vec(supra_b_ice + supra_arrow),
+            residual=round(min(1.0, biv_norm / 6.0), 4),
+            awake=True,
+            coupling_gain=0.92,
+            payload={
+                "induced_from_contrast_pairs": len(contrast_ledger),
+                "dominant_bivector_plane": [int(dom_a), int(dom_b)],
+                "bivector_torque_norm": round(biv_norm, 4),
+                "induced_laws": [
+                    "Law 1 (Static-Ice vs Fluid-Phase Split): Apply multi-frame parallax ONLY on low-variance Static Ice (rocks/cliffs) while routing high-variance water strictly through phase-advected cyclic rotors.",
+                    "Law 2 (Real-Video -> 3D Embodiment Transfer): Inject optical-flow unit vector (dir_x, dir_y), loop period P, and wavelength RGB directly into 3D shader advection + boulder wake fields.",
+                    "Law 3 (Terrain-Grounded Rigid Instancing): Compute z_ground(x, y) from continuous valley geometry before rigid motor placement so floating gaps stay 0.",
+                    "Law 4 (4-Axis Boundary Preservation): Preserve unproven H.265 size ratio and unacquired leafy vegetation as explicit open slots rather than faking convergence.",
+                ],
+                "honest_boundaries": honest_boundaries,
+            },
+        )
+        self.nodes[supra_id] = supra_node
+
+        # Wire Macro roots under the newly induced Supra-Scale Rotor!
+        for macro_child in ("macro::world_space", "macro::world_light", "macro::env_hdri_dome"):
+            if macro_child in self.nodes:
+                if macro_child == "macro::world_space":
+                    self.nodes[macro_child].parent_id = supra_id
+                if macro_child not in supra_node.children_ids:
+                    supra_node.children_ids.append(macro_child)
+
+        # Verify exact SO(8) rotation & downward propagation from the induced Supra-Scale Rotor!
+        rot_supra = self.rotate_and_propagate(supra_id, axis_a=dom_a, axis_b=dom_b, angle_deg=float(test_rotation_deg))
+        cyc = self.step_cycle()
+
+        return {
+            "status": "ok",
+            "induced_higher_scale_node": supra_id,
+            "dominant_bivector_plane": [int(dom_a), int(dom_b)],
+            "bivector_torque_norm": round(biv_norm, 4),
+            "contrast_ledger": contrast_ledger,
+            "induced_laws": supra_node.payload["induced_laws"],
+            "honest_boundaries": honest_boundaries,
+            "supra_rotation_verification": rot_supra,
+            "cycle_after_induction": cyc,
+            "spine_scale_tiers": {
+                tier: [nid for nid, n in self.nodes.items() if n.scale == tier]
+                for tier in ("supra", "macro", "meso", "micro")
+            },
         }
 
     @classmethod

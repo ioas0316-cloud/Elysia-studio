@@ -16,28 +16,38 @@
 
   const SCENES = {
     serene: {
-      src: '/static/assets/elysia/scene_serene.jpg',
-      alt: '해 질 녘 유리 서재에서 마주 앉아 경청하는 엘리시아',
+      src4k: '/static/assets/elysia/4k/scene_serene_4k.webp',
+      srcFast: '/static/assets/elysia/4k/scene_serene_1280.webp',
+      src: '/static/assets/elysia/4k/scene_serene_4k.webp',
+      alt: '해 질 녘 유리 서재에서 마주 앉아 경청하는 엘리시아 (4K UHD)',
       label: '평온한 경청',
     },
     warm_smile: {
-      src: '/static/assets/elysia/scene_warm_smile.jpg',
-      alt: '따뜻하고 진심 어린 미소를 짓는 엘리시아',
+      src4k: '/static/assets/elysia/4k/scene_warm_smile_4k.webp',
+      srcFast: '/static/assets/elysia/4k/scene_warm_smile_1280.webp',
+      src: '/static/assets/elysia/4k/scene_warm_smile_4k.webp',
+      alt: '따뜻하고 진심 어린 미소를 짓는 엘리시아 (4K UHD)',
       label: '따뜻한 공명',
     },
     playful: {
-      src: '/static/assets/elysia/scene_playful.jpg',
-      alt: '장난스럽고 지적인 호기심으로 미소 짓는 엘리시아',
+      src4k: '/static/assets/elysia/4k/scene_playful_4k.webp',
+      srcFast: '/static/assets/elysia/4k/scene_playful_1280.webp',
+      src: '/static/assets/elysia/4k/scene_playful_4k.webp',
+      alt: '장난스럽고 지적인 호기심으로 미소 짓는 엘리시아 (4K UHD)',
       label: '장난스런 호기심',
     },
     hurt_pout: {
-      src: '/static/assets/elysia/scene_hurt_pout.jpg',
-      alt: '서운함과 여린 감정이 눈빛에 담긴 엘리시아',
+      src4k: '/static/assets/elysia/4k/scene_hurt_pout_4k.webp',
+      srcFast: '/static/assets/elysia/4k/scene_hurt_pout_1280.webp',
+      src: '/static/assets/elysia/4k/scene_hurt_pout_4k.webp',
+      alt: '서운함과 여린 감정이 눈빛에 담긴 엘리시아 (4K UHD)',
       label: '서운함 · 울상',
     },
     deep_thought: {
-      src: '/static/assets/elysia/scene_deep_thought.jpg',
-      alt: '턱을 괴고 깊은 사유에 잠긴 엘리시아',
+      src4k: '/static/assets/elysia/4k/scene_deep_thought_4k.webp',
+      srcFast: '/static/assets/elysia/4k/scene_deep_thought_1280.webp',
+      src: '/static/assets/elysia/4k/scene_deep_thought_4k.webp',
+      alt: '턱을 괴고 깊은 사유에 잠긴 엘리시아 (4K UHD)',
       label: '깊은 사유',
     },
   };
@@ -183,9 +193,50 @@
   let statePollTimer = 0;
   let statePollInFlight = false;
 
-  Object.values(SCENES).forEach((item) => {
-    const pre = new Image();
-    pre.src = item.src;
+  const decoded4kCache = new Map();
+
+  function preload4kImage(url) {
+    if (decoded4kCache.has(url)) return decoded4kCache.get(url);
+    const p = new Promise((resolve) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = url;
+      const done = () => resolve(img);
+      if (typeof img.decode === 'function') {
+        img.decode().then(done).catch(done);
+      } else {
+        img.onload = done;
+        img.onerror = done;
+      }
+    });
+    decoded4kCache.set(url, p);
+    return p;
+  }
+
+  // Progressive S4 (1280.webp) -> S1 Native 4K (3840x2160.webp) zero-lag boot upgrade:
+  // 1. Immediately decode & promote active 'serene' scene to true 4K off-thread.
+  // 2. Sequentially warm other 4K expressions only during browser idle time (never chokes main thread!).
+  preload4kImage(SCENES.serene.src4k).then(() => {
+    if (currentMood === 'serene') {
+      const curEl = activeBuffer === 'A' ? SCENE_A : SCENE_B;
+      if (curEl && curEl.getAttribute('src') !== SCENES.serene.src4k) {
+        curEl.src = SCENES.serene.src4k;
+      }
+    }
+    const restKeys = Object.keys(SCENES).filter((k) => k !== 'serene');
+    const scheduleIdle = window.requestIdleCallback || ((fn) => window.setTimeout(fn, 250));
+    let idx = 0;
+    const warmNext = () => {
+      if (idx >= restKeys.length) return;
+      const key = restKeys[idx++];
+      preload4kImage(SCENES[key].src4k).then(() => scheduleIdle(warmNext));
+    };
+    scheduleIdle(warmNext);
+  });
+
+  // Pause GPU breath animation automatically when tab is hidden
+  document.addEventListener('visibilitychange', () => {
+    STAGE.classList.toggle('is-paused', document.hidden);
   });
 
   function showError(msg) {
@@ -307,14 +358,28 @@
       currentMood = safeMood;
     };
 
-    incoming.src = spec.src;
-    if (typeof incoming.decode === 'function') {
-      incoming.decode().then(commitSwap).catch(commitSwap);
-    } else if (incoming.complete) {
-      commitSwap();
-    } else {
-      incoming.onload = commitSwap;
-      incoming.onerror = commitSwap;
+    // Prefer already-decoded 4K WebP; otherwise show instant 1280 S4 tier first and seamlessly promote to 4K!
+    const targetUrl = decoded4kCache.has(spec.src4k) ? spec.src4k : spec.srcFast;
+    incoming.src = targetUrl;
+    const decodeAndSwap = () => {
+      if (typeof incoming.decode === 'function') {
+        incoming.decode().then(commitSwap).catch(commitSwap);
+      } else if (incoming.complete) {
+        commitSwap();
+      } else {
+        incoming.onload = commitSwap;
+        incoming.onerror = commitSwap;
+      }
+    };
+    decodeAndSwap();
+
+    if (targetUrl !== spec.src4k) {
+      preload4kImage(spec.src4k).then(() => {
+        if (token === sceneSwapToken && currentMood === safeMood) {
+          const activeEl = activeBuffer === 'A' ? SCENE_A : SCENE_B;
+          if (activeEl) activeEl.src = spec.src4k;
+        }
+      });
     }
   }
 

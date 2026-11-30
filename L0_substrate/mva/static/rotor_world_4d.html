@@ -3,122 +3,420 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ELYSIA · 4D Motor-Rotor World & Camera FOV Cross-Section Studio</title>
+  <title>ELYSIA · 통합 전체시야 · 자율 스케일 로터 유기체</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #060911;
-      --panel: #0f1626;
-      --border: #223254;
-      --text: #e7effd;
-      --muted: #8ea3c6;
-      --cyan: #4cd7f6;
-      --violet: #b688ff;
-      --green: #58e6a3;
-      --amber: #f7b955;
-      --red: #ff6b7d;
+      --bg: #050810;
+      --surface: rgba(8, 12, 22, 0.78);
+      --surface-solid: #0b111e;
+      --surface-inset: rgba(5, 8, 16, 0.84);
+      --hairline: rgba(148, 163, 184, 0.18);
+      --hairline-strong: rgba(148, 163, 184, 0.34);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #fb7185;
+      --font-sans: 'Plus Jakarta Sans', 'Malgun Gothic', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
     }
     * { box-sizing: border-box; }
-    body {
+    html, body {
       margin: 0;
-      font-family: 'Segoe UI', 'Malgun Gothic', sans-serif;
-      background: radial-gradient(circle at 20% 0%, #121d38, var(--bg) 68%);
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      background: var(--bg);
       color: var(--text);
-      min-height: 100vh;
+      letter-spacing: 0.01em;
     }
-    header {
+
+    /* Full-Viewport Living Visual Field (100vw x 100vh) */
+    .viewport-stage {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #04070f;
+      cursor: crosshair;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .viewport-stage.dragging { cursor: grabbing; }
+    #glCanvas, #focusOverlayCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    #focusOverlayCanvas {
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    /* Strict 3-Zone Translucent Floating Top Bar */
+    header.topbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 20;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 10px 18px;
-      border-bottom: 1px solid var(--border);
-      background: rgba(6, 9, 17, 0.92);
-      backdrop-filter: blur(8px);
-      position: sticky;
-      top: 0;
-      z-index: 20;
+      gap: 24px;
+      padding: 12px 24px;
+      background: linear-gradient(180deg, rgba(5, 8, 16, 0.84) 0%, rgba(5, 8, 16, 0.42) 85%, rgba(5, 8, 16, 0) 100%);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+    .brand-mark {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--text);
+      text-decoration: none;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    nav.top-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+    nav.top-links a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+      flex-shrink: 0;
+      padding: 4px 0;
+      border-bottom: 1.5px solid transparent;
+      transition: color 150ms ease, border-color 150ms ease;
+    }
+    nav.top-links a:hover, nav.top-links a.active {
+      color: var(--text);
+      border-bottom-color: var(--accent);
+    }
+    .top-actions {
+      display: flex;
+      align-items: center;
       gap: 10px;
+      flex-shrink: 0;
+    }
+
+    button {
+      font-family: var(--font-sans);
+      background: rgba(15, 23, 42, 0.82);
+      color: var(--text);
+      border: 1px solid var(--hairline);
+      border-radius: 8px;
+      padding: 7px 13px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+    }
+    button:hover { border-color: var(--hairline-strong); background: rgba(30, 41, 64, 0.92); }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button.active { border-color: var(--accent); background: rgba(56, 189, 248, 0.18); color: #e0f2fe; }
+    button.primary { background: #0284c7; border-color: #0284c7; color: #ffffff; font-weight: 600; }
+    button.primary:hover { background: #0369a1; border-color: #0369a1; }
+    button.capture { background: rgba(15, 23, 42, 0.88); border-color: rgba(56, 189, 248, 0.36); color: #bae6fd; }
+    button.capture:hover { background: rgba(56, 189, 248, 0.16); border-color: var(--accent); }
+    button.recording { background: #e11d48; border-color: #e11d48; color: #ffffff; font-weight: 600; }
+    button.ghost { background: rgba(8, 12, 22, 0.56); border-color: rgba(148, 163, 184, 0.22); color: #cbd5e1; }
+    button.ghost:hover { color: #ffffff; border-color: var(--hairline-strong); }
+
+    /* Compact Translucent Bottom Living Organism Bar */
+    .living-dock {
+      position: fixed;
+      left: 20px;
+      right: 20px;
+      bottom: 16px;
+      z-index: 15;
+      max-width: 1180px;
+      margin: 0 auto;
+      background: rgba(7, 10, 18, 0.76);
+      border: 1px solid var(--hairline);
+      border-radius: 12px;
+      padding: 12px 16px;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      pointer-events: auto;
+    }
+    .dock-top-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
       flex-wrap: wrap;
     }
-    header h1 { margin: 0; font-size: 15px; letter-spacing: 0.25px; }
-    .nav { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
-    a.pill, button {
-      background: #162138;
+    .thought-col {
+      flex: 1 1 460px;
+      min-width: 0;
+    }
+    .thought-headline {
+      font-size: 13.5px;
+      font-weight: 600;
       color: var(--text);
-      border: 1px solid var(--border);
+      line-height: 1.45;
+      margin: 0 0 3px 0;
+    }
+    .thought-sub {
+      font-size: 12px;
+      color: #cbd5e1;
+      line-height: 1.42;
+      margin: 0;
+    }
+    .dock-controls {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    .scale-zoom-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px;
+      background: rgba(5, 8, 16, 0.72);
+      border: 1px solid var(--hairline);
+      border-radius: 8px;
+    }
+    .scale-zoom-group button {
+      padding: 5px 8px;
+      font-size: 11px;
+      border-radius: 6px;
+      border-color: transparent;
+      background: transparent;
+    }
+    .scale-zoom-group button.active {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: rgba(56, 189, 248, 0.48);
+      color: #e0f2fe;
+    }
+
+    /* Hairline Inline Telemetry (Tabular Nums, Zero Pills) */
+    .telemetry-line {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(148, 163, 184, 0.14);
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .telemetry-line strong { color: var(--text); font-weight: 600; }
+    .telemetry-line .val-green { color: var(--green); font-weight: 600; }
+    .telemetry-line .val-accent { color: var(--accent); font-weight: 600; }
+    .telemetry-line .val-amber { color: var(--amber); font-weight: 600; }
+    .telemetry-sep { color: rgba(148, 163, 184, 0.35); }
+
+    /* Self-Discovered Concepts Bar (Optional Companion Naming Only) */
+    .concepts-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 7px;
+      border-top: 1px solid rgba(148, 163, 184, 0.12);
+    }
+    .concepts-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .concepts-list {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      flex: 1 1 280px;
+      min-width: 0;
+    }
+    .concept-btn {
+      padding: 4px 9px;
+      font-size: 11.5px;
+      border-radius: 6px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      color: #e0f2fe;
+      font-family: var(--font-sans);
+    }
+    .concept-btn.selected {
+      border-color: var(--green);
+      background: rgba(52, 211, 153, 0.16);
+      color: #d1fae5;
+    }
+    .companion-name-box {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .companion-name-box.open { display: flex; }
+    .companion-name-box input {
+      width: 190px;
+      padding: 5px 9px;
+      border-radius: 6px;
+      border: 1px solid var(--hairline-strong);
+      background: var(--surface-inset);
+      color: var(--text);
+      font-size: 12px;
+      font-family: var(--font-sans);
+    }
+
+    /* Subtle Top-Left Viewport Coordinate Readout (Unobtrusive) */
+    .corner-hint {
+      position: fixed;
+      left: 20px;
+      top: 66px;
+      z-index: 10;
+      pointer-events: none;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      line-height: 1.5;
+      color: rgba(226, 232, 240, 0.86);
+      background: rgba(5, 8, 16, 0.56);
+      border: 1px solid rgba(148, 163, 184, 0.14);
       border-radius: 8px;
       padding: 6px 10px;
-      font-size: 12px;
-      cursor: pointer;
-      text-decoration: none;
-      transition: all 0.14s ease;
+      backdrop-filter: blur(8px);
     }
-    a.pill:hover, button:hover { border-color: var(--cyan); background: #1e2d4d; }
-    button.active { border-color: var(--cyan); background: #1c3559; box-shadow: 0 0 10px rgba(76,215,246,0.28); }
-    button.primary { background: linear-gradient(135deg, #0284c7, #6d28d9); border-color: transparent; font-weight: 600; }
-    button.capture { background: linear-gradient(135deg, #059669, #0ea5e9); border-color: transparent; font-weight: 600; color: #03151d; }
-    button.recording { background: linear-gradient(135deg, #e11d48, #f97316); border-color: transparent; font-weight: 600; color: #fff; }
-    .layout {
-      display: grid;
-      grid-template-columns: minmax(600px, 1.65fr) minmax(340px, 1fr);
-      gap: 14px;
-      padding: 14px 18px;
-      max-width: 1580px;
-      margin: 0 auto;
+
+    /* Off-Canvas Collapsible Inspector Drawer (Closed by Default!) */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      background: rgba(3, 6, 12, 0.52);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 200ms ease;
     }
-    @media (max-width: 1060px) { .layout { grid-template-columns: 1fr; } }
+    .drawer-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    aside.inspector-drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 35;
+      width: 470px;
+      max-width: 94vw;
+      background: rgba(9, 13, 24, 0.96);
+      border-left: 1px solid var(--hairline-strong);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      transform: translateX(100%);
+      transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    aside.inspector-drawer.open { transform: translateX(0); }
+    .drawer-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--hairline);
+      flex-shrink: 0;
+    }
+    .drawer-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+      margin: 0;
+    }
+    .drawer-body {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      padding: 14px 16px 28px;
+    }
+
     .panel {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 13px;
-      margin-bottom: 12px;
+      background: rgba(15, 22, 36, 0.72);
+      border: 1px solid var(--hairline);
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 14px;
     }
     .panel h2 {
-      margin: 0 0 9px 0;
-      font-size: 13px;
-      color: var(--cyan);
+      margin: 0 0 10px 0;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
     }
-    .gl-wrap {
-      position: relative;
-      width: 100%;
-      aspect-ratio: 16 / 9;
-      border-radius: 10px;
+    .panel h2 .sub-meta {
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--muted);
+    }
+    .row, .btn-row { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; margin-bottom: 9px; }
+
+    .ws-tabs {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 4px;
+      padding: 4px;
+      background: var(--surface-inset);
+      border: 1px solid var(--hairline);
+      border-radius: 9px;
+      margin-bottom: 12px;
+    }
+    .ws-tab-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      padding: 7px 4px;
+      font-size: 11px;
+      font-weight: 500;
+      border-radius: 6px;
+      text-align: center;
       overflow: hidden;
-      border: 1px solid #2b406a;
-      background: #04070e;
-      cursor: grab;
+      text-overflow: ellipsis;
     }
-    .gl-wrap:active { cursor: grabbing; }
-    canvas { width: 100%; height: 100%; display: block; }
-    .hud {
-      position: absolute;
-      left: 10px;
-      top: 10px;
-      background: rgba(6, 10, 20, 0.78);
-      border: 1px solid rgba(76, 215, 246, 0.35);
-      border-radius: 8px;
-      padding: 7px 10px;
-      font-size: 11px;
-      line-height: 1.48;
-      pointer-events: none;
-      backdrop-filter: blur(4px);
+    .ws-tab-btn:hover { color: var(--text); background: rgba(148, 163, 184, 0.08); }
+    .ws-tab-btn.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: rgba(56, 189, 248, 0.4);
+      color: #f8fafc;
+      font-weight: 600;
     }
-    .hud-bottom {
-      position: absolute;
-      right: 10px;
-      bottom: 10px;
-      background: rgba(6, 10, 20, 0.78);
-      border: 1px solid rgba(88, 230, 163, 0.35);
-      border-radius: 8px;
-      padding: 6px 10px;
-      font-size: 11px;
-      color: var(--green);
-      pointer-events: none;
-    }
-    .row { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+    .ws-pane { display: none; }
+    .ws-pane.active { display: block; }
+
     .dial { margin-bottom: 9px; }
     .dial label {
       display: flex;
@@ -127,145 +425,356 @@
       color: var(--muted);
       margin-bottom: 3px;
     }
-    .dial label strong { color: var(--text); font-weight: 600; }
-    input[type="range"] { width: 100%; accent-color: var(--cyan); cursor: pointer; }
+    .dial label strong { color: var(--text); font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 600; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+
     .stat-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 7px;
-      margin-bottom: 8px;
+      gap: 8px;
+      margin-bottom: 9px;
     }
     .stat-card {
-      background: #0a1020;
-      border: 1px solid #1e2d4f;
+      background: var(--surface-inset);
+      border: 1px solid var(--hairline);
       border-radius: 8px;
-      padding: 8px;
+      padding: 9px;
     }
     .stat-card .k { font-size: 10.5px; color: var(--muted); }
-    .stat-card .v { font-size: 14px; font-weight: 700; color: var(--cyan); margin-top: 2px; }
+    .stat-card .v {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+      margin-top: 3px;
+    }
     .stat-card .v.green { color: var(--green); }
     .stat-card .v.amber { color: var(--amber); }
+
     pre {
       margin: 0;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
       font-size: 11px;
-      color: #9ec5ff;
-      background: #080d19;
-      padding: 8px;
+      line-height: 1.48;
+      color: #cbd5e1;
+      background: var(--surface-inset);
+      border: 1px solid var(--hairline);
+      padding: 9px;
       border-radius: 8px;
       overflow: auto;
-      max-height: 220px;
+      max-height: 210px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    @media (max-width: 860px) {
+      nav.top-links { display: none; }
+      .corner-hint { display: none; }
+      .living-dock { left: 10px; right: 10px; bottom: 10px; padding: 10px 12px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; animation: none !important; }
     }
   </style>
 </head>
 <body>
-  <header>
-    <h1>ELYSIA · 3D/4D Motor-Rotor World (배경화면+마우스 원리: 로터 결합 = 연산)</h1>
-    <div class="nav">
-      <button id="btnInzoi" class="active">재료 1: inZOI UE5 3D 캐릭터</button>
-      <button id="btnNature">재료 2: Forest River 3D 자연</button>
-      <a class="pill" href="/world-5d">World 5D</a>
-      <a class="pill" href="/">메인 스튜디오</a>
+  <!-- Full-Viewport Living Visual Field (S4 Wide Panoramic Field + In-Scene S2/S1 Concentric Focus Loupe) -->
+  <main class="viewport-stage" id="viewportStage" aria-label="엘리시아 전체 시야각 및 자율 초점 뷰포트">
+    <canvas id="glCanvas"></canvas>
+    <canvas id="focusOverlayCanvas"></canvas>
+  </main>
+
+  <!-- Hidden Video Element for Full-Screen Live Webcam Feed (When Enabled) -->
+  <video id="liveCamVideo" autoplay playsinline muted style="display:none;"></video>
+
+  <!-- Strict 3-Zone Floating Top Bar -->
+  <header class="topbar">
+    <a href="/" class="brand-mark">ELYSIA</a>
+    <nav class="top-links" aria-label="스튜디오 탐색">
+      <a href="/">엘리시아 대화</a>
+      <a href="/rotor-world-4d" class="active">통합 시야·자율학습</a>
+      <a href="/world-5d">World 5D</a>
+      <a href="/game4k.html">4K 공간 뷰</a>
+    </nav>
+    <div class="top-actions">
+      <button id="btnToggleDrawer" type="button" class="ghost">세부 도구</button>
+      <button id="btnToggleAutonomy" type="button" class="primary">자율 탐구 일시정지</button>
     </div>
   </header>
 
-  <div class="layout">
-    <!-- Left: Real-Time GPU Dual-Quaternion Motor Viewport -->
-    <div>
-      <div class="panel">
-        <h2>
-          <span>실시간 4D 로터 월드 뷰포트 &amp; 카메라 단면/시야광각 캡처</span>
-          <span style="font-size:11px; color:var(--muted);">드래그: 카메라 로터 회전 · 휠: 거리 · 우클릭/Shift: 시점 리셋</span>
-        </h2>
-        <div class="gl-wrap" id="glWrap">
-          <canvas id="glCanvas" width="1120" height="630"></canvas>
-          <div class="hud" id="hudTop">로딩 중...</div>
-          <div class="hud-bottom" id="hudPerf">CPU Motor Ops: -- ms | Static Ice Mutations: 0</div>
-        </div>
+  <!-- Unobtrusive Corner Telemetry (Full-Screen Optical & Motor State) -->
+  <div class="corner-hint" id="cornerHud">4D 시야각 준비 중...</div>
 
-        <div class="row" style="margin-top:10px;">
-          <button id="shotStd" class="active">표준 단면 (FOV 45°)</button>
-          <button id="shotWide">광각 궤도 (FOV 78°)</button>
-          <button id="shotTele">망원 클로즈업 (FOV 30°)</button>
-          <button id="shotUltra">초광각 로우앵글 (FOV 94°)</button>
-          <button id="btnAutoCam" class="primary">시네마틱 카메라 로터: ON</button>
-        </div>
-        <div class="row" style="margin-bottom:0;">
-          <button id="btnCapturePng" class="capture">로터프레임 단면 캡처 (PNG)</button>
-          <button id="btnRecordClip" class="capture">카메라 단면 영상 녹화 (WebM)</button>
-          <button id="btnTogglePlay">4D 시간 흐름: 재생 중</button>
-          <button id="btnToggleOrbitArc" class="active">4D 구체 궤적 표시</button>
-        </div>
+  <!-- Compact Unified Floating Bottom Living Consciousness Dock -->
+  <section class="living-dock" aria-label="엘리시아 실시간 자율 관측 및 학습 상태">
+    <div class="dock-top-row">
+      <div class="thought-col">
+        <p class="thought-headline" id="orgHeadline">전체 시야를 열어 스스로 관측하고, 개입하며, 재관측을 시작합니다...</p>
+        <p class="thought-sub" id="orgSubline">화면을 클릭하면 그 지점으로 함께 시선을 맞춥니다. 드래그로 직접 시점을 회전할 수도 있습니다.</p>
       </div>
-
-      <div class="panel">
-        <h2>실시간 로터 결합 대수 상태 (M_view = M_cam† ⊗ M_parent ⊗ M_local)</h2>
-        <pre id="motorStatePre">로터 상태 계산 중...</pre>
+      <div class="dock-controls">
+        <div class="scale-zoom-group" role="group" aria-label="초점 스케일 줌">
+          <button id="btnZoomWide" type="button" class="ghost">전체 0.5×</button>
+          <button id="btnZoom1x" type="button" class="active">1:1</button>
+          <button id="btnZoom2x" type="button" class="ghost">확대 2×</button>
+          <button id="btnZoom35x" type="button" class="ghost">미세 3.5×</button>
+        </div>
+        <button id="btnPeriphToggle" type="button" class="active">주변감쇠 켜짐</button>
+        <button id="btnLiveCamToggle" type="button" class="capture">카메라·마이크</button>
+        <button id="btnStepNow" type="button">1회 관측</button>
+        <button id="btnSwitchScene" type="button" class="ghost">다음 환경</button>
       </div>
     </div>
 
-    <!-- Right: Camera FOV / Cross-Section / 4D Rotor Dials & Benchmark Proof -->
-    <div>
-      <div class="panel">
-        <h2>카메라 단면 &amp; 시야광각(FOV) 로터 다이얼</h2>
-        <div class="dial">
-          <label><span>시야광각 (Camera FOV)</span><strong id="lblFov">52.0°</strong></label>
-          <input id="rngFov" type="range" min="22" max="106" step="0.5" value="52" />
-        </div>
-        <div class="dial">
-          <label><span>카메라 좌우 공전 (Yaw Rotor)</span><strong id="lblYaw">0.0°</strong></label>
-          <input id="rngYaw" type="range" min="-55" max="55" step="0.5" value="0" />
-        </div>
-        <div class="dial">
-          <label><span>카메라 상하 각도 (Pitch Rotor)</span><strong id="lblPitch">-4.0°</strong></label>
-          <input id="rngPitch" type="range" min="-35" max="35" step="0.5" value="-4" />
-        </div>
-        <div class="dial">
-          <label><span>카메라 거리 (Dolly Translator)</span><strong id="lblDist">2.45</strong></label>
-          <input id="rngDist" type="range" min="1.25" max="4.40" step="0.02" value="2.45" />
-        </div>
-        <div class="dial">
-          <label><span>전방 단면 클립 (Near Cross-Section Slice)</span><strong id="lblNear">0.15</strong></label>
-          <input id="rngNear" type="range" min="0.10" max="2.60" step="0.02" value="0.15" />
-        </div>
-        <div class="dial">
-          <label><span>4D 구체·객체 로터 속도 (Time Scale)</span><strong id="lblSpeed">1.00×</strong></label>
-          <input id="rngSpeed" type="range" min="0.0" max="3.0" step="0.05" value="1.0" />
-        </div>
-        <div class="dial" style="margin-bottom:0;">
-          <label><span>3D 태양광 법선 로터 각도 (Sun Azimuth)</span><strong id="lblSun">38°</strong></label>
-          <input id="rngSun" type="range" min="-180" max="180" step="1" value="38" />
+    <div class="telemetry-line" id="orgTelemetry">
+      <span>주기 <strong id="tmCycle">C0</strong></span>
+      <span class="telemetry-sep">·</span>
+      <span>환경 <strong id="tmScene">유리 온실 4K</strong></span>
+      <span class="telemetry-sep">·</span>
+      <span>1차 상변환 <span class="val-accent" id="tmPhaseState">WATER 0000→1</span></span>
+      <span class="telemetry-sep">·</span>
+      <span>비인지 우회 <span class="val-green" id="tmBw">99.8%</span></span>
+      <span class="telemetry-sep">·</span>
+      <span>초점 스케일 <span class="val-accent" id="tmZoom">1.00×</span></span>
+      <span class="telemetry-sep">·</span>
+      <span>시선 <span class="val-accent" id="tmGaze">(0.50, 0.48)</span></span>
+      <span class="telemetry-sep">·</span>
+      <span>물리복사 <span class="val-green" id="tmCopy">0</span></span>
+      <span class="telemetry-sep">·</span>
+      <span>Θ₁ 법칙 <span class="val-amber" id="tmTheta">0회</span></span>
+      <span class="telemetry-sep">·</span>
+      <span>자율개념 <span class="val-green" id="tmConceptCount">0개</span></span>
+    </div>
+
+    <div class="concepts-row">
+      <span class="concepts-label">스스로 분별한 개념</span>
+      <div class="concepts-list" id="selfConceptsList"></div>
+      <div class="companion-name-box" id="companionNameBox">
+        <input id="inpCompanionName" type="text" maxlength="48" placeholder="선택: 이 개념 이름 들려주기" />
+        <button id="btnSendCompanionName" type="button" class="primary">이름 공유</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Off-Canvas Collapsible Inspector Drawer (Closed by Default) -->
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="inspector-drawer" id="inspectorDrawer" aria-label="세부 검사 및 수동 도구 서랍">
+    <div class="drawer-header">
+      <h2 class="drawer-title">세부 검사 · 수동 도구 서랍</h2>
+      <button id="btnCloseDrawer" type="button" class="ghost">닫기 (Esc)</button>
+    </div>
+    <div class="drawer-body">
+      <div class="ws-tabs" role="tablist" aria-label="세부 검사 탭">
+        <button type="button" class="ws-tab-btn active" data-tab="tabJournal" role="tab" aria-selected="true">자율 일지</button>
+        <button type="button" class="ws-tab-btn" data-tab="tabReal4k" role="tab" aria-selected="false">4K 파일</button>
+        <button type="button" class="ws-tab-btn" data-tab="tabLiveAperture" role="tab" aria-selected="false">다중추적</button>
+        <button type="button" class="ws-tab-btn" data-tab="tabCamera" role="tab" aria-selected="false">4D 다이얼</button>
+        <button type="button" class="ws-tab-btn" data-tab="tabCognition" role="tab" aria-selected="false">척추·검증</button>
+      </div>
+
+      <!-- TAB 0: Unified Autopoietic Organism Journal & Theta_1 Laws -->
+      <div id="tabJournal" class="ws-pane active">
+        <div class="panel">
+          <h2>
+            <span>단일 스케일-로터 유기체 (S4→S3→S2→S1→S0)</span>
+            <button id="btnOrgReset" type="button">유기체 초기화</button>
+          </h2>
+          <div style="display:flex;gap:12px;align-items:center;margin-bottom:10px;">
+            <img id="imgOrgFoveaPreview" alt="서버 검증 1:1 무축소 중심와" decoding="async" referrerpolicy="no-referrer" style="width:96px;height:96px;border-radius:8px;border:1px solid rgba(56,189,248,0.45);background:#050810;object-fit:contain;image-rendering:pixelated;flex-shrink:0;" />
+            <div style="flex:1;min-width:0;font-size:11.5px;color:var(--muted);line-height:1.5;">
+              <div style="color:var(--accent);font-weight:600;margin-bottom:3px;">S1 1:1 원해상도 중심와 실측 크롭</div>
+              <div id="orgFoveaDetail">전체 화면에서 스스로 포착한 초점 영역을 무축소(1.00×)로 분해합니다.</div>
+            </div>
+          </div>
+          <div class="stat-grid">
+            <div class="stat-card">
+              <div class="k">알베도 불변(a·b) / 정반사 결합(a^b)</div>
+              <div class="v green" id="stOrgAlbedo">--</div>
+            </div>
+            <div class="stat-card">
+              <div class="k">시차 깊이 / 줌 선명도 / 동적결합</div>
+              <div class="v" id="stOrgPhysics">--</div>
+            </div>
+            <div class="stat-card">
+              <div class="k">S0 척추 기어 공명 / 연산 절감</div>
+              <div class="v amber" id="stOrgSpine">--</div>
+            </div>
+            <div class="stat-card">
+              <div class="k">최근 반사실 Surprise 오차</div>
+              <div class="v green" id="stOrgSurprise">--</div>
+            </div>
+          </div>
+          <pre id="orgJournalPre">자율 탐구 일지가 여기에 실시간으로 누적됩니다...</pre>
         </div>
       </div>
 
-      <div class="panel">
-        <h2>로터 결합 연산 최적화 실측 증명</h2>
-        <div class="stat-grid">
-          <div class="stat-card">
-            <div class="k">Static Ice 정점 (CPU 불변)</div>
-            <div class="v" id="stVerts">--</div>
+      <!-- TAB 1: Manual Real 4K/8K File Inspection (Optional On-Demand) -->
+      <div id="tabReal4k" class="ws-pane">
+        <div class="panel">
+          <h2>
+            <span>실제 4K/8K·영상·오디오 수동 검사</span>
+            <span class="sub-meta">1:1 무축소 중심와</span>
+          </h2>
+          <div class="row">
+            <button id="btnRealUpload" type="button" class="primary">파일 업로드 (4K/8K·MP4·WAV)</button>
+            <input id="inpRealMedia" type="file" accept="image/*,video/*,audio/*" style="display:none;" />
+            <button id="btnRealReset" type="button">기억 초기화</button>
           </div>
-          <div class="stat-card">
-            <div class="k">CPU 정점 재계산 횟수</div>
-            <div class="v green" id="stMutations">0 (고정 얼음)</div>
+          <div class="row">
+            <button id="btnRealSmplElysia4k" type="button" class="capture">엘리시아 4K</button>
+            <button id="btnRealSmplBg4k" type="button" class="capture">온실 배경 4K</button>
+            <button id="btnRealSmplApple" type="button">사과</button>
+            <button id="btnRealSmplCharA" type="button">인물 A</button>
+            <button id="btnRealSmplCharB" type="button">인물 B</button>
           </div>
-          <div class="stat-card">
-            <div class="k">로터 결합 속도 향상</div>
-            <div class="v amber" id="stSpeedup">--</div>
+          <div style="display:grid;grid-template-columns:1.35fr 1fr;gap:10px;margin-bottom:10px;align-items:start;">
+            <div style="text-align:center;">
+              <div id="realOverviewWrap" style="position:relative;display:inline-block;width:100%;border-radius:8px;overflow:hidden;border:1px solid var(--hairline);background:#070c15;cursor:crosshair;">
+                <img id="imgRealOverview" alt="실제 원본 프리뷰" decoding="async" referrerpolicy="no-referrer" style="width:100%;display:block;max-height:170px;object-fit:contain;" />
+                <canvas id="cvsRealOverlay" width="320" height="180" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;"></canvas>
+              </div>
+              <div style="font-size:10.5px;color:var(--muted);margin-top:3px;">클릭 = 1:1 초점 이동</div>
+            </div>
+            <div style="text-align:center;">
+              <img id="imgRealFovea" alt="1:1 원해상도 중심와 크롭" decoding="async" referrerpolicy="no-referrer" style="width:100%;max-width:136px;aspect-ratio:1/1;border-radius:8px;border:1px solid rgba(56,189,248,0.45);background:#070c15;object-fit:contain;image-rendering:pixelated;" />
+              <div style="font-size:10.5px;color:var(--accent);margin-top:3px;">S1 1:1 원해상도</div>
+            </div>
           </div>
-          <div class="stat-card">
-            <div class="k">실시간 프레임 / 모터 연산</div>
-            <div class="v green" id="stFps">--</div>
+          <div style="margin-bottom:9px;">
+            <canvas id="cvsRealAudio" width="340" height="44" style="width:100%;height:44px;border-radius:8px;border:1px solid var(--hairline);background:#070d17;display:block;"></canvas>
+            <div id="lblRealAudio" style="font-size:10.5px;color:var(--muted);margin-top:3px;">실제 오디오 PCM 스펙트럼 대기 중...</div>
           </div>
+          <div style="display:flex;gap:7px;margin-bottom:9px;">
+            <input id="inpRealLabel" type="text" maxlength="48" placeholder="선택: 대상 이름 입력 (예: 엘리시아, 온실...)" style="flex:1;padding:7px 9px;border-radius:8px;border:1px solid var(--hairline);background:var(--surface-inset);color:var(--text);font-size:12px;" />
+            <button id="btnRealTeach" type="button" class="primary">이름 연결</button>
+          </div>
+          <div class="stat-grid">
+            <div class="stat-card"><div class="k">원본 해상도 / 절감</div><div class="v green" id="stRealRes">--</div></div>
+            <div class="stat-card"><div class="k">S3 대비 / 프레임</div><div class="v" id="stRealS3">--</div></div>
+            <div class="stat-card"><div class="k">인식 / 신규성</div><div class="v amber" id="stRealRecog">--</div></div>
+            <div class="stat-card"><div class="k">실세계 기억 / 복사</div><div class="v green" id="stRealMem">--</div></div>
+          </div>
+          <pre id="realMmPre">수동 파일 검사가 필요할 때만 열어 사용합니다.</pre>
         </div>
-        <pre id="benchPre">벤치마크 리포트 로딩 중...</pre>
+      </div>
+
+      <!-- TAB 2: Phase 11 4K Multi-Object Video Tracking + Phase 13 Curiosity Aperture -->
+      <div id="tabLiveAperture" class="ws-pane">
+        <div class="panel">
+          <h2>
+            <span>동적 4K 다중객체 1:1 추적 · 동사(Θ₁)</span>
+            <span class="sub-meta">병렬 무축소 중심와</span>
+          </h2>
+          <div class="row">
+            <button id="btnP11Demo" type="button" class="primary">4K 다중객체 데모</button>
+            <button id="btnP11UploadVid" type="button" class="capture">동영상 업로드</button>
+            <input id="inpP11Video" type="file" accept="video/mp4,video/webm,video/quicktime" style="display:none;" />
+            <button id="btnP11Reset" type="button">초기화</button>
+          </div>
+          <div style="position:relative;width:100%;border-radius:8px;overflow:hidden;border:1px solid var(--hairline);background:#070c15;margin-bottom:9px;">
+            <img id="imgP11Overview" alt="4K 다중 객체 추적 프리뷰" decoding="async" referrerpolicy="no-referrer" style="width:100%;display:block;max-height:175px;object-fit:contain;" />
+            <canvas id="cvsP11Overlay" width="420" height="236" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;"></canvas>
+          </div>
+          <div id="p11FoveaStrip" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:9px;"></div>
+          <div style="display:flex;gap:7px;margin-bottom:9px;">
+            <input id="inpP11Label" type="text" maxlength="48" placeholder="동사·법칙 이름 (예: 충돌반발, 추격...)" style="flex:1;padding:7px 9px;border-radius:8px;border:1px solid var(--hairline);background:var(--surface-inset);color:var(--text);font-size:12px;" />
+            <button id="btnP11Teach" type="button" class="primary">동사 학습</button>
+          </div>
+          <div class="stat-grid">
+            <div class="stat-card"><div class="k">4K 원본 / 절감</div><div class="v green" id="stP11Res">--</div></div>
+            <div class="stat-card"><div class="k">병렬 1:1 / 복사</div><div class="v" id="stP11Tracks">--</div></div>
+            <div class="stat-card"><div class="k">쌍별 관계 / 음향</div><div class="v amber" id="stP11Pairs">--</div></div>
+            <div class="stat-card"><div class="k">인식된 동사·법칙</div><div class="v green" id="stP11Verb">--</div></div>
+          </div>
+          <pre id="p11Pre">4K 다중객체 병렬 1:1 추적 대기 중...</pre>
+        </div>
+
+        <div class="panel">
+          <h2>
+            <span>0000→1 휴면 개구부 · 무응답 자율전환 검증</span>
+          </h2>
+          <div class="row">
+            <button id="btnP13SampleTick" type="button" class="capture">샘플 변화 틱</button>
+            <button id="btnP13NoReply" type="button">무응답 자율전환</button>
+            <button id="btnP13Reset" type="button">초기화</button>
+          </div>
+          <div class="stat-grid">
+            <div class="stat-card"><div class="k">캐리어 / 0000 절감</div><div class="v green" id="stP13Carrier">--</div></div>
+            <div class="stat-card"><div class="k">변화량 (Δvis/Δaud)</div><div class="v" id="stP13Delta">--</div></div>
+            <div class="stat-card"><div class="k">Surprise / Θ₁·Θ₂</div><div class="v amber" id="stP13Theta">--</div></div>
+            <div class="stat-card"><div class="k">기억 / 잠정 클러스터</div><div class="v green" id="stP13Mem">--</div></div>
+          </div>
+          <pre id="p13Pre">0000→1 휴면 개구부 대기 중...</pre>
+        </div>
+      </div>
+
+      <!-- TAB 3: 4D Motor Camera & Optical Dials -->
+      <div id="tabCamera" class="ws-pane">
+        <div class="panel">
+          <h2>4D 로터 카메라 · 태양광 · 단면 다이얼</h2>
+          <div class="row">
+            <button id="shotStd" type="button" class="active">표준 52°</button>
+            <button id="shotWide" type="button">광각 78°</button>
+            <button id="shotTele" type="button">망원 32°</button>
+            <button id="btnToggleOrbs" type="button">3D 로터 오브 (꺼짐)</button>
+            <button id="btnToggleOrbitArc" type="button">4D 궤적</button>
+            <button id="btnCapturePng" type="button" class="capture">PNG 저장</button>
+          </div>
+          <div class="dial"><label><span>초점 광학 줌 스케일 (Focus Zoom)</span><strong id="lblFocusZoom">1.00×</strong></label><input id="rngFocusZoom" type="range" min="0.50" max="4.00" step="0.05" value="1.00" /></div>
+          <div class="dial"><label><span>주변시야 주의감쇠 강도 (Peripheral Falloff)</span><strong id="lblPeriphAmt">82%</strong></label><input id="rngPeriphAmt" type="range" min="0" max="100" step="2" value="82" /></div>
+          <div class="dial"><label><span>시야광각 (Camera FOV)</span><strong id="lblFov">52.0°</strong></label><input id="rngFov" type="range" min="26" max="98" step="0.5" value="52" /></div>
+          <div class="dial"><label><span>카메라 좌우 공전 (Yaw Rotor)</span><strong id="lblYaw">0.0°</strong></label><input id="rngYaw" type="range" min="-48" max="48" step="0.5" value="0" /></div>
+          <div class="dial"><label><span>카메라 상하 각도 (Pitch Rotor)</span><strong id="lblPitch">0.0°</strong></label><input id="rngPitch" type="range" min="-28" max="28" step="0.5" value="0" /></div>
+          <div class="dial"><label><span>카메라 거리 (Dolly)</span><strong id="lblDist">2.25</strong></label><input id="rngDist" type="range" min="1.45" max="4.20" step="0.02" value="2.25" /></div>
+          <div class="dial"><label><span>4D 로터 운동 속도</span><strong id="lblSpeed">1.00×</strong></label><input id="rngSpeed" type="range" min="0.0" max="2.6" step="0.05" value="1.0" /></div>
+          <div class="dial" style="margin-bottom:0;"><label><span>3D 태양광 방위각 (Sun Azimuth)</span><strong id="lblSun">38°</strong></label><input id="rngSun" type="range" min="-180" max="180" step="1" value="38" /></div>
+        </div>
+        <div class="panel">
+          <h2>실시간 듀얼-쿼터니언 모터 대수 (CPU 변형 0)</h2>
+          <pre id="motorStatePre">M_view = M_cam† ⊗ M_parent ⊗ M_local 계산 중...</pre>
+        </div>
+      </div>
+
+      <!-- TAB 4: Spine & Cognitive Verification -->
+      <div id="tabCognition" class="ws-pane">
+        <div class="panel">
+          <h2>단일 12노드 척추 (기어·4-Gate·격리·접합)</h2>
+          <div class="btn-row">
+            <button id="btnRelHomeo" type="button" class="primary">항상성 Fold</button>
+            <button id="btnRelShock" type="button">충격 Isolate</button>
+            <button id="btnRelSlip" type="button">기어 재정렬</button>
+            <button id="btnRelStitch" type="button">경계 접합</button>
+          </div>
+          <div class="stat-grid">
+            <div class="stat-card"><div class="k">연산 절감 / 물리복사</div><div class="v green" id="stRelSavings">--</div></div>
+            <div class="stat-card"><div class="k">기어 공명 / 최대 슬립</div><div class="v" id="stRelGear">--</div></div>
+            <div class="stat-card"><div class="k">격리 / 알베도 Ice 오차</div><div class="v amber" id="stRelIso">--</div></div>
+            <div class="stat-card"><div class="k">경계 접합 (ΔL / Seam)</div><div class="v green" id="stRelStitch">--</div></div>
+          </div>
+          <pre id="relSpinePre">단일 척추 검증 대기 중...</pre>
+        </div>
+
+        <div class="panel">
+          <h2>
+            <span>Step 4–8 통합 검증 실행</span>
+            <button id="btnStep4Saccade" type="button" class="primary">나이테 프리즘 검증</button>
+          </h2>
+          <div class="btn-row">
+            <button id="btnS5Meso" type="button">Step 5 배열붕괴</button>
+            <button id="btnS6Dual" type="button">Step 6 이중관측</button>
+            <button id="btnS8Full" type="button">Step 8 멀티모달</button>
+          </div>
+          <pre id="stepVerifyPre">척추·나이테·이중관측·멀티모달 검증 버튼을 눌러 확인할 수 있습니다.</pre>
+        </div>
       </div>
     </div>
-  </div>
+  </aside>
 
   <script>
     // =========================================================================
-    // 1. Pure 8-Float Dual-Quaternion Motor4D Algebra (JS mirrors Python PGA!)
-    //    Rotor Composition IS the Computation — ZERO vertex loops on CPU!
+    // 1. Pure 8-Float Dual-Quaternion Motor4D Algebra (Static Ice: 0 CPU Vertex Loops)
     // =========================================================================
     function qMul(a, b) {
       return [
@@ -296,18 +805,9 @@
     }
     function motorCompose(p, l) {
       const rOut = qMul(p.r, l.r);
-      let dOut;
-      if (Math.abs(p.s - 1.0) < 1e-7) {
-        const a = qMul(p.r, l.d);
-        const b = qMul(p.d, l.r);
-        dOut = [a[0]+b[0], a[1]+b[1], a[2]+b[2], a[3]+b[3]];
-      } else {
-        const tp = motorTrans(p), tl = motorTrans(l);
-        const rtl = qRot(p.r, tl);
-        const tOut = [p.s*rtl[0]+tp[0], p.s*rtl[1]+tp[1], p.s*rtl[2]+tp[2]];
-        const dq = qMul([0, tOut[0], tOut[1], tOut[2]], rOut);
-        dOut = [0.5*dq[0], 0.5*dq[1], 0.5*dq[2], 0.5*dq[3]];
-      }
+      const a = qMul(p.r, l.d);
+      const b = qMul(p.d, l.r);
+      const dOut = [a[0]+b[0], a[1]+b[1], a[2]+b[2], a[3]+b[3]];
       return { r: rOut, d: dOut, s: p.s * l.s };
     }
     function motorReverse(m) {
@@ -325,11 +825,6 @@
         motorFromAxisAngle([0,0,1], roll)
       );
     }
-    function motorFromSpin(omega, t) {
-      const mag = Math.hypot(omega[0], omega[1], omega[2]);
-      if (mag < 1e-9) return motorId();
-      return motorFromAxisAngle([omega[0]/mag, omega[1]/mag, omega[2]/mag], mag * t);
-    }
     function makePerspective(fovDeg, aspect, near, far) {
       const f = 1.0 / Math.tan((fovDeg * Math.PI / 180) * 0.5);
       const nf = 1.0 / (near - far);
@@ -342,31 +837,51 @@
     }
 
     // =========================================================================
-    // 2. Native WebGL2 GPU Dual-Quaternion Motor Shaders (Zero External Deps)
+    // 2. Full-Viewport WebGL2 Real-4K Panoramic Relief + 4D Orbital Rotor Stage
     // =========================================================================
-    const canvas = document.getElementById('glCanvas');
-    const gl = canvas.getContext('webgl2', { antialias: true, preserveDrawingBuffer: true });
+    const WORLD_ENVS = {
+      conservatory_4k: {
+        label: '유리 온실 4K',
+        fastUrl: '/static/assets/elysia/4k/conservatory_bg_1280.webp',
+        fullUrl: '/static/assets/elysia/4k/conservatory_bg_4k.webp',
+      },
+      serene_4k: {
+        label: '엘리시아 정적 4K',
+        fastUrl: '/static/assets/elysia/4k/scene_serene_1280.webp',
+        fullUrl: '/static/assets/elysia/4k/scene_serene_4k.webp',
+      },
+      warm_smile_4k: {
+        label: '온실 미소 4K',
+        fastUrl: '/static/assets/elysia/4k/scene_warm_smile_1280.webp',
+        fullUrl: '/static/assets/elysia/4k/scene_warm_smile_4k.webp',
+      },
+      deep_thought_4k: {
+        label: '깊은 사유 4K',
+        fastUrl: '/static/assets/elysia/4k/scene_deep_thought_1280.webp',
+        fullUrl: '/static/assets/elysia/4k/scene_deep_thought_4k.webp',
+      },
+    };
+    const WORLD_ENV_KEYS = Object.keys(WORLD_ENVS);
 
-    const VS_MOTOR = `#version 300 es
+    const glCanvas = document.getElementById('glCanvas');
+    const overlayCanvas = document.getElementById('focusOverlayCanvas');
+    const ovCtx = overlayCanvas.getContext('2d');
+    const gl = glCanvas.getContext('webgl2', { antialias: true, preserveDrawingBuffer: true, alpha: false });
+
+    const VS_RELIEF = `#version 300 es
       layout(location=0) in vec3 aPos;
-      layout(location=1) in vec3 aNrm;
-      layout(location=2) in vec3 aCol;
-
-      uniform vec4 uMotorR;   // Rotation Rotor [w, x, y, z]
-      uniform vec4 uMotorD;   // Dual Translation Part [w, x, y, z]
-      uniform float uMotorS;  // Uniform Scale Rotor
-      uniform mat4 uProj;     // Camera FOV Cross-Section Frustum
-
-      out vec3 vNrmView;
-      out vec3 vCol;
+      layout(location=1) in vec2 aUv;
+      uniform vec4 uMotorR;
+      uniform vec4 uMotorD;
+      uniform float uMotorS;
+      uniform mat4 uProj;
+      out vec2 vUv;
       out vec3 vPosView;
-
       vec3 qrot(vec4 q, vec3 v) {
         vec3 t = 2.0 * cross(q.yzw, v);
         return v + q.x * t + cross(q.yzw, t);
       }
-
-      vec3 motorTranslation(vec4 r, vec4 d) {
+      vec3 motorTrans(vec4 r, vec4 d) {
         vec4 rc = vec4(r.x, -r.y, -r.z, -r.w);
         return 2.0 * vec3(
           d.x*rc.y + d.y*rc.x + d.z*rc.w - d.w*rc.z,
@@ -374,63 +889,163 @@
           d.x*rc.w + d.y*rc.z - d.z*rc.y + d.w*rc.x
         );
       }
-
       void main() {
-        // Pure GPU Dual-Quaternion Motor Sandwich: v' = s * (R v R†) + t
-        vec3 t = motorTranslation(uMotorR, uMotorD);
-        vec3 pView = qrot(uMotorR, aPos * uMotorS) + t;
-        vec3 nView = normalize(qrot(uMotorR, aNrm));
-
+        // Pure zero-distortion Static Ice plane (ZERO luminance vertex warping!)
+        vec3 pView = qrot(uMotorR, aPos * uMotorS) + motorTrans(uMotorR, uMotorD);
+        vUv = aUv;
         vPosView = pView;
-        vNrmView = nView;
-        vCol = aCol;
         gl_Position = uProj * vec4(pView, 1.0);
       }
     `;
 
-    const FS_MOTOR = `#version 300 es
+    const FS_RELIEF = `#version 300 es
       precision highp float;
-      in vec3 vNrmView;
-      in vec3 vCol;
+      in vec2 vUv;
       in vec3 vPosView;
-
+      uniform sampler2D uTex;
       uniform vec3 uSunView;
-      uniform float uIsSphere;
-
+      uniform vec2 uFocusUv;
+      uniform float uFocusZoom;
+      uniform vec3 uRingRadii;
+      uniform float uPeriphAttn;
+      uniform float uHasMipmap;
       out vec4 fragColor;
 
+      vec3 sampleStageLod(vec2 uv, float lod) {
+        vec2 cUv = clamp(uv, vec2(0.001), vec2(0.999));
+        if (uHasMipmap > 0.5) {
+          return textureLod(uTex, cUv, lod).rgb;
+        }
+        // Lightweight 5-tap peripheral softness fallback for live webcam stream
+        float rad = lod * 0.0028;
+        if (rad < 0.0005) return texture(uTex, cUv).rgb;
+        vec3 s = texture(uTex, cUv).rgb * 0.36;
+        s += texture(uTex, clamp(cUv + vec2( rad,  rad), 0.001, 0.999)).rgb * 0.16;
+        s += texture(uTex, clamp(cUv + vec2(-rad,  rad), 0.001, 0.999)).rgb * 0.16;
+        s += texture(uTex, clamp(cUv + vec2( rad, -rad), 0.001, 0.999)).rgb * 0.16;
+        s += texture(uTex, clamp(cUv + vec2(-rad, -rad), 0.001, 0.999)).rgb * 0.16;
+        return s;
+      }
+
+      void main() {
+        // Aspect-corrected radial distance from active foveal center (16:9 exact space)
+        float stageAspect = 16.0 / 9.0;
+        vec2 deltaUv = vUv - uFocusUv;
+        float r = length(vec2(deltaUv.x * stageAspect, deltaUv.y));
+
+        float r0 = uRingRadii.x;
+        float r1 = uRingRadii.y;
+        float r2 = uRingRadii.z;
+
+        // Multi-scale peripheral LOD ladder (Stage 1 Phase-Transition Optics):
+        // R0 = 0.0 (Native 4K 1:1 / Zoom), R1 = 1/2 (LOD 1.25), R2 = 1/4 (LOD 2.55), R3 = 1/16 (LOD 3.70)
+        float t1 = smoothstep(r0, r1, r);
+        float t2 = smoothstep(r1, r2, r);
+        float t3 = smoothstep(r2, r2 * 1.65, r);
+
+        // When zooming out (uFocusZoom < 0.85), lift peripheral attenuation so whole scene enters sharply in 1 glance
+        float zoomAttnGate = smoothstep(0.55, 0.95, uFocusZoom);
+        float attn = clamp(uPeriphAttn * zoomAttnGate, 0.0, 1.0);
+        float lod = (t1 * 1.25 + t2 * 1.30 + t3 * 1.15) * attn;
+
+        // Peripheral unwarped structural field (zero geometric distortion!)
+        vec3 periphCol = sampleStageLod(vUv, lod);
+
+        // Subtle human peripheral attention falloff (calmer chroma & luminance outside R0 while preserving full structural layout)
+        float pLuma = dot(periphCol, vec3(0.299, 0.587, 0.114));
+        float chromaDrop = (t1 * 0.10 + t2 * 0.18 + t3 * 0.16) * attn;
+        float lumaDrop = (t1 * 0.04 + t2 * 0.09 + t3 * 0.11) * attn;
+        periphCol = mix(periphCol, vec3(pLuma), chromaDrop) * (1.0 - lumaDrop);
+
+        // In-place optical foveal lens inside Ring 0 (true native 4K LOD 0 at 1.0x..4.0x zoom!)
+        vec3 albedo = periphCol;
+        if (uFocusZoom > 1.02) {
+          float lensMask = 1.0 - smoothstep(r0 - 0.008, r0 + 0.008, r);
+          if (lensMask > 0.001) {
+            vec2 zoomUv = uFocusUv + deltaUv / uFocusZoom;
+            vec3 foveaCol = sampleStageLod(zoomUv, 0.0);
+            albedo = mix(periphCol, foveaCol, lensMask);
+          }
+        } else {
+          // At <= 1.0x, Ring 0 stays pure unscaled native 4K LOD 0 with zero boundary step
+          float foveaMask = 1.0 - smoothstep(r0 * 0.85, r0 * 1.08, r);
+          if (foveaMask > 0.001) {
+            albedo = mix(periphCol, sampleStageLod(vUv, 0.0), foveaMask);
+          }
+        }
+
+        // Smooth macro atmospheric sheen (a^b) coupled to 3D Sun azimuth without smearing fine details
+        vec3 L = normalize(uSunView);
+        vec2 centered = (vUv - 0.5) * 2.0;
+        float sunSweep = clamp(dot(centered, L.xy) * 0.10 + 0.03 * L.z, -0.07, 0.09);
+        vec3 rgb = albedo * (1.0 + sunSweep * 0.45) + vec3(1.0, 0.97, 0.92) * max(sunSweep, 0.0) * 0.12;
+        fragColor = vec4(clamp(rgb, 0.0, 1.0), 1.0);
+      }
+    `;
+
+    const VS_ORB = `#version 300 es
+      layout(location=0) in vec3 aPos;
+      layout(location=1) in vec3 aNrm;
+      uniform vec4 uMotorR;
+      uniform vec4 uMotorD;
+      uniform float uMotorS;
+      uniform mat4 uProj;
+      out vec3 vNrmView;
+      out vec3 vPosView;
+      vec3 qrot(vec4 q, vec3 v) {
+        vec3 t = 2.0 * cross(q.yzw, v);
+        return v + q.x * t + cross(q.yzw, t);
+      }
+      vec3 motorTrans(vec4 r, vec4 d) {
+        vec4 rc = vec4(r.x, -r.y, -r.z, -r.w);
+        return 2.0 * vec3(
+          d.x*rc.y + d.y*rc.x + d.z*rc.w - d.w*rc.z,
+          d.x*rc.z - d.y*rc.w + d.z*rc.x + d.w*rc.y,
+          d.x*rc.w + d.y*rc.z - d.z*rc.y + d.w*rc.x
+        );
+      }
+      void main() {
+        vec3 pView = qrot(uMotorR, aPos * uMotorS) + motorTrans(uMotorR, uMotorD);
+        vPosView = pView;
+        vNrmView = normalize(qrot(uMotorR, aNrm));
+        gl_Position = uProj * vec4(pView, 1.0);
+      }
+    `;
+
+    const FS_ORB = `#version 300 es
+      precision highp float;
+      in vec3 vNrmView;
+      in vec3 vPosView;
+      uniform vec3 uSunView;
+      uniform vec3 uBaseCol;
+      uniform sampler2D uTex;
+      out vec4 fragColor;
       void main() {
         vec3 N = normalize(vNrmView);
+        vec3 V = normalize(-vPosView);
         vec3 L = normalize(uSunView);
-        float ndotl = dot(N, L);
-        vec3 rgb;
-        if (uIsSphere > 0.5) {
-          vec3 V = normalize(-vPosView);
-          vec3 H = normalize(L + V);
-          float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.48;
-          float rim = pow(1.0 - max(dot(N, V), 0.0), 2.5) * 0.25;
-          float shade = 0.42 + 0.68 * max(ndotl, 0.0);
-          rgb = vCol * shade + vec3(spec) + vec3(0.25, 0.72, 1.0) * rim;
-        } else {
-          float shade = 0.78 + 0.28 * clamp(ndotl, -0.25, 1.0);
-          rgb = vCol * shade;
-        }
-        fragColor = vec4(clamp(rgb, 0.0, 1.0), 1.0);
+        vec3 H = normalize(L + V);
+        vec3 R = reflect(-V, N);
+        vec2 envUv = clamp(R.xy * 0.45 + 0.5, 0.02, 0.98);
+        vec3 envRefl = texture(uTex, envUv).rgb;
+        float ndl = max(dot(N, L), 0.0);
+        float spec = pow(max(dot(N, H), 0.0), 48.0) * 0.72;
+        float fres = pow(1.0 - max(dot(N, V), 0.0), 2.8);
+        vec3 rgb = mix(uBaseCol * (0.35 + 0.65 * ndl), envRefl, 0.52 + 0.38 * fres) + vec3(spec);
+        fragColor = vec4(clamp(rgb, 0.0, 1.0), 0.94);
       }
     `;
 
     const VS_LINE = `#version 300 es
       layout(location=0) in vec3 aPos;
-      layout(location=1) in vec3 aCol;
       uniform vec4 uMotorR;
       uniform vec4 uMotorD;
       uniform mat4 uProj;
-      out vec3 vCol;
       vec3 qrot(vec4 q, vec3 v) {
         vec3 t = 2.0 * cross(q.yzw, v);
         return v + q.x * t + cross(q.yzw, t);
       }
-      vec3 motorTranslation(vec4 r, vec4 d) {
+      vec3 motorTrans(vec4 r, vec4 d) {
         vec4 rc = vec4(r.x, -r.y, -r.z, -r.w);
         return 2.0 * vec3(
           d.x*rc.y + d.y*rc.x + d.z*rc.w - d.w*rc.z,
@@ -439,19 +1054,17 @@
         );
       }
       void main() {
-        vec3 pView = qrot(uMotorR, aPos) + motorTranslation(uMotorR, uMotorD);
-        vCol = aCol;
+        vec3 pView = qrot(uMotorR, aPos) + motorTrans(uMotorR, uMotorD);
         gl_Position = uProj * vec4(pView, 1.0);
       }
     `;
     const FS_LINE = `#version 300 es
       precision highp float;
-      in vec3 vCol;
       out vec4 fragColor;
-      void main() { fragColor = vec4(vCol, 0.85); }
+      void main() { fragColor = vec4(0.22, 0.75, 0.97, 0.36); }
     `;
 
-    function compile(type, src) {
+    function compileShader(type, src) {
       const sh = gl.createShader(type);
       gl.shaderSource(sh, src);
       gl.compileShader(sh);
@@ -460,138 +1073,275 @@
     }
     function makeProg(vs, fs) {
       const p = gl.createProgram();
-      gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
-      gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+      gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vs));
+      gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fs));
       gl.linkProgram(p);
       if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
       return p;
     }
 
-    const progMotor = makeProg(VS_MOTOR, FS_MOTOR);
+    const progRelief = makeProg(VS_RELIEF, FS_RELIEF);
+    const progOrb = makeProg(VS_ORB, FS_ORB);
     const progLine = makeProg(VS_LINE, FS_LINE);
 
-    // =========================================================================
-    // 3. Static Ice GPU Loader (Uploads ONCE — Never Mutated on CPU!)
-    // =========================================================================
-    let currentScene = 'inzoi_ue5';
-    let sceneManifest = null;
-    let gpuMeshes = {};
-    let orbitLineVAO = null, orbitLineCount = 0;
-    let totalIceVerts = 0, totalIceTris = 0;
+    // Build Immutable GPU Static Ice Geometry (Uploaded ONCE, 0 CPU mutations!)
+    let stageVao = null, stageIdxCount = 0;
+    let orbVao = null, orbIdxCount = 0;
+    let ringVao = null, ringCount = 0;
+    let totalIceVerts = 0;
 
-    async function loadStaticIceScene(sceneKey) {
-      currentScene = sceneKey;
-      document.getElementById('btnInzoi').classList.toggle('active', sceneKey === 'inzoi_ue5');
-      document.getElementById('btnNature').classList.toggle('active', sceneKey === 'forest_river');
-      document.getElementById('hudTop').textContent = `3D Static Ice 로딩 중 (${sceneKey})...`;
+    // Exact 16:9 Static Ice Plane Dimensions (Zero aspect/barrel distortion!)
+    const STAGE_H = 2.70;
+    const STAGE_W = STAGE_H * (16.0 / 9.0);
+    const STAGE_Z = -0.60;
 
-      const manRes = await fetch(`/api/rotor-world-4d/manifest?scene=${encodeURIComponent(sceneKey)}`);
-      sceneManifest = await manRes.json();
-      const binRes = await fetch(`/api/rotor-world-4d/bin?scene=${encodeURIComponent(sceneKey)}`);
-      const binBuf = await binRes.arrayBuffer();
+    function buildStaticIceGeometry() {
+      // 1. Exact 16:9 Planar 4K Static Ice Stage (Zero warping, 100% pixel-faithful geometry!)
+      const hw = STAGE_W * 0.5;
+      const hh = STAGE_H * 0.5;
+      const verts = [
+        -hw,  hh, STAGE_Z, 0.0, 0.0,
+         hw,  hh, STAGE_Z, 1.0, 0.0,
+        -hw, -hh, STAGE_Z, 0.0, 1.0,
+         hw, -hh, STAGE_Z, 1.0, 1.0,
+      ];
+      const idxs = [0, 2, 1, 1, 2, 3];
+      stageVao = gl.createVertexArray();
+      gl.bindVertexArray(stageVao);
+      const vb = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
+      const ib = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idxs), gl.STATIC_DRAW);
+      stageIdxCount = idxs.length;
+      totalIceVerts = 4;
 
-      // Free old GPU buffers
-      for (const k of Object.keys(gpuMeshes)) {
-        gl.deleteVertexArray(gpuMeshes[k].vao);
-        gl.deleteBuffer(gpuMeshes[k].vbo);
-        gl.deleteBuffer(gpuMeshes[k].ibo);
-      }
-      gpuMeshes = {};
-      totalIceVerts = 0;
-      totalIceTris = 0;
-
-      for (const [key, info] of Object.entries(sceneManifest.assets)) {
-        const vData = new Float32Array(binBuf, info.vertex_byte_offset, info.vertex_byte_length / 4);
-        const iData = new Uint32Array(binBuf, info.index_byte_offset, info.index_byte_length / 4);
-
-        const vao = gl.createVertexArray();
-        gl.bindVertexArray(vao);
-
-        const vbo = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-        gl.bufferData(gl.ARRAY_BUFFER, vData, gl.STATIC_DRAW);
-
-        // Interleaved: [px, py, pz, nx, ny, nz, r, g, b] = 9 floats = 36 bytes
-        gl.enableVertexAttribArray(0);
-        gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
-        gl.enableVertexAttribArray(1);
-        gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 36, 12);
-        gl.enableVertexAttribArray(2);
-        gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 36, 24);
-
-        const ibo = gl.createBuffer();
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, iData, gl.STATIC_DRAW);
-        gl.bindVertexArray(null);
-
-        gpuMeshes[key] = {
-          vao, vbo, ibo,
-          indexCount: info.index_count,
-          vertexCount: info.vertex_count,
-          kind: info.kind,
-        };
-        totalIceVerts += info.vertex_count;
-        totalIceTris += Math.floor(info.index_count / 3);
-      }
-
-      // Build immutable 4D orbital ring Static Ice line loop (around subject_3d!)
-      const orbNode = sceneManifest.nodes.find(n => n.node_id === 'orbital_sphere');
-      if (orbNode) {
-        const segs = 128;
-        const pts = new Float32Array(segs * 6);
-        for (let i = 0; i < segs; i++) {
-          const ang = (i / segs) * Math.PI * 2;
-          const ox = orbNode.orbit_radius * Math.cos(ang);
-          const oz = orbNode.orbit_radius * Math.sin(ang);
-          const oy = orbNode.orbit_radius * Math.sin(ang) * Math.sin(orbNode.orbit_inclination);
-          pts[i*6 + 0] = ox; pts[i*6 + 1] = oy; pts[i*6 + 2] = oz;
-          pts[i*6 + 3] = 0.30; pts[i*6 + 4] = 0.85; pts[i*6 + 5] = 1.0;
+      // 2. Refractive 3D Orbital Rotor Sphere (Static Ice UV Sphere)
+      const stacks = 24, slices = 32;
+      const sVerts = [], sIdxs = [];
+      for (let st = 0; st <= stacks; st++) {
+        const phi = (st / stacks) * Math.PI;
+        const sy = Math.cos(phi), sr = Math.sin(phi);
+        for (let sl = 0; sl <= slices; sl++) {
+          const th = (sl / slices) * Math.PI * 2;
+          const sx = sr * Math.cos(th), sz = sr * Math.sin(th);
+          sVerts.push(sx, sy, sz, sx, sy, sz);
         }
-        if (orbitLineVAO) gl.deleteVertexArray(orbitLineVAO);
-        orbitLineVAO = gl.createVertexArray();
-        gl.bindVertexArray(orbitLineVAO);
-        const lb = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, lb);
-        gl.bufferData(gl.ARRAY_BUFFER, pts, gl.STATIC_DRAW);
-        gl.enableVertexAttribArray(0);
-        gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
-        gl.enableVertexAttribArray(1);
-        gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
-        gl.bindVertexArray(null);
-        orbitLineCount = segs;
       }
+      for (let st = 0; st < stacks; st++) {
+        for (let sl = 0; sl < slices; sl++) {
+          const a = st * (slices + 1) + sl;
+          const b = a + slices + 1;
+          sIdxs.push(a, b, a + 1, a + 1, b, b + 1);
+        }
+      }
+      orbVao = gl.createVertexArray();
+      gl.bindVertexArray(orbVao);
+      const ovb = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, ovb);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(sVerts), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+      const oib = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, oib);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(sIdxs), gl.STATIC_DRAW);
+      orbIdxCount = sIdxs.length;
+      totalIceVerts += (stacks + 1) * (slices + 1);
 
-      document.getElementById('stVerts').textContent = `${totalIceVerts.toLocaleString()} (${totalIceTris.toLocaleString()} tris)`;
+      // 3. 4D Orbital Trajectory Line Loop
+      const segs = 128;
+      const rPts = new Float32Array(segs * 3);
+      for (let i = 0; i < segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        rPts[i * 3 + 0] = Math.cos(a) * 1.15;
+        rPts[i * 3 + 1] = Math.sin(a) * 0.28;
+        rPts[i * 3 + 2] = Math.sin(a) * 0.85;
+      }
+      ringVao = gl.createVertexArray();
+      gl.bindVertexArray(ringVao);
+      const rvb = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, rvb);
+      gl.bufferData(gl.ARRAY_BUFFER, rPts, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
+      ringCount = segs;
+      gl.bindVertexArray(null);
     }
 
-    async function loadBenchmarkReport() {
-      try {
-        const res = await fetch('/api/rotor-world-4d/report');
-        const rep = await res.json();
-        const b = rep.optimization_proof || {};
-        document.getElementById('stSpeedup').textContent = `${b.cpu_state_speedup_x || '--'}× 빠름`;
-        document.getElementById('benchPre').textContent = JSON.stringify({
-          rotor_ms_per_frame: b.rotor_composition_ms_per_frame,
-          naive_cpu_ms_per_frame: b.naive_cpu_vertex_ms_per_frame,
-          speedup_x: b.cpu_state_speedup_x,
-          geometric_max_err: b.geometric_equivalence_max_err,
-          causal_field: rep.causal_field_sync,
-          cuda_mp4_capture: rep.cuda_capture_benchmark,
-        }, null, 2);
-      } catch (e) {
-        document.getElementById('benchPre').textContent = '리포트 로딩 대기 중';
+    // Real 4K / Live Webcam GPU Texture Pipeline (Full Mipmaps + Anisotropic Filtering!)
+    const anisoExt = gl.getExtension('EXT_texture_filter_anisotropic')
+      || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic')
+      || gl.getExtension('MOZ_EXT_texture_filter_anisotropic');
+    const maxAniso = anisoExt ? Math.min(16, gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4) : 1;
+
+    const worldTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, worldTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    if (anisoExt) gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([14, 22, 38, 255]));
+
+    let currentScene = 'conservatory_4k';
+    let worldTextureReady = false;
+    let textureLoadToken = 0;
+    let activeNativeSourceImg = null; // Stores loaded native 3840x2160 image for TRUE 1:1 foveal loupe!
+
+    function uploadImageToWorldTex(imgEl, isVideoFrame = false) {
+      if (!gl || glContextLost) return;
+      gl.bindTexture(gl.TEXTURE_2D, worldTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, imgEl);
+      if (isVideoFrame) {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      } else {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        if (anisoExt) gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
       }
+      worldTextureReady = true;
+    }
+
+    function loadWorldEnvironment(sceneKey) {
+      const key = WORLD_ENVS[sceneKey] ? sceneKey : 'conservatory_4k';
+      currentScene = key;
+      const env = WORLD_ENVS[key];
+      const tok = ++textureLoadToken;
+      document.getElementById('tmScene').textContent = env.label;
+
+      const fastImg = new Image();
+      fastImg.decoding = 'async';
+      fastImg.onload = () => {
+        if (tok !== textureLoadToken || liveCamActive) return;
+        activeNativeSourceImg = fastImg;
+        uploadImageToWorldTex(fastImg, false);
+        // Progressively upgrade to native 3840x2160 4K WebP with full mipmaps!
+        const fullImg = new Image();
+        fullImg.decoding = 'async';
+        fullImg.onload = () => {
+          if (tok !== textureLoadToken || liveCamActive) return;
+          activeNativeSourceImg = fullImg;
+          uploadImageToWorldTex(fullImg, false);
+        };
+        fullImg.src = env.fullUrl;
+      };
+      fastImg.src = env.fastUrl;
     }
 
     // =========================================================================
-    // 4. Interactive Camera Cross-Section, FOV Dials & Mouse Rotor Control
+    // 3. Coupled Full-Viewport Camera / Motor / Gaze / Optical Zoom State
     // =========================================================================
-    let camYawDeg = 0.0, camPitchDeg = -4.0, camRollDeg = 0.0, camDist = 2.45;
-    let camFovDeg = 52.0, zNear = 0.15, timeSpeed = 1.0, sunAzDeg = 38.0;
-    let simTime = 0.0, playing = true, autoCam = true, showOrbitArc = true;
-    let dragging = false, lastX = 0, lastY = 0;
+    let camYawDeg = 0.0, camPitchDeg = 0.0, camDist = 2.25, camFovDeg = 52.0;
+    let timeSpeed = 1.0, sunAzDeg = 38.0;
+
+    // Autonomous motor & optical foveal zoom targets
+    let targetYaw = 0.0, targetPitch = 0.0, targetDist = 2.25, targetFov = 52.0;
+    let targetSpeed = 1.0, targetSun = 38.0;
+    let focusZoom = 1.0, targetFocusZoom = 1.0; // 0.5x Wide Whole-Field <-> 1.0x 1:1 <-> 4.0x 4K Micro
+    let peripheralAttnEnabled = true;
+    let peripheralAttnStrength = 0.82;
+    let showRotorOrbs = false; // Pure unobstructed 4K reality by default!
+    let lastCamMotor = motorFromTrans(0, 0, 2.25);
+
+    // In-Scene Concentric Scale-Ring Gaze + Structural Relational Layout State (Smoothed 60 FPS)
+    let visFx = 0.50, visFy = 0.46, visIris = 0.68;
+    let targetFx = 0.50, targetFy = 0.46, targetIris = 0.68;
+    let activeFocusCaption = '1차 상변환 · 다계층 스케일 시야 수렴 중';
+    let activeExperimentTag = 'INITIAL_SCAN';
+    let lastServerFoveaInfo = { sharpness: 0, specular: 0, contrast: 0 };
+    let lastRelationalAnchors = [];
+    let lastPhaseState = 'WATER_PHASE_SHIFT';
+
+    let autoExplore = true;
+    let showOrbitArc = false;
+    let simTime = 0.0;
+    let userManualHoldUntil = 0;
+    let dragging = false, pointerDown = false, movedDist = 0, lastX = 0, lastY = 0;
+
+    let liveCamActive = false;
+    let liveCamStream = null;
+    let liveAudioCtx = null;
+    let liveAnalyser = null;
+
+    const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let glContextLost = false;
+    let rafId = 0;
+    let lastFrameMs = performance.now();
+    let fpsSmooth = 60.0;
+    let uiTick = 0;
+
+    function computeIdealStageDistance(fovDeg, zoomScale) {
+      const vpAspect = Math.max(0.3, glCanvas.width / Math.max(1, glCanvas.height));
+      const tanHalf = Math.tan((fovDeg * Math.PI / 180) * 0.5);
+      const dFitH = (STAGE_H * 0.5) / tanHalf;
+      const dFitW = (STAGE_W * 0.5) / (tanHalf * vpAspect);
+      const dCover = Math.min(dFitH, dFitW) * 0.99;
+      const dContain = Math.max(dFitH, dFitW) * 1.03;
+      // Smoothly transition to full-scene contain overview when zooming out below 0.9x!
+      const wideBlend = Math.max(0, Math.min(1, (0.92 - zoomScale) / 0.36));
+      return (dCover + (dContain - dCover) * wideBlend) + STAGE_Z;
+    }
+
+    function computeRingRadiiUv(iris, zoomScale) {
+      // Scale ring radii smoothly: wide open in 0.5x overview, comfortable optical lens in 2x-4x zoom!
+      const zoomExpand = zoomScale < 1.0
+        ? (1.0 + (1.0 - zoomScale) * 0.72)
+        : (1.0 + Math.min(0.45, (zoomScale - 1.0) * 0.16));
+      const base = 0.84 + 0.24 * iris;
+      return [
+        Math.min(0.28, 0.125 * base * zoomExpand),
+        Math.min(0.48, 0.265 * base * zoomExpand),
+        Math.min(0.82, 0.460 * base * zoomExpand),
+      ];
+    }
+
+    function resizeCanvases() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
+      const w = Math.max(320, Math.floor(window.innerWidth * dpr));
+      const h = Math.max(240, Math.floor(window.innerHeight * dpr));
+      if (glCanvas.width !== w || glCanvas.height !== h) {
+        glCanvas.width = w;
+        glCanvas.height = h;
+      }
+      if (overlayCanvas.width !== window.innerWidth || overlayCanvas.height !== window.innerHeight) {
+        overlayCanvas.width = window.innerWidth;
+        overlayCanvas.height = window.innerHeight;
+      }
+    }
+    window.addEventListener('resize', resizeCanvases);
+    resizeCanvases();
+    camDist = targetDist = computeIdealStageDistance(camFovDeg, focusZoom);
+
+    function syncZoomPresetButtons() {
+      const presets = [
+        ['btnZoomWide', focusZoom <= 0.72],
+        ['btnZoom1x', focusZoom > 0.72 && focusZoom < 1.5],
+        ['btnZoom2x', focusZoom >= 1.5 && focusZoom < 2.8],
+        ['btnZoom35x', focusZoom >= 2.8],
+      ];
+      presets.forEach(([id, isActive]) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('active', isActive);
+      });
+      const zLbl = document.getElementById('tmZoom');
+      if (zLbl) {
+        const tag = focusZoom <= 0.72 ? '광역' : (focusZoom < 1.15 ? '1:1' : '확대');
+        zLbl.textContent = `${focusZoom.toFixed(2)}× (${tag})`;
+      }
+    }
 
     function syncDials() {
+      document.getElementById('rngFocusZoom').value = focusZoom;
+      document.getElementById('lblFocusZoom').textContent = `${focusZoom.toFixed(2)}×`;
+      document.getElementById('rngPeriphAmt').value = Math.round(peripheralAttnStrength * 100);
+      document.getElementById('lblPeriphAmt').textContent = `${Math.round(peripheralAttnStrength * 100)}%`;
       document.getElementById('rngFov').value = camFovDeg;
       document.getElementById('lblFov').textContent = `${camFovDeg.toFixed(1)}°`;
       document.getElementById('rngYaw').value = camYawDeg;
@@ -600,256 +1350,1068 @@
       document.getElementById('lblPitch').textContent = `${camPitchDeg.toFixed(1)}°`;
       document.getElementById('rngDist').value = camDist;
       document.getElementById('lblDist').textContent = camDist.toFixed(2);
-      document.getElementById('rngNear').value = zNear;
-      document.getElementById('lblNear').textContent = zNear.toFixed(2);
       document.getElementById('rngSpeed').value = timeSpeed;
       document.getElementById('lblSpeed').textContent = `${timeSpeed.toFixed(2)}×`;
       document.getElementById('rngSun').value = sunAzDeg;
       document.getElementById('lblSun').textContent = `${sunAzDeg.toFixed(0)}°`;
+      syncZoomPresetButtons();
     }
 
-    document.getElementById('rngFov').addEventListener('input', e => { autoCam = false; camFovDeg = +e.target.value; updateAutoBtn(); syncDials(); });
-    document.getElementById('rngYaw').addEventListener('input', e => { autoCam = false; camYawDeg = +e.target.value; updateAutoBtn(); syncDials(); });
-    document.getElementById('rngPitch').addEventListener('input', e => { autoCam = false; camPitchDeg = +e.target.value; updateAutoBtn(); syncDials(); });
-    document.getElementById('rngDist').addEventListener('input', e => { autoCam = false; camDist = +e.target.value; updateAutoBtn(); syncDials(); });
-    document.getElementById('rngNear').addEventListener('input', e => { zNear = +e.target.value; syncDials(); });
-    document.getElementById('rngSpeed').addEventListener('input', e => { timeSpeed = +e.target.value; syncDials(); });
-    document.getElementById('rngSun').addEventListener('input', e => { sunAzDeg = +e.target.value; syncDials(); });
-
-    function updateAutoBtn() {
-      const b = document.getElementById('btnAutoCam');
-      b.textContent = `시네마틱 카메라 로터: ${autoCam ? 'ON' : 'OFF'}`;
-      b.classList.toggle('primary', autoCam);
+    // Exact Ray-Plane Projection from Screen Gaze (fx, fy) -> Native 4K Texture UV (u, v)
+    function screenGazeToStageUv(fx, fy) {
+      const aspect = Math.max(0.2, glCanvas.width / Math.max(1, glCanvas.height));
+      const tanHalf = Math.tan((camFovDeg * Math.PI / 180) * 0.5);
+      const ndcX = fx * 2.0 - 1.0;
+      const ndcY = 1.0 - fy * 2.0;
+      const dirView = [ndcX * aspect * tanHalf, ndcY * tanHalf, -1.0];
+      const dirW = qRot(lastCamMotor.r, dirView);
+      const camPos = motorTrans(lastCamMotor);
+      if (Math.abs(dirW[2]) < 1e-6) return [fx, fy];
+      const t = (STAGE_Z - camPos[2]) / dirW[2];
+      if (t <= 0) return [fx, fy];
+      const hitX = camPos[0] + t * dirW[0];
+      const hitY = camPos[1] + t * dirW[1];
+      const u = Math.max(0.0, Math.min(1.0, hitX / STAGE_W + 0.5));
+      const v = Math.max(0.0, Math.min(1.0, 0.5 - hitY / STAGE_H));
+      return [u, v];
     }
 
-    const wrap = document.getElementById('glWrap');
-    wrap.addEventListener('mousedown', e => {
-      if (e.button === 2 || e.shiftKey) {
-        autoCam = false; camYawDeg = 0; camPitchDeg = 0; camRollDeg = 0; camDist = 2.5; camFovDeg = 45;
-        updateAutoBtn(); syncDials(); return;
+    // =========================================================================
+    // 4. Clean Unobtrusive In-Place Concentric Optical Rings + Relational Layout Links (60 FPS!)
+    //    (Zero detached blocking loupe box — crisp 4K zoom renders directly inside R0 on GPU!)
+    // =========================================================================
+    function drawInSceneFocusLens() {
+      const W = overlayCanvas.width;
+      const H = overlayCanvas.height;
+      ovCtx.clearRect(0, 0, W, H);
+      if (W < 64 || H < 64) return;
+
+      const cx = visFx * W;
+      const cy = visFy * H;
+      const [r0Uv, r1Uv, r2Uv] = computeRingRadiiUv(visIris, focusZoom);
+      // Match the GPU shader's exact screen radii so reticle sits pixel-aligned on the optical lens rim!
+      const r0 = Math.max(36, r0Uv * H);
+      const r1 = Math.max(82, r1Uv * H);
+      const r2 = Math.max(150, r2Uv * H);
+
+      // 1. Subtle S4/S3 Structural Relational Layout Links (connects active focus to peripheral anchors)
+      if (Array.isArray(lastRelationalAnchors) && lastRelationalAnchors.length) {
+        ovCtx.save();
+        lastRelationalAnchors.forEach((lnk) => {
+          const ax = lnk.x * W;
+          const ay = lnk.y * H;
+          const alpha = Math.max(0.14, Math.min(0.42, (lnk.relation_strength || 0.25) * 0.55));
+          ovCtx.beginPath();
+          ovCtx.setLineDash([3, 5]);
+          ovCtx.moveTo(cx, cy);
+          ovCtx.lineTo(ax, ay);
+          ovCtx.strokeStyle = `rgba(148, 163, 184, ${alpha.toFixed(2)})`;
+          ovCtx.lineWidth = 1.0;
+          ovCtx.stroke();
+
+          ovCtx.setLineDash([]);
+          ovCtx.beginPath();
+          ovCtx.arc(ax, ay, 3.2, 0, Math.PI * 2);
+          ovCtx.fillStyle = `rgba(251, 191, 36, ${(alpha + 0.18).toFixed(2)})`;
+          ovCtx.fill();
+
+          ovCtx.font = '400 10px "IBM Plex Mono", monospace';
+          ovCtx.fillStyle = `rgba(226, 232, 240, ${(alpha + 0.25).toFixed(2)})`;
+          ovCtx.fillText(`${lnk.role} · 주의 ${Math.round((lnk.attention_weight || 0.16) * 100)}%`, ax + 7, ay + 3);
+        });
+        ovCtx.restore();
       }
-      dragging = true; autoCam = false; updateAutoBtn(); lastX = e.clientX; lastY = e.clientY;
-    });
-    window.addEventListener('mouseup', () => dragging = false);
-    window.addEventListener('mousemove', e => {
-      if (!dragging) return;
-      camYawDeg = Math.max(-55, Math.min(55, camYawDeg - (e.clientX - lastX) * 0.25));
-      camPitchDeg = Math.max(-35, Math.min(35, camPitchDeg - (e.clientY - lastY) * 0.22));
-      lastX = e.clientX; lastY = e.clientY;
-      syncDials();
-    });
-    wrap.addEventListener('wheel', e => {
-      e.preventDefault();
-      autoCam = false; updateAutoBtn();
-      camDist = Math.max(1.25, Math.min(4.40, camDist + e.deltaY * 0.0015));
-      syncDials();
-    }, { passive: false });
-    wrap.addEventListener('contextmenu', e => e.preventDefault());
 
-    function setPreset(yaw, pitch, roll, dist, fov, btnId) {
-      autoCam = false; updateAutoBtn();
-      camYawDeg = yaw; camPitchDeg = pitch; camRollDeg = roll; camDist = dist; camFovDeg = fov;
-      ['shotStd','shotWide','shotTele','shotUltra'].forEach(id => document.getElementById(id).classList.toggle('active', id === btnId));
-      syncDials();
+      // 2. Optical Eye Log-Polar Scale-Rotor Lattice (12 subtle radial spokes + concentric scale rings)
+      ovCtx.save();
+      ovCtx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+      ovCtx.lineWidth = 0.8;
+      for (let m = 0; m < 12; m++) {
+        const th = (Math.PI * 2 * m) / 12;
+        ovCtx.beginPath();
+        ovCtx.moveTo(cx + Math.cos(th) * r0, cy + Math.sin(th) * r0);
+        ovCtx.lineTo(cx + Math.cos(th) * r2, cy + Math.sin(th) * r2);
+        ovCtx.stroke();
+      }
+      ovCtx.restore();
+
+      // 3. Ring 2 (1/4 Periphery — Whisper-Thin Dashed Amber Arc)
+      ovCtx.save();
+      ovCtx.beginPath();
+      ovCtx.setLineDash([5, 7]);
+      ovCtx.arc(cx, cy, r2, 0, Math.PI * 2);
+      ovCtx.strokeStyle = 'rgba(251, 191, 36, 0.30)';
+      ovCtx.lineWidth = 1.0;
+      ovCtx.stroke();
+      ovCtx.restore();
+
+      // 3. Ring 1 (1/2 Parafovea — Crisp Subtle Sky-Blue Hairline)
+      ovCtx.beginPath();
+      ovCtx.arc(cx, cy, r1, 0, Math.PI * 2);
+      ovCtx.strokeStyle = 'rgba(56, 189, 248, 0.42)';
+      ovCtx.lineWidth = 1.1;
+      ovCtx.stroke();
+
+      // 4. Ring 0 (In-Place 4K Optical Focus Aperture — Emerald when zoomed/active, Sky when wide overview)
+      const isZoomed = focusZoom > 1.05;
+      const isWide = focusZoom < 0.85;
+      const r0Stroke = isZoomed ? 'rgba(52, 211, 153, 0.92)' : (isWide ? 'rgba(56, 189, 248, 0.72)' : 'rgba(52, 211, 153, 0.78)');
+      ovCtx.beginPath();
+      ovCtx.arc(cx, cy, r0, 0, Math.PI * 2);
+      ovCtx.strokeStyle = r0Stroke;
+      ovCtx.lineWidth = isZoomed ? 1.8 : 1.35;
+      ovCtx.stroke();
+
+      // Minimal precision reticle ticks on Ring 0 rim (zero center clutter!)
+      const tick = 7;
+      ovCtx.beginPath();
+      ovCtx.moveTo(cx - r0 - tick, cy); ovCtx.lineTo(cx - r0 + 4, cy);
+      ovCtx.moveTo(cx + r0 - 4, cy); ovCtx.lineTo(cx + r0 + tick, cy);
+      ovCtx.moveTo(cx, cy - r0 - tick); ovCtx.lineTo(cx, cy - r0 + 4);
+      ovCtx.moveTo(cx, cy + r0 - 4); ovCtx.lineTo(cx, cy + r0 + tick);
+      ovCtx.strokeStyle = r0Stroke;
+      ovCtx.lineWidth = 1.2;
+      ovCtx.stroke();
+
+      // Clean inline optical scale readout above Ring 0
+      ovCtx.font = '600 10.5px "IBM Plex Mono", monospace';
+      const zoomTag = isWide
+        ? `R0 · ${focusZoom.toFixed(2)}× 광역 전체시야`
+        : (isZoomed ? `R0 · ${focusZoom.toFixed(2)}× 4K 네이티브 확대` : `R0 · 1:1 4K 원해상도`);
+      const tw = ovCtx.measureText(zoomTag).width + 14;
+      const tx = Math.max(16, Math.min(W - tw - 16, cx - tw * 0.5));
+      const ty = Math.max(68, cy - r0 - 24);
+      ovCtx.fillStyle = 'rgba(5, 8, 16, 0.72)';
+      ovCtx.fillRect(tx, ty, tw, 19);
+      ovCtx.fillStyle = isZoomed ? '#34d399' : '#bae6fd';
+      ovCtx.fillText(zoomTag, tx + 7, ty + 13);
+
+      // Subtle tier markers on upper-right arc
+      ovCtx.font = '500 9.5px "IBM Plex Mono", monospace';
+      ovCtx.fillStyle = 'rgba(56, 189, 248, 0.75)';
+      ovCtx.fillText('R1 1/2', cx + r1 * 0.70, cy - r1 * 0.72);
+      ovCtx.fillStyle = 'rgba(251, 191, 36, 0.68)';
+      ovCtx.fillText('R2 1/4 주변', cx + r2 * 0.70, cy - r2 * 0.72);
     }
-    document.getElementById('shotStd').onclick = () => setPreset(0, 0, 0, 2.55, 45, 'shotStd');
-    document.getElementById('shotWide').onclick = () => setPreset(24, -8, -2.5, 2.30, 78, 'shotWide');
-    document.getElementById('shotTele').onclick = () => setPreset(-18, 5, 1.5, 2.85, 30, 'shotTele');
-    document.getElementById('shotUltra').onclick = () => setPreset(-26, -13, 4.0, 1.90, 94, 'shotUltra');
-    document.getElementById('btnAutoCam').onclick = () => { autoCam = !autoCam; updateAutoBtn(); };
-    document.getElementById('btnTogglePlay').onclick = e => {
-      playing = !playing;
-      e.target.textContent = `4D 시간 흐름: ${playing ? '재생 중' : '정지'}`;
-    };
-    document.getElementById('btnToggleOrbitArc').onclick = e => {
-      showOrbitArc = !showOrbitArc;
-      e.target.classList.toggle('active', showOrbitArc);
-    };
-    document.getElementById('btnInzoi').onclick = () => loadStaticIceScene('inzoi_ue5');
-    document.getElementById('btnNature').onclick = () => loadStaticIceScene('forest_river');
 
-    // Live Rotor-Frame PNG Capture & WebM Clip Recorder straight from Camera Cross-Section!
-    document.getElementById('btnCapturePng').onclick = () => {
-      const a = document.createElement('a');
-      a.download = `elysia_4d_rotor_frame_${currentScene}_fov${Math.round(camFovDeg)}.png`;
-      a.href = canvas.toDataURL('image/png');
-      a.click();
-    };
-    let recorder = null, recChunks = [];
-    document.getElementById('btnRecordClip').onclick = () => {
-      const btn = document.getElementById('btnRecordClip');
-      if (recorder && recorder.state === 'recording') {
-        recorder.stop();
-        btn.classList.remove('recording');
-        btn.classList.add('capture');
-        btn.textContent = '카메라 단면 영상 녹화 (WebM)';
+    // =========================================================================
+    // 5. Real-Time 60 FPS Full-Viewport Render Loop (GPU Motor4D + Focus Overlay)
+    // =========================================================================
+    function renderFrame(nowMs) {
+      if (document.hidden || glContextLost) {
+        rafId = 0;
         return;
       }
-      const stream = canvas.captureStream(30);
-      recChunks = [];
-      recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
-      recorder.ondataavailable = e => { if (e.data.size > 0) recChunks.push(e.data); };
-      recorder.onstop = () => {
-        const blob = new Blob(recChunks, { type: 'video/webm' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `elysia_4d_rotor_clip_${currentScene}.webm`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 3000);
-      };
-      recorder.start();
-      btn.classList.remove('capture');
-      btn.classList.add('recording');
-      btn.textContent = '녹화 중... (클릭하여 저장)';
-    };
-
-    // =========================================================================
-    // 5. Real-Time 60 FPS Render Loop (ONLY Motor Composition on CPU!)
-    // =========================================================================
-    let lastFrameMs = performance.now(), fpsSmooth = 60.0, uiTick = 0;
-
-    function frame(nowMs) {
-      requestAnimationFrame(frame);
+      rafId = requestAnimationFrame(renderFrame);
       const dt = Math.min((nowMs - lastFrameMs) * 0.001, 0.05);
       lastFrameMs = nowMs;
       if (dt > 0) fpsSmooth = fpsSmooth * 0.92 + (1.0 / dt) * 0.08;
-      if (!sceneManifest) return;
 
-      if (playing) simTime += dt * timeSpeed;
-      if (autoCam) {
-        camYawDeg = 24.0 * Math.sin(simTime * 0.55);
-        camPitchDeg = -7.0 * Math.sin(simTime * 0.35);
-        camRollDeg = 2.8 * Math.sin(simTime * 0.55);
-        camFovDeg = 56.0 + 26.0 * Math.sin(simTime * 0.48);
-        camDist = 2.40 - 0.32 * Math.sin(simTime * 0.48);
+      if (!prefersReducedMotion) simTime += dt * timeSpeed;
+
+      // Smoothly lerp Elysia's autonomous motor & optical zoom targets when user isn't overriding!
+      const allowAutoMotor = autoExplore && !dragging && nowMs > userManualHoldUntil;
+      const kMotor = prefersReducedMotion ? 1.0 : Math.min(1.0, dt * 3.0);
+      focusZoom += (targetFocusZoom - focusZoom) * kMotor;
+      if (allowAutoMotor) {
+        targetDist = computeIdealStageDistance(targetFov, focusZoom);
+        camYawDeg += (targetYaw - camYawDeg) * kMotor;
+        camPitchDeg += (targetPitch - camPitchDeg) * kMotor;
+        camFovDeg += (targetFov - camFovDeg) * kMotor;
+        camDist += (targetDist - camDist) * kMotor;
+        sunAzDeg += (targetSun - sunAzDeg) * kMotor;
+        timeSpeed += (targetSpeed - timeSpeed) * kMotor;
+      } else if (!dragging) {
+        // Keep stage distance smoothly adapted to zoom even during manual focus zoom!
+        const idealD = computeIdealStageDistance(camFovDeg, focusZoom);
+        camDist += (idealD - camDist) * Math.min(1.0, dt * 4.5);
       }
 
-      // ---- START: PURE MOTOR-ROTOR COMPOSITION (ZERO VERTEX LOOPS!) ----
+      // Smoothly glide in-scene concentric focus ring (S2/S1) onto Elysia's active gaze!
+      const kGaze = prefersReducedMotion ? 1.0 : Math.min(1.0, dt * 5.2);
+      visFx += (targetFx - visFx) * kGaze;
+      visFy += (targetFy - visFy) * kGaze;
+      visIris += (targetIris - visIris) * kGaze;
+
+      // Stream Live Webcam pixels directly onto the 4D GPU stage if active!
+      if (liveCamActive) {
+        const vid = document.getElementById('liveCamVideo');
+        if (vid && vid.readyState >= 2 && vid.videoWidth > 0) {
+          uploadImageToWorldTex(vid, true);
+        }
+      }
+
+      // Pure 8-Float Dual-Quaternion Motor4D Composition (ZERO vertex loops on CPU!)
       const mStart = performance.now();
-      let motorOps = 0;
-      const worldMotors = {};
-      for (const n of sceneManifest.nodes) {
-        let ox = 0, oy = 0, oz = 0;
-        if (n.orbit_radius > 1e-6) {
-          const ang = n.orbit_phase + n.orbit_freq * simTime;
-          ox = n.orbit_radius * Math.cos(ang);
-          oz = n.orbit_radius * Math.sin(ang);
-          oy = n.orbit_radius * Math.sin(ang) * Math.sin(n.orbit_inclination);
-        }
-        if (n.bob_amp > 1e-6) oy += n.bob_amp * Math.sin(n.bob_freq * simTime);
-        const swayY = n.sway_yaw_amp > 1e-6 ? n.sway_yaw_amp * Math.sin(n.sway_freq * simTime) : 0;
-
-        const baseM = { r: n.base_motor.r, d: n.base_motor.d, s: n.base_motor.s };
-        const mLocal = motorCompose(
-          motorCompose(
-            motorCompose(baseM, motorFromTrans(ox, oy, oz)),
-            motorFromAxisAngle([0,1,0], swayY)
-          ),
-          motorFromSpin(n.spin_omega, simTime)
-        );
-        motorOps += 3;
-
-        if (!n.parent_id) {
-          worldMotors[n.node_id] = mLocal;
-        } else {
-          worldMotors[n.node_id] = motorCompose(worldMotors[n.parent_id], mLocal);
-          motorOps += 1;
-        }
-      }
-
-      // Camera Motor M_cam & Inverse M_cam†
       const mCam = motorCompose(
-        motorCompose(
-          motorFromTrans(0, 0, 0.05),
-          motorFromEulerYXZ(camYawDeg * Math.PI / 180, camPitchDeg * Math.PI / 180, camRollDeg * Math.PI / 180)
-        ),
+        motorFromEulerYXZ(camYawDeg * Math.PI / 180, camPitchDeg * Math.PI / 180, 0),
         motorFromTrans(0, 0, camDist)
       );
+      lastCamMotor = mCam;
       const mCamInv = motorReverse(mCam);
-      motorOps += 3;
+      const mStageView = motorCompose(mCamInv, motorId());
 
-      const viewMotors = {};
-      for (const n of sceneManifest.nodes) {
-        if (n.asset_key) {
-          viewMotors[n.node_id] = motorCompose(mCamInv, worldMotors[n.node_id]);
-          motorOps += 1;
-        }
-      }
+      // Optional 3D orbiting refractive rotor bodies (off by default for 100% pure unobstructed 4K reality)
+      const ang1 = simTime * 0.72;
+      const orb1World = motorCompose(
+        motorFromTrans(Math.cos(ang1) * 1.15, Math.sin(ang1) * 0.28 + 0.08, Math.sin(ang1) * 0.45 + 0.25),
+        motorFromAxisAngle([0, 1, 0], simTime * 1.1)
+      );
+      orb1World.s = 0.20;
+      const mOrb1View = motorCompose(mCamInv, orb1World);
+
+      const ang2 = -simTime * 1.18 + 2.1;
+      const orb2World = motorCompose(
+        motorFromTrans(Math.cos(ang2) * 0.82, Math.cos(ang2 * 1.3) * 0.34 - 0.14, Math.sin(ang2) * 0.38 + 0.42),
+        motorFromAxisAngle([1, 0.5, 0], simTime * 1.4)
+      );
+      orb2World.s = 0.12;
+      const mOrb2View = motorCompose(mCamInv, orb2World);
       const cpuMotorMs = performance.now() - mStart;
-      // ---- END: PURE MOTOR-ROTOR COMPOSITION ----
 
-      // GPU Draw Pass (Upload only 8-float Motor uniforms -> Hardware Shader Sandwich!)
-      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.viewport(0, 0, glCanvas.width, glCanvas.height);
       gl.enable(gl.DEPTH_TEST);
-      gl.clearColor(0.03, 0.045, 0.085, 1.0);
+      gl.clearColor(0.02, 0.032, 0.062, 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-      const proj = makePerspective(camFovDeg, canvas.width / canvas.height, zNear, 14.0);
+      const proj = makePerspective(camFovDeg, glCanvas.width / glCanvas.height, 0.12, 18.0);
       const sunRad = sunAzDeg * Math.PI / 180;
-      const sunW = [Math.sin(sunRad) * 0.78, 0.52, Math.cos(sunRad) * 0.78];
+      const sunW = [Math.sin(sunRad) * 0.85, 0.45, Math.cos(sunRad) * 0.85];
       const sunV = qRot(qConj(mCam.r), sunW);
+      const [focusUvX, focusUvY] = screenGazeToStageUv(visFx, visFy);
+      const [r0Uv, r1Uv, r2Uv] = computeRingRadiiUv(visIris, focusZoom);
 
-      gl.useProgram(progMotor);
-      gl.uniformMatrix4fv(gl.getUniformLocation(progMotor, 'uProj'), false, proj);
-      gl.uniform3fv(gl.getUniformLocation(progMotor, 'uSunView'), new Float32Array(sunV));
-      const locR = gl.getUniformLocation(progMotor, 'uMotorR');
-      const locD = gl.getUniformLocation(progMotor, 'uMotorD');
-      const locS = gl.getUniformLocation(progMotor, 'uMotorS');
-      const locSph = gl.getUniformLocation(progMotor, 'uIsSphere');
+      // Draw Crisp Multi-Scale Foveated 4K Static Ice Plane (In-Place Zoom + Peripheral Attention Falloff!)
+      gl.useProgram(progRelief);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, worldTex);
+      gl.uniform1i(gl.getUniformLocation(progRelief, 'uTex'), 0);
+      gl.uniformMatrix4fv(gl.getUniformLocation(progRelief, 'uProj'), false, proj);
+      gl.uniform4fv(gl.getUniformLocation(progRelief, 'uMotorR'), new Float32Array(mStageView.r));
+      gl.uniform4fv(gl.getUniformLocation(progRelief, 'uMotorD'), new Float32Array(mStageView.d));
+      gl.uniform1f(gl.getUniformLocation(progRelief, 'uMotorS'), mStageView.s);
+      gl.uniform3fv(gl.getUniformLocation(progRelief, 'uSunView'), new Float32Array(sunV));
+      gl.uniform2f(gl.getUniformLocation(progRelief, 'uFocusUv'), focusUvX, focusUvY);
+      gl.uniform1f(gl.getUniformLocation(progRelief, 'uFocusZoom'), focusZoom);
+      gl.uniform3f(gl.getUniformLocation(progRelief, 'uRingRadii'), r0Uv, r1Uv, r2Uv);
+      gl.uniform1f(gl.getUniformLocation(progRelief, 'uPeriphAttn'), peripheralAttnEnabled ? peripheralAttnStrength : 0.0);
+      gl.uniform1f(gl.getUniformLocation(progRelief, 'uHasMipmap'), liveCamActive ? 0.0 : 1.0);
+      gl.bindVertexArray(stageVao);
+      gl.drawElements(gl.TRIANGLES, stageIdxCount, gl.UNSIGNED_INT, 0);
 
-      for (const n of sceneManifest.nodes) {
-        if (!n.asset_key || !gpuMeshes[n.asset_key]) continue;
-        const mesh = gpuMeshes[n.asset_key];
-        const mv = viewMotors[n.node_id];
-        gl.uniform4fv(locR, new Float32Array(mv.r));
-        gl.uniform4fv(locD, new Float32Array(mv.d));
-        gl.uniform1f(locS, mv.s);
-        gl.uniform1f(locSph, mesh.kind === 'textured_sphere' ? 1.0 : 0.0);
+      // Optional 3D Refractive Orbital Rotor Spheres (off by default)
+      if (showRotorOrbs) {
+        gl.useProgram(progOrb);
+        gl.uniform1i(gl.getUniformLocation(progOrb, 'uTex'), 0);
+        gl.uniformMatrix4fv(gl.getUniformLocation(progOrb, 'uProj'), false, proj);
+        gl.uniform3fv(gl.getUniformLocation(progOrb, 'uSunView'), new Float32Array(sunV));
 
-        gl.bindVertexArray(mesh.vao);
-        gl.drawElements(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_INT, 0);
+        gl.uniform4fv(gl.getUniformLocation(progOrb, 'uMotorR'), new Float32Array(mOrb1View.r));
+        gl.uniform4fv(gl.getUniformLocation(progOrb, 'uMotorD'), new Float32Array(mOrb1View.d));
+        gl.uniform1f(gl.getUniformLocation(progOrb, 'uMotorS'), mOrb1View.s);
+        gl.uniform3fv(gl.getUniformLocation(progOrb, 'uBaseCol'), new Float32Array([0.32, 0.78, 0.96]));
+        gl.bindVertexArray(orbVao);
+        gl.drawElements(gl.TRIANGLES, orbIdxCount, gl.UNSIGNED_INT, 0);
+
+        gl.uniform4fv(gl.getUniformLocation(progOrb, 'uMotorR'), new Float32Array(mOrb2View.r));
+        gl.uniform4fv(gl.getUniformLocation(progOrb, 'uMotorD'), new Float32Array(mOrb2View.d));
+        gl.uniform1f(gl.getUniformLocation(progOrb, 'uMotorS'), mOrb2View.s);
+        gl.uniform3fv(gl.getUniformLocation(progOrb, 'uBaseCol'), new Float32Array([0.96, 0.76, 0.34]));
+        gl.drawElements(gl.TRIANGLES, orbIdxCount, gl.UNSIGNED_INT, 0);
       }
 
-      // Optional 4D orbital trajectory ring (attached to subject_3d's view motor!)
-      if (showOrbitArc && orbitLineVAO && viewMotors['subject_3d']) {
-        const mvSubj = viewMotors['subject_3d'];
+      // Optional subtle 4D Orbital Trajectory Line
+      if (showOrbitArc && ringVao) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.useProgram(progLine);
         gl.uniformMatrix4fv(gl.getUniformLocation(progLine, 'uProj'), false, proj);
-        gl.uniform4fv(gl.getUniformLocation(progLine, 'uMotorR'), new Float32Array(mvSubj.r));
-        gl.uniform4fv(gl.getUniformLocation(progLine, 'uMotorD'), new Float32Array(mvSubj.d));
-        gl.bindVertexArray(orbitLineVAO);
-        gl.drawArrays(gl.LINE_LOOP, 0, orbitLineCount);
+        gl.uniform4fv(gl.getUniformLocation(progLine, 'uMotorR'), new Float32Array(mStageView.r));
+        gl.uniform4fv(gl.getUniformLocation(progLine, 'uMotorD'), new Float32Array(mStageView.d));
+        gl.bindVertexArray(ringVao);
+        gl.drawArrays(gl.LINE_LOOP, 0, ringCount);
+        gl.disable(gl.BLEND);
       }
       gl.bindVertexArray(null);
 
-      // Update HUD every 6 frames
-      uiTick++;
-      if (uiTick % 6 === 0) {
-        if (autoCam) syncDials();
-        document.getElementById('hudTop').innerHTML =
-          `<b>4D MOTOR-ROTOR WORLD</b> (${currentScene})<br>` +
-          `t = ${simTime.toFixed(2)}s · Cam Yaw ${camYawDeg.toFixed(1)}° · Pitch ${camPitchDeg.toFixed(1)}° · <b>FOV ${camFovDeg.toFixed(1)}°</b> · Near Slice ${zNear.toFixed(2)}`;
-        document.getElementById('hudPerf').textContent =
-          `CPU Motor Ops (${motorOps}회): ${cpuMotorMs.toFixed(3)} ms | ${fpsSmooth.toFixed(1)} FPS | Static Ice 변형: 0`;
-        document.getElementById('stFps').textContent = `${fpsSmooth.toFixed(1)} FPS / ${cpuMotorMs.toFixed(3)}ms`;
+      // Draw Clean Unobtrusive Concentric Optical Rings + Relational Structural Layout Links
+      drawInSceneFocusLens();
 
-        const camT = motorTrans(mCam);
-        const orbT = motorTrans(worldMotors['orbital_sphere']);
-        const satT = motorTrans(worldMotors['satellite_sphere']);
-        document.getElementById('motorStatePre').textContent =
-          `M_cam   : R=[${mCam.r.map(v=>v.toFixed(3)).join(', ')}]  T=[${camT.map(v=>v.toFixed(2)).join(', ')}]  FOV=${camFovDeg.toFixed(1)}°\n` +
-          `M_orb   : R=[${worldMotors['orbital_sphere'].r.map(v=>v.toFixed(3)).join(', ')}]  T=[${orbT.map(v=>v.toFixed(2)).join(', ')}]\n` +
-          `M_sat   : R=[${worldMotors['satellite_sphere'].r.map(v=>v.toFixed(3)).join(', ')}]  T=[${satT.map(v=>v.toFixed(2)).join(', ')}]\n` +
-          `연산 원리: 정점 ${totalIceVerts.toLocaleString()}개는 GPU Static Ice에 고정, 매 프레임 8-float 로터 결합 ${motorOps}회만 수행`;
+      // Update Corner HUD & Drawer Motor State every 8 frames
+      uiTick++;
+      if (uiTick % 8 === 0) {
+        syncDials();
+        const modeTxt = autoExplore ? '자율 탐구' : '수동 조작';
+        const periphTxt = peripheralAttnEnabled ? `주변감쇠 ${Math.round(peripheralAttnStrength * 100)}%` : '전체선명';
+        document.getElementById('cornerHud').textContent =
+          `${modeTxt} · 초점 ${focusZoom.toFixed(2)}× (휠 확대/축소) · ${periphTxt} · ${fpsSmooth.toFixed(0)} FPS`;
+        const mPre = document.getElementById('motorStatePre');
+        if (mPre) {
+          const camT = motorTrans(mCam);
+          mPre.textContent =
+            `M_cam   R=[${mCam.r.map(v => v.toFixed(3)).join(', ')}]  T=[${camT.map(v => v.toFixed(2)).join(', ')}]\n` +
+            `FocusZoom=${focusZoom.toFixed(2)}× | PeriphAttn=${(peripheralAttnEnabled ? peripheralAttnStrength : 0).toFixed(2)} | Sun=${sunAzDeg.toFixed(0)}° | CPU Motor=${cpuMotorMs.toFixed(3)}ms\n` +
+            `GPU Static Ice 정점: ${totalIceVerts.toLocaleString()}개 (CPU 재계산 0회)`;
+        }
       }
     }
 
-    // Boot
-    loadStaticIceScene('inzoi_ue5');
-    loadBenchmarkReport();
+    glCanvas.addEventListener('webglcontextlost', (ev) => {
+      ev.preventDefault();
+      glContextLost = true;
+    });
+    glCanvas.addEventListener('webglcontextrestored', () => {
+      glContextLost = false;
+      buildStaticIceGeometry();
+      loadWorldEnvironment(currentScene);
+      if (!rafId) rafId = requestAnimationFrame(renderFrame);
+    });
+
+    // =========================================================================
+    // 6. Unified Autopoietic Scale-Rotor Organism Loop (Self-Observe -> Self-Intervene -> Self-Learn!)
+    // =========================================================================
+    const capCanvas = document.createElement('canvas');
+    capCanvas.width = 960;
+    capCanvas.height = 540;
+    const capCtx = capCanvas.getContext('2d');
+
+    let organismBusy = false;
+    let organismTimer = null;
+    let pendingUserGaze = null;
+    let selectedConceptId = null;
+
+    function getLiveMicRms() {
+      if (!liveAnalyser) return 0.0;
+      const td = new Uint8Array(liveAnalyser.fftSize);
+      liveAnalyser.getByteTimeDomainData(td);
+      let sq = 0;
+      for (let i = 0; i < td.length; i++) {
+        const n = (td[i] - 128) / 128;
+        sq += n * n;
+      }
+      return Math.sqrt(sq / td.length);
+    }
+
+    function renderSelfConcepts(concepts) {
+      const box = document.getElementById('selfConceptsList');
+      while (box.firstChild) box.removeChild(box.firstChild);
+      if (!Array.isArray(concepts) || concepts.length === 0) {
+        const empty = document.createElement('span');
+        empty.style.cssText = 'font-size:11.5px;color:var(--muted);';
+        empty.textContent = '첫 자율 관측 후 스스로 구조를 분별·명명합니다...';
+        box.appendChild(empty);
+        return;
+      }
+      concepts.slice(0, 6).forEach((c) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'concept-btn' + (selectedConceptId === c.id ? ' selected' : '');
+        const label = c.companion_name ? `${c.companion_name} (${c.auto_name})` : c.auto_name;
+        btn.textContent = `${label} · ${c.observations}회`;
+        btn.title = '선택 사항: 클릭하면 이 자율 개념에 동반자 이름을 들려줄 수 있습니다';
+        btn.addEventListener('click', () => {
+          selectedConceptId = selectedConceptId === c.id ? null : c.id;
+          const nameBox = document.getElementById('companionNameBox');
+          nameBox.classList.toggle('open', Boolean(selectedConceptId));
+          if (selectedConceptId) {
+            const inp = document.getElementById('inpCompanionName');
+            inp.value = c.companion_name || '';
+            inp.focus();
+          }
+          renderSelfConcepts(concepts);
+        });
+        box.appendChild(btn);
+      });
+    }
+
+    function applyOrganismStepResult(r) {
+      if (!r || typeof r !== 'object') return;
+
+      // 1. Update In-Scene Concentric Focus Window & Relational Layout Anchors!
+      if (r.gaze) {
+        targetFx = Math.max(0.10, Math.min(0.90, Number(r.gaze.fx) || 0.5));
+        targetFy = Math.max(0.14, Math.min(0.82, Number(r.gaze.fy) || 0.48));
+        targetIris = Math.max(0.42, Math.min(0.95, Number(r.gaze.iris_aperture) || 0.68));
+        document.getElementById('tmGaze').textContent = `(${targetFx.toFixed(2)}, ${targetFy.toFixed(2)})`;
+        if (r.gaze.relational_layout && Array.isArray(r.gaze.relational_layout.anchor_links)) {
+          lastRelationalAnchors = r.gaze.relational_layout.anchor_links;
+        }
+      }
+
+      // 2. Update Foveal 1:1 / Scale-Zoomed Server Verification Metrics & Preview
+      if (r.fovea_1to1) {
+        lastServerFoveaInfo = {
+          sharpness: Number(r.fovea_1to1.sharpness) || 0,
+          specular: Number(r.fovea_1to1.specular_ratio) || 0,
+          contrast: Number(r.fovea_1to1.fg_bg_contrast) || 0,
+        };
+        const fImg = document.getElementById('imgOrgFoveaPreview');
+        if (fImg && typeof r.fovea_1to1.preview_data_url === 'string' && r.fovea_1to1.preview_data_url.startsWith('data:image/')) {
+          fImg.src = r.fovea_1to1.preview_data_url;
+        }
+        const fDet = document.getElementById('orgFoveaDetail');
+        if (fDet) {
+          const zUsed = r.fovea_1to1.focus_zoom || focusZoom;
+          const rp = r.phase_transition_layer && r.phase_transition_layer.retinal_scale_rotor_projection;
+          const retStr = rp
+            ? ` · 망막격자 ${rp.lattice_shape[0]}×${rp.lattice_shape[1]}(${rp.total_receptors}수용체→${rp.memory_projection_dim}D 위상투영)`
+            : '';
+          fDet.textContent = `배율 ${Number(zUsed).toFixed(2)}× · 4K 크롭 ${JSON.stringify(r.fovea_1to1.crop_px)} · 선명 ${lastServerFoveaInfo.sharpness.toFixed(3)}${retStr}`;
+        }
+      }
+
+      // 3. Update Decoupled Stage-1 Phase-Transition & Stage-2 Telemetry Hairline (Zero Pills)
+      document.getElementById('tmCycle').textContent = `C${r.cycle || 0}`;
+      const pt = r.phase_transition_layer || {};
+      lastPhaseState = pt.stage1_phase_state || 'WATER_PHASE_SHIFT';
+      const phaseEl = document.getElementById('tmPhaseState');
+      if (phaseEl) {
+        phaseEl.textContent = lastPhaseState === 'ICE_DORMANT' ? 'ICE 휴면(0000)' : 'WATER 상변환(0000→1)';
+      }
+      const bypassPct = pt.non_cognitive_bypass_pct !== undefined ? pt.non_cognitive_bypass_pct : r.bandwidth_saved_pct;
+      document.getElementById('tmBw').textContent = `${bypassPct ?? '--'}%`;
+      if (r.spine_s0) {
+        document.getElementById('tmCopy').textContent = String(r.spine_s0.physical_copy_count ?? 0);
+        document.getElementById('stOrgSpine').textContent = `Res ${r.spine_s0.gear_resonance} / 우회 ${bypassPct}%`;
+      }
+
+      // 4. Update Verified Counterfactual Finding & Next Autonomous Intervention Headline
+      const verif = r.counterfactual_verification;
+      const nextInt = r.next_autonomous_intervention;
+      if (verif && verif.finding_ko) {
+        document.getElementById('orgHeadline').textContent = verif.finding_ko;
+        document.getElementById('stOrgSurprise').textContent = `오차 ${verif.surprise_error} (${verif.verified_experiment})`;
+      } else if (nextInt && nextInt.hypothesis_ko) {
+        document.getElementById('orgHeadline').textContent = nextInt.hypothesis_ko;
+      }
+      if (nextInt && nextInt.hypothesis_ko) {
+        document.getElementById('orgSubline').textContent = `2차 사고→1차 광학 제어: ${nextInt.hypothesis_ko}`;
+        activeFocusCaption = nextInt.hypothesis_ko;
+        activeExperimentTag = nextInt.experiment || 'AUTONOMOUS';
+      }
+
+      // 5. Update Theta_1 Laws & Self-Discovered Concepts (Zero Manual Teaching Required!)
+      const t1 = r.theta1_laws || {};
+      document.getElementById('tmTheta').textContent = `${t1.revisions || 0}회`;
+      document.getElementById('stOrgAlbedo').textContent = `${Number(t1.albedo_invariance || 0.5).toFixed(2)} / ${Number(t1.specular_light_coupling || 0.5).toFixed(2)}`;
+      document.getElementById('stOrgPhysics').textContent = `${Number(t1.parallax_depth_separation || 0.5).toFixed(2)} / ${Number(t1.foveal_zoom_sharpness_gain || 0.5).toFixed(2)} / ${Number(t1.kinematic_motion_coupling || 0.5).toFixed(2)}`;
+
+      const concepts = r.self_discovered_concepts || [];
+      document.getElementById('tmConceptCount').textContent = `${concepts.length}개`;
+      renderSelfConcepts(concepts);
+
+      if (Array.isArray(r.journal) && r.journal.length) {
+        document.getElementById('orgJournalPre').textContent = r.journal.slice().reverse().join('\n');
+      }
+
+      // 6. DIRECTLY APPLY ELYSIA'S AUTONOMOUS OPTICAL FOCUS ZOOM & ENVIRONMENT INTERVENTION
+      //    (Treats monitor/video frame itself as environmental FOV — ZERO double-camera yaw/pitch skew!)
+      if (autoExplore && nextInt && nextInt.command && performance.now() > userManualHoldUntil) {
+        const cmd = nextInt.command;
+        targetYaw = 0.0;
+        targetPitch = 0.0;
+        targetFov = 52.0;
+        if (Number.isFinite(Number(cmd.focus_zoom))) targetFocusZoom = Math.max(0.5, Math.min(4.0, Number(cmd.focus_zoom)));
+        if (Number.isFinite(Number(cmd.sun_deg))) targetSun = Number(cmd.sun_deg);
+        if (Number.isFinite(Number(cmd.speed))) targetSpeed = Math.max(0.25, Math.min(2.4, Number(cmd.speed)));
+        if (!liveCamActive && cmd.scene && WORLD_ENVS[cmd.scene] && cmd.scene !== currentScene) {
+          loadWorldEnvironment(cmd.scene);
+        }
+      }
+    }
+
+    async function runAutonomousOrganismCycle(explicitGaze = null) {
+      if (organismBusy || !worldTextureReady || glContextLost) return;
+      organismBusy = true;
+      try {
+        capCtx.drawImage(glCanvas, 0, 0, capCanvas.width, capCanvas.height);
+        const frameDataUrl = capCanvas.toDataURL('image/jpeg', 0.90);
+        const gazeUse = explicitGaze || pendingUserGaze;
+        pendingUserGaze = null;
+        const projUv = screenGazeToStageUv(gazeUse ? gazeUse[0] : visFx, gazeUse ? gazeUse[1] : visFy);
+
+        const res = await fetch('/api/organism/step', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'step',
+            frame_data_url: frameDataUrl,
+            native_uv: projUv,
+            focus_zoom: focusZoom,
+            audio_rms: getLiveMicRms(),
+            user_gaze_override: gazeUse,
+            world_controls: {
+              scene: liveCamActive ? 'live_webcam' : currentScene,
+              yaw_deg: camYawDeg,
+              pitch_deg: camPitchDeg,
+              fov_deg: camFovDeg,
+              dist: camDist,
+              sun_deg: sunAzDeg,
+              speed: timeSpeed,
+              focus_zoom: focusZoom,
+            },
+          }),
+        });
+        const data = await res.json();
+        if (res.ok && data.status === 'ok' && data.result) {
+          applyOrganismStepResult(data.result);
+        }
+      } catch (err) {
+        document.getElementById('orgSubline').textContent = `자율 루프 통신 재시도 중 (${err.message})`;
+      } finally {
+        organismBusy = false;
+      }
+    }
+
+    function startAutonomousLoop() {
+      if (organismTimer) clearInterval(organismTimer);
+      organismTimer = setInterval(() => {
+        if (!autoExplore || document.hidden || dragging) return;
+        runAutonomousOrganismCycle(null);
+      }, 3400);
+    }
+
+    // =========================================================================
+    // 7. Full-Viewport Natural Interaction (Click = Joint Attention, Drag = Manual Orbit)
+    // =========================================================================
+    const stageEl = document.getElementById('viewportStage');
+    stageEl.addEventListener('mousedown', (ev) => {
+      if (ev.button === 2) {
+        targetYaw = 0; targetPitch = 0; targetFov = 52; targetFocusZoom = 1.0;
+        camYawDeg = 0; camPitchDeg = 0; camFovDeg = 52; focusZoom = 1.0;
+        camDist = targetDist = computeIdealStageDistance(52, 1.0);
+        syncDials();
+        return;
+      }
+      pointerDown = true;
+      movedDist = 0;
+      lastX = ev.clientX;
+      lastY = ev.clientY;
+    });
+    window.addEventListener('mousemove', (ev) => {
+      if (!pointerDown) return;
+      const dx = ev.clientX - lastX;
+      const dy = ev.clientY - lastY;
+      movedDist += Math.hypot(dx, dy);
+      if (movedDist > 5) {
+        dragging = true;
+        stageEl.classList.add('dragging');
+        userManualHoldUntil = performance.now() + 6500;
+        camYawDeg = Math.max(-48, Math.min(48, camYawDeg - dx * 0.22));
+        camPitchDeg = Math.max(-28, Math.min(28, camPitchDeg - dy * 0.18));
+        targetYaw = camYawDeg;
+        targetPitch = camPitchDeg;
+        syncDials();
+      }
+      lastX = ev.clientX;
+      lastY = ev.clientY;
+    });
+    window.addEventListener('mouseup', (ev) => {
+      if (pointerDown && !dragging && movedDist <= 5) {
+        // Click anywhere in full-screen field -> Joint Attention!
+        const rect = stageEl.getBoundingClientRect();
+        const nx = Math.max(0.08, Math.min(0.92, (ev.clientX - rect.left) / rect.width));
+        const ny = Math.max(0.12, Math.min(0.84, (ev.clientY - rect.top) / rect.height));
+        targetFx = nx;
+        targetFy = ny;
+        activeFocusCaption = `함께 바라보는 초점 (${nx.toFixed(2)}, ${ny.toFixed(2)}) 1:1 재관측 중`;
+        pendingUserGaze = [nx, ny];
+        runAutonomousOrganismCycle([nx, ny]);
+      }
+      pointerDown = false;
+      dragging = false;
+      stageEl.classList.remove('dragging');
+    });
+    stageEl.addEventListener('wheel', (ev) => {
+      ev.preventDefault();
+      userManualHoldUntil = performance.now() + 7000;
+      if (ev.shiftKey) {
+        camDist = Math.max(1.45, Math.min(4.20, camDist + ev.deltaY * 0.0014));
+        targetDist = camDist;
+      } else {
+        // Mouse wheel directly scales the foveal optical zoom (0.5x Wide Overview <-> 1.0x 1:1 <-> 4.0x 4K Micro!)
+        const factor = ev.deltaY < 0 ? 1.12 : 0.89;
+        targetFocusZoom = Math.max(0.50, Math.min(4.00, targetFocusZoom * factor));
+        focusZoom = targetFocusZoom;
+      }
+      syncDials();
+    }, { passive: false });
+    stageEl.addEventListener('contextmenu', (ev) => ev.preventDefault());
+
+    function setFocusZoomPreset(val) {
+      userManualHoldUntil = performance.now() + 8000;
+      targetFocusZoom = Math.max(0.50, Math.min(4.00, val));
+      syncDials();
+      runAutonomousOrganismCycle([visFx, visFy]);
+    }
+    document.getElementById('btnZoomWide').addEventListener('click', () => setFocusZoomPreset(0.55));
+    document.getElementById('btnZoom1x').addEventListener('click', () => setFocusZoomPreset(1.00));
+    document.getElementById('btnZoom2x').addEventListener('click', () => setFocusZoomPreset(2.00));
+    document.getElementById('btnZoom35x').addEventListener('click', () => setFocusZoomPreset(3.50));
+    document.getElementById('btnPeriphToggle').addEventListener('click', (e) => {
+      peripheralAttnEnabled = !peripheralAttnEnabled;
+      e.target.textContent = peripheralAttnEnabled ? '주변감쇠 켜짐' : '전체선명';
+      e.target.classList.toggle('active', peripheralAttnEnabled);
+    });
+
+    // Topbar & Dock Controls
+    const btnAuto = document.getElementById('btnToggleAutonomy');
+    btnAuto.addEventListener('click', () => {
+      autoExplore = !autoExplore;
+      btnAuto.textContent = autoExplore ? '자율 탐구 일시정지' : '자율 탐구 재개';
+      btnAuto.classList.toggle('primary', autoExplore);
+      if (autoExplore) runAutonomousOrganismCycle(null);
+    });
+
+    document.getElementById('btnStepNow').addEventListener('click', () => {
+      runAutonomousOrganismCycle(null);
+    });
+
+    document.getElementById('btnSwitchScene').addEventListener('click', () => {
+      if (liveCamActive) stopLiveFullScreenCam();
+      const idx = WORLD_ENV_KEYS.indexOf(currentScene);
+      const nextKey = WORLD_ENV_KEYS[(idx + 1) % WORLD_ENV_KEYS.length];
+      loadWorldEnvironment(nextKey);
+      setTimeout(() => runAutonomousOrganismCycle(null), 500);
+    });
+
+    // Optional Companion Naming for an Already Self-Discovered Concept
+    document.getElementById('btnSendCompanionName').addEventListener('click', async () => {
+      if (!selectedConceptId) return;
+      const nm = (document.getElementById('inpCompanionName').value || '').trim();
+      if (!nm) return;
+      try {
+        const res = await fetch('/api/organism/step', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'companion_name', concept_id: selectedConceptId, name: nm }),
+        });
+        const data = await res.json();
+        if (res.ok && data.status === 'ok') {
+          selectedConceptId = null;
+          document.getElementById('companionNameBox').classList.remove('open');
+          document.getElementById('inpCompanionName').value = '';
+          document.getElementById('orgHeadline').textContent = `스스로 분별해 둔 개념에 동반자 이름 '${nm}'을 연결해 기억했습니다.`;
+          runAutonomousOrganismCycle(null);
+        }
+      } catch (_) {}
+    });
+
+    document.getElementById('btnOrgReset').addEventListener('click', async () => {
+      try {
+        await fetch('/api/organism/step', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'reset' }),
+        });
+        document.getElementById('orgJournalPre').textContent = '유기체 상태가 초기화되었습니다. 곧 새 자율 탐구를 시작합니다.';
+        setTimeout(() => runAutonomousOrganismCycle(null), 350);
+      } catch (_) {}
+    });
+
+    // Live Full-Screen Camera + Mic Toggle (Streams Directly Into the Full-Viewport Stage!)
+    function stopLiveFullScreenCam() {
+      liveCamActive = false;
+      if (liveCamStream) {
+        liveCamStream.getTracks().forEach((t) => t.stop());
+        liveCamStream = null;
+      }
+      if (liveAudioCtx) {
+        liveAudioCtx.close().catch(() => {});
+        liveAudioCtx = null;
+        liveAnalyser = null;
+      }
+      const vid = document.getElementById('liveCamVideo');
+      if (vid) vid.srcObject = null;
+      const btn = document.getElementById('btnLiveCamToggle');
+      btn.textContent = '실시간 카메라·마이크 연결';
+      btn.classList.remove('recording');
+      btn.classList.add('capture');
+      loadWorldEnvironment(currentScene);
+    }
+
+    document.getElementById('btnLiveCamToggle').addEventListener('click', async () => {
+      if (liveCamActive) {
+        stopLiveFullScreenCam();
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        document.getElementById('orgSubline').textContent = '이 브라우저 환경에서는 실시간 카메라 API를 사용할 수 없습니다.';
+        return;
+      }
+      try {
+        liveCamStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true });
+        const vid = document.getElementById('liveCamVideo');
+        vid.srcObject = liveCamStream;
+        await vid.play();
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) {
+          liveAudioCtx = new AC();
+          const src = liveAudioCtx.createMediaStreamSource(liveCamStream);
+          liveAnalyser = liveAudioCtx.createAnalyser();
+          liveAnalyser.fftSize = 256;
+          src.connect(liveAnalyser);
+        }
+        liveCamActive = true;
+        document.getElementById('tmScene').textContent = '실시간 카메라';
+        const btn = document.getElementById('btnLiveCamToggle');
+        btn.textContent = '실시간 카메라 끄기';
+        btn.classList.remove('capture');
+        btn.classList.add('recording');
+        document.getElementById('orgHeadline').textContent = '실시간 카메라·마이크 전체 시야가 연결되었습니다. 스스로 움직임과 초점을 탐구합니다.';
+      } catch (err) {
+        document.getElementById('orgSubline').textContent = `카메라·마이크 권한이 허용되지 않았습니다 (${err.message}). 4K 가상 세계로 계속 자율 탐구합니다.`;
+      }
+    });
+
+    // =========================================================================
+    // 8. Off-Canvas Collapsible Inspector Drawer & Lazy Secondary Tools
+    // =========================================================================
+    const drawerEl = document.getElementById('inspectorDrawer');
+    const backdropEl = document.getElementById('drawerBackdrop');
+    function setDrawerOpen(open) {
+      drawerEl.classList.toggle('open', open);
+      backdropEl.classList.toggle('open', open);
+    }
+    document.getElementById('btnToggleDrawer').addEventListener('click', () => {
+      setDrawerOpen(!drawerEl.classList.contains('open'));
+    });
+    document.getElementById('btnCloseDrawer').addEventListener('click', () => setDrawerOpen(false));
+    backdropEl.addEventListener('click', () => setDrawerOpen(false));
+    window.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && drawerEl.classList.contains('open')) setDrawerOpen(false);
+    });
+
+    // Manual 4D Camera & Optical Fovea Dials inside Drawer
+    document.getElementById('rngFocusZoom').addEventListener('input', (e) => { userManualHoldUntil = performance.now() + 8000; focusZoom = targetFocusZoom = +e.target.value; syncDials(); });
+    document.getElementById('rngPeriphAmt').addEventListener('input', (e) => { peripheralAttnStrength = (+e.target.value) / 100.0; peripheralAttnEnabled = peripheralAttnStrength > 0.01; document.getElementById('btnPeriphToggle').textContent = peripheralAttnEnabled ? '주변감쇠 켜짐' : '전체선명'; document.getElementById('btnPeriphToggle').classList.toggle('active', peripheralAttnEnabled); syncDials(); });
+    document.getElementById('rngFov').addEventListener('input', (e) => { userManualHoldUntil = performance.now() + 8000; camFovDeg = targetFov = +e.target.value; syncDials(); });
+    document.getElementById('rngYaw').addEventListener('input', (e) => { userManualHoldUntil = performance.now() + 8000; camYawDeg = targetYaw = +e.target.value; syncDials(); });
+    document.getElementById('rngPitch').addEventListener('input', (e) => { userManualHoldUntil = performance.now() + 8000; camPitchDeg = targetPitch = +e.target.value; syncDials(); });
+    document.getElementById('rngDist').addEventListener('input', (e) => { userManualHoldUntil = performance.now() + 8000; camDist = targetDist = +e.target.value; syncDials(); });
+    document.getElementById('rngSpeed').addEventListener('input', (e) => { userManualHoldUntil = performance.now() + 8000; timeSpeed = targetSpeed = +e.target.value; syncDials(); });
+    document.getElementById('rngSun').addEventListener('input', (e) => { userManualHoldUntil = performance.now() + 8000; sunAzDeg = targetSun = +e.target.value; syncDials(); });
+
+    function setShot(yaw, pitch, dist, fov, btnId) {
+      userManualHoldUntil = performance.now() + 8000;
+      camYawDeg = targetYaw = yaw; camPitchDeg = targetPitch = pitch;
+      camDist = targetDist = dist; camFovDeg = targetFov = fov;
+      ['shotStd', 'shotWide', 'shotTele'].forEach((id) => document.getElementById(id).classList.toggle('active', id === btnId));
+      syncDials();
+    }
+    document.getElementById('shotStd').onclick = () => setShot(0, 0, computeIdealStageDistance(52, focusZoom), 52, 'shotStd');
+    document.getElementById('shotWide').onclick = () => setShot(8, -2, computeIdealStageDistance(72, 0.55), 72, 'shotWide');
+    document.getElementById('shotTele').onclick = () => setShot(-6, 1, computeIdealStageDistance(36, 2.0), 36, 'shotTele');
+    document.getElementById('btnToggleOrbs').onclick = (e) => {
+      showRotorOrbs = !showRotorOrbs;
+      e.target.textContent = showRotorOrbs ? '3D 로터 오브 (켜짐)' : '3D 로터 오브 (꺼짐)';
+      e.target.classList.toggle('active', showRotorOrbs);
+    };
+    document.getElementById('btnToggleOrbitArc').onclick = (e) => {
+      showOrbitArc = !showOrbitArc;
+      e.target.classList.toggle('active', showOrbitArc);
+    };
+    document.getElementById('btnCapturePng').onclick = () => {
+      const a = document.createElement('a');
+      a.download = `elysia_full_viewport_${currentScene}.png`;
+      a.href = glCanvas.toDataURL('image/png');
+      a.click();
+    };
+
+    // Drawer Tab 1: Manual 4K/8K File Inspection
+    let realCurrentMediaId = null;
+    let realCurrentSampleKey = 'elysia_4k';
+
+    function drawRealAudio16(audioInfo) {
+      const cvs = document.getElementById('cvsRealAudio');
+      const lbl = document.getElementById('lblRealAudio');
+      if (!cvs || !lbl) return;
+      const ctx = cvs.getContext('2d');
+      ctx.fillStyle = '#070d17';
+      ctx.fillRect(0, 0, cvs.width, cvs.height);
+      if (!audioInfo || !audioInfo.audio_observed) {
+        lbl.textContent = '실제 오디오 스트림 없음 (정지 이미지 또는 무음)';
+        return;
+      }
+      const spec = audioInfo.spectrum_16 || [];
+      const bw = cvs.width / Math.max(1, spec.length);
+      for (let i = 0; i < spec.length; i++) {
+        const v = Math.max(0, Math.min(1, Number(spec[i]) || 0));
+        const bh = v * (cvs.height - 6);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.7)';
+        ctx.fillRect(i * bw + 2, cvs.height - bh - 2, bw - 4, bh);
+      }
+      lbl.textContent = `PCM 실측 (${audioInfo.duration_analyzed_sec}s · 중심 ${audioInfo.spectral_centroid_hz}Hz)`;
+    }
+
+    function renderRealMultimodalResponse(data) {
+      const pre = document.getElementById('realMmPre');
+      const resObj = data.result || {};
+      const an = resObj.analysis;
+      const rec = resObj.recognition || resObj.recognition_after_teach;
+      const mem = resObj.memory_summary || (resObj.total_concepts !== undefined ? resObj : null);
+
+      if (an && an.previews) {
+        const imgOv = document.getElementById('imgRealOverview');
+        const imgFv = document.getElementById('imgRealFovea');
+        if (imgOv && typeof an.previews.overview_jpg === 'string' && an.previews.overview_jpg.startsWith('data:image/')) imgOv.src = an.previews.overview_jpg;
+        if (imgFv && typeof an.previews.fovea_1to1_png === 'string' && an.previews.fovea_1to1_png.startsWith('data:image/')) imgFv.src = an.previews.fovea_1to1_png;
+      }
+      drawRealAudio16(an ? an.audio_analysis : null);
+      if (an && an.media_meta) {
+        const m = an.media_meta;
+        const s1 = an.hierarchy ? an.hierarchy.S1_native_1to1_fovea : null;
+        const s3 = an.hierarchy ? an.hierarchy.S3_meso_object_bg_coupling : null;
+        document.getElementById('stRealRes').textContent = s1 ? `${m.native_width}×${m.native_height} / -${s1.foveated_bandwidth_saved_pct}%` : `오디오 (${m.duration_sec}s)`;
+        document.getElementById('stRealS3').textContent = s3 ? `객체 ${s3.discovered_count} / 대비 ${s3.primary_object.fg_bg_contrast}` : '시각 없음';
+      }
+      if (rec) {
+        document.getElementById('stRealRecog').textContent = rec.recognized ? `${rec.best_label} (${rec.best_resonance})` : `미지 (${rec.best_resonance})`;
+      }
+      if (mem) {
+        document.getElementById('stRealMem').textContent = `${mem.total_concepts}개념 / copy=${an ? an.physical_copy_count : 0}`;
+      }
+      pre.textContent = (rec && rec.message_ko) || '실제 미디어 1:1 분석 완료';
+    }
+
+    async function callRealMultimodalAction(payload) {
+      document.getElementById('realMmPre').textContent = '실제 4K/8K 1:1 분석 중...';
+      try {
+        const res = await fetch('/api/real-multimodal/action', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || data.status !== 'ok') {
+          document.getElementById('realMmPre').textContent = `오류: ${data.message || res.status}`;
+          return;
+        }
+        renderRealMultimodalResponse(data);
+      } catch (err) {
+        document.getElementById('realMmPre').textContent = `통신 오류: ${err.message}`;
+      }
+    }
+
+    document.getElementById('btnRealUpload').addEventListener('click', () => document.getElementById('inpRealMedia').click());
+    document.getElementById('inpRealMedia').addEventListener('change', async (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      const m = /\.([a-z0-9]{2,5})$/i.exec(file.name || '');
+      const ext = m ? `.${m[1].toLowerCase()}` : '.jpg';
+      document.getElementById('realMmPre').textContent = `업로드 분석 중: ${file.name}`;
+      try {
+        const res = await fetch(`/api/real-multimodal/upload?ext=${encodeURIComponent(ext)}&action=observe`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: file,
+        });
+        const data = await res.json();
+        if (res.ok && data.status === 'ok') {
+          realCurrentMediaId = data.media_id;
+          realCurrentSampleKey = null;
+          renderRealMultimodalResponse(data);
+        }
+      } catch (err) {
+        document.getElementById('realMmPre').textContent = `업로드 오류: ${err.message}`;
+      }
+    });
+    document.getElementById('realOverviewWrap').addEventListener('click', (ev) => {
+      const rect = ev.currentTarget.getBoundingClientRect();
+      const nx = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      const ny = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+      const payload = { action: 'observe', focus_x: nx, focus_y: ny };
+      if (realCurrentMediaId) payload.media_id = realCurrentMediaId;
+      else payload.sample_key = realCurrentSampleKey;
+      callRealMultimodalAction(payload);
+    });
+    document.getElementById('btnRealTeach').addEventListener('click', () => {
+      const label = (document.getElementById('inpRealLabel').value || '').trim();
+      if (!label) return;
+      const payload = { action: 'teach', label };
+      if (realCurrentMediaId) payload.media_id = realCurrentMediaId;
+      else payload.sample_key = realCurrentSampleKey;
+      callRealMultimodalAction(payload);
+    });
+    document.getElementById('btnRealReset').addEventListener('click', () => callRealMultimodalAction({ action: 'reset' }));
+    const loadRealSample = (key) => { realCurrentMediaId = null; realCurrentSampleKey = key; callRealMultimodalAction({ action: 'observe', sample_key: key }); };
+    document.getElementById('btnRealSmplElysia4k').addEventListener('click', () => loadRealSample('elysia_4k'));
+    document.getElementById('btnRealSmplBg4k').addEventListener('click', () => loadRealSample('conservatory_4k'));
+    document.getElementById('btnRealSmplApple').addEventListener('click', () => loadRealSample('apple'));
+    document.getElementById('btnRealSmplCharA').addEventListener('click', () => loadRealSample('portrait_a'));
+    document.getElementById('btnRealSmplCharB').addEventListener('click', () => loadRealSample('portrait_b'));
+
+    // Drawer Tab 2: Phase 11 & Phase 13 Tools
+    let p11CurrentMediaId = null;
+    const P11_COLORS = ['#38bdf8', '#34d399', '#fbbf24', '#fb7185'];
+    function renderPhase11Result(resp) {
+      const r = resp && resp.result ? resp.result : null;
+      if (!r || !r.schema) return;
+      document.getElementById('stP11Res').textContent = `${r.native_width}×${r.native_height} / -${r.foveated_video_bandwidth_saved_pct}%`;
+      document.getElementById('stP11Tracks').textContent = `${r.parallel_1to1_foveas_count}개 / copy=${r.physical_copy_count}`;
+      document.getElementById('stP11Pairs').textContent = `${(r.pairwise_relations || []).length}쌍`;
+      const rec = r.relation_recognition || {};
+      document.getElementById('stP11Verb').textContent = rec.best_label ? `${rec.best_label} (${rec.best_resonance})` : `미지 (${r.stored_relations_count})`;
+      if (typeof r.mid_frame_preview_data_url === 'string' && r.mid_frame_preview_data_url.startsWith('data:image/')) {
+        document.getElementById('imgP11Overview').src = r.mid_frame_preview_data_url;
+      }
+      const strip = document.getElementById('p11FoveaStrip');
+      while (strip.firstChild) strip.removeChild(strip.firstChild);
+      (r.tracks || []).forEach((tr, ti) => {
+        const col = P11_COLORS[ti % P11_COLORS.length];
+        const card = document.createElement('div');
+        card.style.cssText = 'border:1px solid var(--hairline);border-radius:6px;padding:4px;background:var(--surface-inset);text-align:center;';
+        const img = document.createElement('img');
+        img.alt = `${tr.track_id} 1:1`;
+        img.referrerPolicy = 'no-referrer';
+        img.style.cssText = `width:100%;aspect-ratio:1/1;object-fit:contain;border-radius:4px;border:1px solid ${col};image-rendering:pixelated;display:block;`;
+        if (typeof tr.fovea_preview_data_url === 'string' && tr.fovea_preview_data_url.startsWith('data:image/')) img.src = tr.fovea_preview_data_url;
+        const cap = document.createElement('div');
+        cap.style.cssText = `font-size:10px;font-family:var(--font-mono);color:${col};margin-top:3px;`;
+        cap.textContent = tr.track_id;
+        card.appendChild(img);
+        card.appendChild(cap);
+        strip.appendChild(card);
+      });
+      document.getElementById('p11Pre').textContent =
+        `동시 1:1 추적 ${r.tracked_object_count}개 · 절감 ${r.foveated_video_bandwidth_saved_pct}% · copy=${r.physical_copy_count}\n` +
+        `지배 법칙: ${(r.dominant_theta1_laws_ko || []).map((x) => `${x.label_ko}(${x.strength})`).join(' · ')}`;
+    }
+    async function callPhase11(payload) {
+      document.getElementById('p11Pre').textContent = '4K 다중객체 병렬 1:1 추적 중...';
+      try {
+        const res = await fetch('/api/phase11/track', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        const data = await res.json();
+        if (res.ok && data.status === 'ok') renderPhase11Result(data);
+      } catch (err) {
+        document.getElementById('p11Pre').textContent = `오류: ${err.message}`;
+      }
+    }
+    document.getElementById('btnP11Demo').addEventListener('click', () => { p11CurrentMediaId = null; callPhase11({ action: 'demo_4k_video' }); });
+    document.getElementById('btnP11UploadVid').addEventListener('click', () => document.getElementById('inpP11Video').click());
+    document.getElementById('inpP11Video').addEventListener('change', async (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      const m = /\.([a-z0-9]{2,5})$/i.exec(file.name || '');
+      const ext = m ? `.${m[1].toLowerCase()}` : '.mp4';
+      const up = await fetch(`/api/real-multimodal/upload?ext=${encodeURIComponent(ext)}&action=observe`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+      const uData = await up.json();
+      if (up.ok && uData.media_id) { p11CurrentMediaId = uData.media_id; callPhase11({ action: 'analyze', media_id: p11CurrentMediaId }); }
+    });
+    document.getElementById('btnP11Teach').addEventListener('click', () => {
+      const lbl = (document.getElementById('inpP11Label').value || '').trim();
+      if (!lbl) return;
+      const payload = { action: 'teach_relation', label: lbl };
+      if (p11CurrentMediaId) payload.media_id = p11CurrentMediaId;
+      callPhase11(payload);
+    });
+    document.getElementById('btnP11Reset').addEventListener('click', () => callPhase11({ action: 'reset' }));
+
+    let p13Idx = 0;
+    const p13Cycle = ['apple', 'apple', 'elysia_4k', 'conservatory_4k'];
+    async function callPhase13(payload) {
+      try {
+        const res = await fetch('/api/phase13/aperture', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        const data = await res.json();
+        const r = data && data.result;
+        if (!r) return;
+        const st = r.status || r.status_snapshot || r;
+        document.getElementById('stP13Carrier').textContent = `${r.carrier_state || 'ACTIVE'} (${st.carrier_compute_saved_pct || 0}%)`;
+        document.getElementById('stP13Delta').textContent = r.vis_delta !== undefined ? `${r.vis_delta} / ${r.aud_delta}` : `틱 ${st.total_ticks || 0}`;
+        const t1 = st.theta1_local_law || {};
+        const t2 = st.theta2_env_context || {};
+        document.getElementById('stP13Theta').textContent = `Θ₁(${t1.revisions || 0}) / Θ₂(${t2.revisions || 0})`;
+        document.getElementById('stP13Mem').textContent = `${st.stored_world_concepts || 0}개념 / #U${st.provisional_clusters || 0}`;
+        document.getElementById('p13Pre').textContent = r.message_ko || (r.proactive_question && r.proactive_question.question_ko) || '완료';
+      } catch (err) {
+        document.getElementById('p13Pre').textContent = `오류: ${err.message}`;
+      }
+    }
+    document.getElementById('btnP13SampleTick').addEventListener('click', () => {
+      const sk = p13Cycle[p13Idx++ % p13Cycle.length];
+      callPhase13({ action: 'ingest_sample', sample_key: sk });
+    });
+    document.getElementById('btnP13NoReply').addEventListener('click', () => callPhase13({ action: 'no_reply_autonomy' }));
+    document.getElementById('btnP13Reset').addEventListener('click', () => callPhase13({ action: 'reset' }));
+
+    // Drawer Tab 4: Canonical Spine & Steps 4-8 On-Demand Verification
+    async function runCanonicalSpineScenario(scenario) {
+      try {
+        const res = await fetch('/api/unified-spine/relational-step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scenario }) });
+        const data = await res.json();
+        const r = data && data.report;
+        if (!r) return;
+        document.getElementById('stRelSavings').textContent = `${r.compute_savings_pct}% / copy=${r.physical_copy_count}`;
+        document.getElementById('stRelGear').textContent = `${r.gear_summary?.mean_resonance} / ${r.gear_summary?.max_slip}`;
+        document.getElementById('stRelIso').textContent = `${(r.isolated_nodes || []).length} / Ice=${r.invariance?.albedo_static_ice_err}`;
+        document.getElementById('stRelStitch').textContent = `ΔL≤${r.boundary_stitching?.max_depth_diff} / Seam=${r.boundary_stitching?.max_seam_mismatch}`;
+        document.getElementById('relSpinePre').textContent = `[${r.scenario}] ${r.scenario_summary || ''}`;
+      } catch (err) {
+        document.getElementById('relSpinePre').textContent = `오류: ${err.message}`;
+      }
+    }
+    document.getElementById('btnRelHomeo').addEventListener('click', () => runCanonicalSpineScenario('homeostasis'));
+    document.getElementById('btnRelShock').addEventListener('click', () => runCanonicalSpineScenario('shock_isolate'));
+    document.getElementById('btnRelSlip').addEventListener('click', () => runCanonicalSpineScenario('gear_slip'));
+    document.getElementById('btnRelStitch').addEventListener('click', () => runCanonicalSpineScenario('lateral_open_stitch'));
+
+    document.getElementById('btnStep4Saccade').addEventListener('click', async () => {
+      const res = await fetch('/api/foveated-prism/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cx: 0.35, cy: 0.62, anomaly_x: 0.76, anomaly_y: 0.26, auto_saccade: true }) });
+      const d = await res.json();
+      document.getElementById('stepVerifyPre').textContent = JSON.stringify({ step4_passed: d.report?.all_step4_proofs_passed, read_reduction_pct: d.report?.substrate_a_video_pixels?.after_saccade?.read_reduction_pct, copy: d.report?.substrate_b_memory_array?.physical_copy_count }, null, 2);
+    });
+    document.getElementById('btnS5Meso').addEventListener('click', async () => {
+      const res = await fetch('/api/stream-form-binding/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'meso_stride_shuffle' }) });
+      const d = await res.json();
+      document.getElementById('stepVerifyPre').textContent = JSON.stringify({ diagnosis: d.report?.blind_diagnosis?.diagnosis, integrity_before: d.report?.form_before_adaptation?.form_integrity, integrity_after: d.report?.form_after_adaptation?.form_integrity }, null, 2);
+    });
+    document.getElementById('btnS6Dual').addEventListener('click', async () => {
+      const res = await fetch('/api/dual-observer/compare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scenario: 'dual_simultaneous_events' }) });
+      const d = await res.json();
+      document.getElementById('stepVerifyPre').textContent = JSON.stringify({ first_divergence: d.report?.divergence_analysis?.first_divergence_label_ko, convergence: d.report?.divergence_analysis?.convergence_score }, null, 2);
+    });
+    document.getElementById('btnS8Full').addEventListener('click', async () => {
+      const res = await fetch('/api/multimodal-organic/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'run', modality_mode: 'full_multimodal', explore_external: false }) });
+      const d = await res.json();
+      document.getElementById('stepVerifyPre').textContent = JSON.stringify({ error_reduction_pct: d.report?.organic_learning?.organic_error_reduction_pct, spoken: d.report?.multimodal_abduction?.spoken_report_ko }, null, 2);
+    });
+
+    // Drawer Lazy Tab Switcher
+    const tabLoaded = { tabJournal: true, tabReal4k: false, tabLiveAperture: false, tabCamera: true, tabCognition: false };
+    document.querySelectorAll('.ws-tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tid = btn.dataset.tab;
+        document.querySelectorAll('.ws-tab-btn').forEach((b) => {
+          const on = b.dataset.tab === tid;
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        document.querySelectorAll('.ws-pane').forEach((p) => p.classList.toggle('active', p.id === tid));
+        if (!tabLoaded[tid]) {
+          tabLoaded[tid] = true;
+          if (tid === 'tabReal4k') loadRealSample('elysia_4k');
+          else if (tid === 'tabLiveAperture') { callPhase11({ action: 'demo_4k_video' }); callPhase13({ action: 'status' }); }
+          else if (tid === 'tabCognition') runCanonicalSpineScenario('homeostasis');
+        }
+      });
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && !rafId && !glContextLost) {
+        lastFrameMs = performance.now();
+        rafId = requestAnimationFrame(renderFrame);
+      }
+    });
+
+    // Boot Unified Living Organism Immediately (Zero Manual Upload Needed!)
+    buildStaticIceGeometry();
+    loadWorldEnvironment('conservatory_4k');
     syncDials();
-    requestAnimationFrame(frame);
+    rafId = requestAnimationFrame(renderFrame);
+    setTimeout(() => {
+      runAutonomousOrganismCycle(null);
+      startAutonomousLoop();
+    }, 950);
   </script>
 </body>
 </html>

@@ -593,6 +593,12 @@ def run_scale_invariance_ledger(out_dir: Optional[Path] = None) -> Dict[str, Any
         "causal_field_sync": cf_sync,
         "proof_png_path": str(proof),
     }
+    try:
+        from core.orchestration.unified_multiscale_rotor_spine import UnifiedMultiScaleRotorSpine
+        spine = UnifiedMultiScaleRotorSpine(ROOT_DIR)
+        report["unified_spine_sync"] = spine.ingest_scale_invariance_ledger(report)
+    except Exception:
+        pass
     rep = ROOT_DIR / "data" / "open_sandbox" / "cognitive_world" / "elysia_scale_invariance_ledger_report.json"
     rep.parent.mkdir(parents=True, exist_ok=True)
     rep.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")

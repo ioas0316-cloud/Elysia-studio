@@ -2032,6 +2032,375 @@ def test_photogrammetry_water_world_contract() -> None:
     )
 
 
+def test_real_flow_valley_photogrammetry_bridge() -> None:
+    from core.embodiment.photogrammetry_water_world_assembler import (
+        WATER_LEVEL_Z,
+        build_grounded_world_plan,
+        classify_asset_role,
+        load_water_rotor_signature,
+        valley_height,
+    )
+
+    # 1. Valley terrain has submerged channel center (< WATER_LEVEL_Z) and raised banks (> WATER_LEVEL_Z)
+    assert valley_height(0.0, 1.0) < WATER_LEVEL_Z
+    assert valley_height(-3.0, 1.0) > WATER_LEVEL_Z + 0.5
+    assert valley_height(3.0, 1.0) > WATER_LEVEL_Z + 0.5
+
+    # 2. Honest asset role classification: leafless dead_tree_trunk MUST NOT be mislabeled as leafy foliage
+    dead_role = classify_asset_role(Path("dead_tree_trunk.gltf"), {"optical_wavelength_and_micro_physics": {"wavelength_material_classes_pct": {"chlorophyll_moss_or_foliage": 3.5}}})
+    assert dead_role["is_leafy_vegetation"] is False
+    assert dead_role["semantic_role"] == "fallen_driftwood_log"
+    fern_role = classify_asset_role(Path("forest_fern_01.gltf"), {"optical_wavelength_and_micro_physics": {"wavelength_material_classes_pct": {"chlorophyll_moss_or_foliage": 62.0}}})
+    assert fern_role["is_leafy_vegetation"] is True
+    assert fern_role["semantic_role"] == "leafy_forest_foliage"
+
+    # 3. Grounded valley plan consumes real-video water rotor signature and guarantees ZERO floating assets
+    sig = load_water_rotor_signature()
+    plan = build_grounded_world_plan(sig, plant_role_info=dead_role)
+    assert plan["floating_asset_count"] == 0
+    assert len(plan["rock_placements"]) >= 6
+    assert len(plan["midstream_obstacles"]) >= 3
+    assert plan["water_flow_coupling"]["dual_phase_cyclic_advection"] is True
+    assert plan["water_flow_coupling"]["boulder_wake_coupling"] is True
+    assert all(r["loc"][2] < r["ground_z"] for r in plan["rock_placements"])
+    assert all(p["loc"][2] < p["ground_z"] for p in plan["prop_placements"])
+    print(
+        f"[PASS] RealFlowValleyPhotogrammetryBridge (floating={plan['floating_asset_count']}, "
+        f"flow_dir={plan['water_flow_coupling']['flow_direction_unit']}, "
+        f"obstacles={len(plan['midstream_obstacles'])}, role={dead_role['semantic_role']})"
+    )
+
+
+def test_comparative_contrast_higher_scale_rotor_induction() -> None:
+    from core.embodiment.photogrammetry_water_world_assembler import build_grounded_world_plan, load_water_rotor_signature
+    from core.orchestration.unified_multiscale_rotor_spine import UnifiedMultiScaleRotorSpine
+
+    ws = Path(__file__).resolve().parents[2]
+    spine = UnifiedMultiScaleRotorSpine(ws)
+    assert len(spine.nodes) == 11  # Baseline canonical spine stays intact before cross-domain ingestion
+
+    sig = load_water_rotor_signature()
+    plan = build_grounded_world_plan(sig)
+    spine.ingest_wavelength_water_rotor(sig)
+    spine.ingest_pbr_asset_crystal({
+        "asset_name": "boulder_01.gltf",
+        "blender_geometry": {"lod_scale_hierarchy": {
+            "LOD0_native_100pct": {"faces": 12000},
+            "LOD1_meso_25pct": {"faces": 3000},
+            "LOD2_macro_5pct": {"faces": 600},
+        }},
+        "optical_wavelength_and_micro_physics": {
+            "wavelength_material_classes_pct": {"mineral_or_base": 82.0, "chlorophyll_moss_or_foliage": 9.0},
+            "surface_micro_physics": {"mean_roughness": 0.74, "mean_ambient_occlusion": 0.68},
+            "normal_micro_roughness_slope": 0.25,
+        },
+    })
+    spine.ingest_photogrammetry_world(plan)
+    spine.ingest_scale_invariance_ledger({
+        "exp1_groundtruth_1080p_to_4k": {
+            "methods": {
+                "lanczos_single": {"psnr_static_db": 34.1, "psnr_dynamic_db": 39.8},
+                "multiframe_ibp": {"psnr_static_db": 36.0, "psnr_dynamic_db": 31.5},
+            }
+        },
+        "exp2_capacity_vs_h265": {
+            "baseline_h265": [{"bytes": 1_000_000}],
+            "structure": [{"bytes": 1_280_000}],
+        },
+    })
+
+    ind = spine.induce_higher_scale_rotor_by_contrast(test_rotation_deg=24.0)
+    assert ind["status"] == "ok"
+    assert ind["induced_higher_scale_node"] == "supra::cross_domain_scale_rotor"
+    assert "supra::cross_domain_scale_rotor" in spine.nodes
+    assert len(ind["contrast_ledger"]) >= 4
+    assert ind["bivector_torque_norm"] > 0.1
+    assert ind["supra_rotation_verification"]["so8_orthogonality_err"] < 1e-6
+    assert ind["supra_rotation_verification"]["albedo_b_ice_invariance_err"] < 1e-8
+    assert ind["supra_rotation_verification"]["bone_b_ice_invariance_err"] < 1e-8
+    assert any("waterfall" in b for b in ind["honest_boundaries"])
+    assert any("H.265" in b for b in ind["honest_boundaries"])
+    assert ind["cycle_after_induction"]["causal_field_sync"]["voxels"] == len(spine.nodes)
+    print(
+        f"[PASS] ComparativeContrastHigherScaleInduction (nodes=11->{len(spine.nodes)}, "
+        f"plane={ind['dominant_bivector_plane']}, |B|={ind['bivector_torque_norm']}, "
+        f"albedo_ice_err={ind['supra_rotation_verification']['albedo_b_ice_invariance_err']})"
+    )
+
+
+def test_relational_runtime_v01_verification() -> None:
+    from core.orchestration.relational_runtime import run_full_verification_suite
+
+    report = run_full_verification_suite()
+    assert report["all_passed"] is True, f"Relational Runtime 0.1 failed: {report}"
+    assert report["passed_count"] == 5 and report["total_tests"] == 5
+    t5 = next(r for r in report["results"] if r["test"] == "test_residual_isolation_fault_radius_and_4rule_stitching")
+    fm = t5["fault_metrics"]
+    st = t5["boundary_stitching"]
+    assert fm["locality_isolated_neighbor_drift"] == 0.0
+    assert fm["propagation_reduction_pct"] >= 99.0
+    assert fm["preservation_macro_invariant_error"] == 0.0
+    assert st["max_depth_diff"] <= 1
+    assert st["max_seam_mismatch"] == 0.0
+    assert st["total_depth_balance_adjustments"] >= 4
+    print(
+        f"[PASS] RelationalRuntime v0.1 (5/5 proofs: zero_copy=0, "
+        f"blast_reduction={fm['propagation_reduction_pct']}%, "
+        f"depth_bal={st['total_depth_balance_adjustments']}, seam_err={st['max_seam_mismatch']})"
+    )
+
+
+def test_step2_canonical_spine_relational_scenarios() -> None:
+    from core.orchestration.relational_runtime import run_canonical_spine_scenario
+
+    # 1. Homeostasis -> 100% 4-Gate bypass, 0 physical copies, 1.0 gear resonance
+    r_hom = run_canonical_spine_scenario("homeostasis")
+    assert r_hom["total_nodes"] == 12
+    assert r_hom["physical_copy_count"] == 0
+    assert r_hom["compute_savings_pct"] == 100.0
+    assert r_hom["gear_summary"]["mean_resonance"] >= 0.99
+
+    # 2. Shock Isolate -> micro::face_landmarks isolated, albedo & macro world space untouched (0.0 err!)
+    r_shk = run_canonical_spine_scenario("shock_isolate")
+    assert "micro::face_landmarks" in r_shk["isolated_nodes"]
+    assert r_shk["invariance"]["albedo_static_ice_err"] == 0.0
+    assert r_shk["invariance"]["macro_world_space_drift"] == 0.0
+
+    # 3. Gear Slip -> Gate 3 realigns rotor phase without heavy compute
+    r_slp = run_canonical_spine_scenario("gear_slip")
+    assert r_slp["ops_summary"]["realigned_rotor"] >= 1
+
+    # 4. Micro-Drift Preservation -> tiny drift accumulates inside Fold and wakes up micro::voice_prosody
+    r_drf = run_canonical_spine_scenario("micro_drift")
+    assert "micro::voice_prosody" in r_drf["expanded_nodes"]
+
+    # 5. Dimensional Opening + 4-Rule Boundary Stitching -> depth=2 auto-balances neighbors (Delta L <= 1, seam == 0.0)
+    r_sti = run_canonical_spine_scenario("lateral_open_stitch")
+    bs = r_sti["boundary_stitching"]
+    assert bs["total_depth_balance_adjustments"] >= 2
+    assert bs["max_depth_diff"] <= 1
+    assert bs["max_seam_mismatch"] == 0.0
+    print(
+        f"[PASS] Step2 CanonicalSpineRelational (12 nodes, homeo_savings={r_hom['compute_savings_pct']}%, "
+        f"shock_albedo_err={r_shk['invariance']['albedo_static_ice_err']}, "
+        f"realigns={r_slp['ops_summary']['realigned_rotor']}, "
+        f"depth_bal={bs['total_depth_balance_adjustments']}, seam={bs['max_seam_mismatch']})"
+    )
+
+
+def test_step3_cross_info_ocular_active_loop_and_plasticity() -> None:
+    from core.sensory.cross_info_ocular_apparatus import run_step3_verification
+
+    rep = run_step3_verification()
+    assert rep["all_step3_proofs_passed"] is True, f"Step 3 proof failed: {rep}"
+    ac = rep["active_reobservation_contrast"]
+    ms = rep["metabolic_self_tuning"]
+    sp = rep["structural_plasticity"]
+    assert rep["physical_copy_count"] == 0
+    assert rep["albedo_static_ice_err"] == 0.0
+    assert ac["occluded_after"] < ac["occluded_before"]
+    assert ac["focal_blur_drop_pct"] >= 50.0
+    assert ac["fresnel_glare_drop_pct"] >= 30.0
+    assert ac["ambiguity_drop_pct"] >= 50.0
+    assert ms["threshold_self_tightened"] is True
+    assert sp["peak_node_count"] > sp["baseline_node_count"]
+    assert len(sp["sprouted_nodes"]) >= 1 and len(sp["pruned_nodes"]) >= 1
+    assert rep["boundary_stitching_after_sprout"]["max_seam_mismatch"] == 0.0
+    print(
+        f"[PASS] Step3 CrossInfoOcularActiveLoop (occ={ac['occluded_before']}->{ac['occluded_after']}, "
+        f"blur=-{ac['focal_blur_drop_pct']}%, glare=-{ac['fresnel_glare_drop_pct']}%, "
+        f"amb=-{ac['ambiguity_drop_pct']}%, nodes={sp['baseline_node_count']}->{sp['peak_node_count']}->{sp['final_node_count']}, "
+        f"energy={ms['under_fatigue_load']['metabolic_energy']})"
+    )
+
+
+def test_step4_foveated_scale_ring_prism_unified() -> None:
+    from core.sensory.foveated_scale_ring_prism import run_step4_foveated_prism_verification
+
+    rep = run_step4_foveated_prism_verification()
+    assert rep["all_step4_proofs_passed"] is True, f"Step 4 prism failed: {rep}"
+    sa = rep["substrate_a_video_pixels"]
+    sb = rep["substrate_b_memory_array"]
+    sc = rep["substrate_c_relational_graph"]
+    pa = sa["after_saccade"]
+    ma = sb["after_saccade"]
+    assert pa["ssd_cold_reads"] == 0 and ma["ssd_cold_reads"] == 0
+    assert pa["read_reduction_pct"] >= 80.0 and ma["read_reduction_pct"] >= 80.0
+    assert pa["latency_speedup_vs_uniform_ram_x"] >= 10.0 and ma["latency_speedup_vs_uniform_ram_x"] >= 10.0
+    assert sb["physical_copy_count"] == 0 and sc["physical_copy_count"] == 0
+    assert sb["promoted_to_l1_fovea"] is True
+    assert pa["boundary_stitching"]["max_seam_mismatch"] == 0.0
+    print(
+        f"[PASS] Step4 FoveatedScaleRingPrism (pixels=-{pa['read_reduction_pct']}%/{pa['latency_speedup_vs_uniform_ram_x']}x AMAT, "
+        f"fovea_gain={sa['foveal_signal_concentration_gain_x']}x, "
+        f"mem4096=-{ma['read_reduction_pct']}%/{ma['latency_speedup_vs_uniform_ram_x']}x AMAT/copy=0, ssd_reads=0)"
+    )
+
+
+def test_step5_unified_stream_form_collapse_self_observation() -> None:
+    from core.sensory.unified_stream_form_binding import run_step5_full_verification
+
+    rep = run_step5_full_verification()
+    assert rep["all_step5_proofs_passed"] is True, f"Step 5 verification failed: {rep}"
+    assert rep["blind_correct_count"] == 5 and rep["total_scenarios"] == 5
+    sc = rep["scenarios"]
+    assert sc["env_condition_shift"]["blind_diagnosis"]["array_collapsed"] is False
+    assert sc["env_condition_shift"]["form_after_adaptation"]["raw_rmse_vs_anchor"] < 0.08
+    assert sc["micro_tear"]["form_after_adaptation"]["form_integrity"] >= 0.98
+    assert sc["meso_stride_shuffle"]["form_before_adaptation"]["form_integrity"] < 0.50
+    assert sc["meso_stride_shuffle"]["form_after_adaptation"]["form_integrity"] >= 0.98
+    assert sc["macro_phase_collapse"]["form_before_adaptation"]["form_integrity"] < 0.50
+    assert sc["macro_phase_collapse"]["form_after_adaptation"]["form_integrity"] >= 0.98
+    assert all(sc[k]["physical_copy_count"] == 0 for k in sc)
+    print(
+        f"[PASS] Step5 UnifiedStreamFormBinding (blind_acc=5/5, "
+        f"env_rmse={sc['env_condition_shift']['form_before_adaptation']['raw_rmse_vs_anchor']}->{sc['env_condition_shift']['form_after_adaptation']['raw_rmse_vs_anchor']}, "
+        f"micro={sc['micro_tear']['form_before_adaptation']['form_integrity']}->{sc['micro_tear']['form_after_adaptation']['form_integrity']}, "
+        f"meso={sc['meso_stride_shuffle']['form_before_adaptation']['form_integrity']}->{sc['meso_stride_shuffle']['form_after_adaptation']['form_integrity']}, "
+        f"macro={sc['macro_phase_collapse']['form_before_adaptation']['form_integrity']}->{sc['macro_phase_collapse']['form_after_adaptation']['form_integrity']}, copy=0)"
+    )
+
+
+def test_step6_dual_observer_human_vs_elysia_divergence_and_external_frame() -> None:
+    from core.sensory.dual_observer_divergence_engine import (
+        DualObserverDivergenceEngine,
+        run_step6_full_verification,
+    )
+
+    rep = run_step6_full_verification()
+    assert rep["all_step6_proofs_passed"] is True, f"Step 6 verification failed: {rep}"
+    assert rep["matched_count"] == 5 and rep["total_scenarios"] == 5
+    sc = rep["scenarios"]
+    assert sc["valley_nominal"]["observed_first_divergence"] == "L4_meaning_and_action"
+    assert sc["dusk_scotopic_shift"]["observed_first_divergence"] == "L1_transduction"
+    assert sc["dual_simultaneous_events"]["observed_first_divergence"] == "L2_attention_sampling"
+    assert sc["high_freq_counterphase_flicker"]["observed_first_divergence"] == "L3_structural_temporal_binding"
+    assert sc["meso_stride_collapse"]["observed_first_divergence"] == "L3_structural_temporal_binding"
+
+    # Also verify live external RGB frame ingestion path (dark twilight external photo -> L1 scotopic divergence!)
+    eng = DualObserverDivergenceEngine()
+    ext_dim = [(0.08 + 0.05 * ((i % 32) / 31.0), 0.10, 0.16) for i in range(1024)]
+    ext_rep = eng.compare(scenario="live_external_frame", external_t0=ext_dim, external_t1=ext_dim)
+    assert ext_rep["source"] == "live_real_external_pixels"
+    assert ext_rep["divergence_analysis"]["first_divergence_layer"] == "L1_transduction"
+    assert ext_rep["elysia_observer"]["L1_transduction"]["physical_copy_count"] == 0
+    assert ext_rep["elysia_observer"]["L2_attention_sampling"]["hw_reads"]["ssd"] == 0
+    print(
+        f"[PASS] Step6 DualObserverDivergence (5/5 layer pinpoints: nominal=L4, dusk=L1, dual=L2, flicker=L3, stride=L3, "
+        f"ext_rgb_live=L1, copy=0, ssd_reads=0)"
+    )
+
+
+def test_step7_embodied_boundary_spectral_language_and_abduction() -> None:
+    from core.sensory.embodied_boundary_spectral_language import run_step7_full_verification
+
+    rep = run_step7_full_verification()
+    assert rep["all_step7_proofs_passed"] is True, f"Step 7 verification failed: {rep}"
+    assert rep["carved_unknown_objects_count"] == 3
+    assert rep["physical_copy_count"] == 0
+    assert rep["residual_reduction_pct"] >= 55.0
+    assert rep["over_extension_resolved"] is True
+    assert rep["distinct_zero_shot_pinpoints"] == 3
+    assert rep["semantic_pinpoint_verified"] is True
+    print(
+        f"[PASS] Step7 EmbodiedBoundarySpectralLanguage (carved=3/copy=0, "
+        f"axes={rep['spectral_axes_growth']}, residual_drop={rep['residual_reduction_pct']}%, "
+        f"over_ext_fixed=True, zero_shot_pinpoints=3/3)"
+    )
+
+
+def test_step8_unified_multimodal_organic_learning_and_occlusion() -> None:
+    from core.sensory.unified_multimodal_organic_engine import run_step8_full_verification
+
+    rep = run_step8_full_verification()
+    assert rep["all_step8_proofs_passed"] is True, f"Step 8 verification failed: {rep}"
+    assert rep["unified_entities_count"] == 3
+    assert rep["physical_copy_count"] == 0
+    assert rep["organic_error_reduction_pct"] >= 55.0
+    assert rep["vision_occluded_accuracy"] == "3/3"
+    assert rep["audio_muted_accuracy"] == "3/3"
+    assert rep["distinct_full_pinpoints"] == 3
+    assert rep["distinct_blind_pinpoints"] == 3
+    print(
+        f"[PASS] Step8 UnifiedMultimodalOrganicLearning (entities=3/copy=0, "
+        f"organic_rmse={rep['organic_rmse_initial']}->{rep['organic_rmse_final']} "
+        f"[-{rep['organic_error_reduction_pct']}%], blind=3/3, deaf=3/3, 4modal_pinpoints=3/3)"
+    )
+
+
+def test_step9_real_4k_8k_native_fovea_and_open_ended_multimodal_learner() -> None:
+    from core.sensory.real_4k_multimodal_learner import run_real_media_self_verification
+
+    rep = run_real_media_self_verification()
+    assert rep["all_real_proofs_passed"] is True, f"Step 9 real 4K multimodal verification failed: {rep}"
+    assert rep["empty_memory_honest_unknown"] is True
+    assert rep["native_4k_resolution"] == "3840x2160"
+    assert rep["native_4k_bandwidth_saved_pct"] >= 99.0
+    assert rep["real_video_frames_analyzed"] >= 2
+    assert rep["real_audio_centroid_hz"] and rep["real_audio_centroid_hz"] > 100.0
+    assert rep["physical_copy_count"] == 0
+    assert rep["heldout_unseen_photo_top1"] == "엘리시아 인물"
+    print(
+        f"[PASS] Step9 Real4K8KMultimodalLearner (4K={rep['native_4k_resolution']}, "
+        f"1to1_fovea={rep['native_4k_fovea_1to1_crop']}, bw_saved={rep['native_4k_bandwidth_saved_pct']}%, "
+        f"unseen_photo={rep['heldout_unseen_photo_top1']}[{rep['heldout_unseen_photo_resonance']}], "
+        f"video_frames={rep['real_video_frames_analyzed']}, audio_hz={rep['real_audio_centroid_hz']}, copy=0)"
+    )
+
+
+def test_phase11_dynamic_4k_multi_object_foveal_tracking_and_verbs() -> None:
+    from core.sensory.dynamic_4k_multi_object_tracker import run_phase11_verification
+
+    rep = run_phase11_verification()
+    assert rep["all_phase11_proofs_passed"] is True, f"Phase 11 failed: {rep}"
+    assert rep["native_4k_resolution"] == "3840x2160"
+    assert rep["tracked_objects"] >= 2
+    assert rep["parallel_1to1_foveas"] == rep["tracked_objects"]
+    assert rep["physical_copy_count"] == 0
+    assert rep["bandwidth_saved_pct"] >= 99.0
+    print(
+        f"[PASS] Phase11 Dynamic4KMultiObjectTracker (4K={rep['native_4k_resolution']}, "
+        f"tracks={rep['tracked_objects']}, 1to1_foveas={rep['parallel_1to1_foveas']}, "
+        f"bw_saved={rep['bandwidth_saved_pct']}%, pairs={rep['pairwise_relations_detected']}, "
+        f"verb={rep['learned_relation_recognized']}[{rep['learned_relation_resonance']}], copy=0)"
+    )
+
+
+def test_phase13_live_aperture_0000_wake_curiosity_and_self_revision() -> None:
+    from core.sensory.live_aperture_curiosity_loop import run_phase13_verification
+
+    rep = run_phase13_verification()
+    assert rep["all_phase13_proofs_passed"] is True, f"Phase 13 failed: {rep}"
+    assert rep["tick1_wake_and_ask"] is True
+    assert rep["tick2_static_folded_0000"] is True
+    assert rep["answer_learned_label"] == "사과"
+    assert rep["theta1_revisions"] >= 1 and rep["theta2_revisions"] >= 1
+    print(
+        f"[PASS] Phase13 LiveApertureCuriosity (wake_ask=True, static_fold=0000, "
+        f"taught={rep['answer_learned_label']}[{rep['answer_resonance']}], "
+        f"surprise={rep['tick3_surprise_error']}, theta1_rev={rep['theta1_revisions']}, "
+        f"autonomy={rep['non_blocking_autonomy']})"
+    )
+
+
+def test_unified_autopoietic_scale_rotor_organism() -> None:
+    from core.orchestration.unified_autopoietic_organism import run_unified_organism_verification
+
+    rep = run_unified_organism_verification()
+    assert rep["all_unified_proofs_passed"] is True, f"Unified Organism failed: {rep}"
+    assert rep["physical_copy_count"] == 0
+    assert rep["boundary_seam_error"] == 0.0
+    assert rep["theta1_revisions"] >= 2
+    assert rep["self_discovered_concepts"] >= 1
+    assert rep["bandwidth_saved_pct"] >= 90.0
+    print(
+        f"[PASS] UnifiedAutopoieticOrganism (cycles={rep['cycles_run']}, "
+        f"gaze={rep['autonomous_gaze_xy']}, bw_saved={rep['bandwidth_saved_pct']}%, "
+        f"theta1_rev={rep['theta1_revisions']}, self_concepts={rep['self_discovered_concepts']}, "
+        f"copy=0, seam=0.0, next={rep['next_self_command']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2061,6 +2430,20 @@ def main() -> int:
     test_wavelength_water_rotor_contract()
     test_pbr_asset_scale_rotor_decomposer_contract()
     test_photogrammetry_water_world_contract()
+    test_real_flow_valley_photogrammetry_bridge()
+    test_comparative_contrast_higher_scale_rotor_induction()
+    test_relational_runtime_v01_verification()
+    test_step2_canonical_spine_relational_scenarios()
+    test_step3_cross_info_ocular_active_loop_and_plasticity()
+    test_step4_foveated_scale_ring_prism_unified()
+    test_step5_unified_stream_form_collapse_self_observation()
+    test_step6_dual_observer_human_vs_elysia_divergence_and_external_frame()
+    test_step7_embodied_boundary_spectral_language_and_abduction()
+    test_step8_unified_multimodal_organic_learning_and_occlusion()
+    test_step9_real_4k_8k_native_fovea_and_open_ended_multimodal_learner()
+    test_phase11_dynamic_4k_multi_object_foveal_tracking_and_verbs()
+    test_phase13_live_aperture_0000_wake_curiosity_and_self_revision()
+    test_unified_autopoietic_scale_rotor_organism()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
