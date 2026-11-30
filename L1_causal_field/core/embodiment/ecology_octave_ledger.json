@@ -4,33 +4,33 @@
       "key": "지속성 로터::active_circulation",
       "rotorCategory": "지속성 로터",
       "circuitRole": "active_circulation",
-      "count": 8617,
+      "count": 8820,
       "octaveOrder": 3,
       "symbolUnit": "천(10³) 옥타브 상징",
-      "lastSample": "data/open_sandbox/scale_4k_8k/elysia_scale_invariance_ledger.png",
-      "lastSeen": "2026-11-29T12:55:59",
+      "lastSample": "data/blender_embodiment/photogrammetry_water_world/elysia_3d_photogrammetry_water_rotor_world.png",
+      "lastSeen": "2026-11-30T01:48:49",
       "melted": false
     },
     "자원 공유 로터::active_circulation": {
       "key": "자원 공유 로터::active_circulation",
       "rotorCategory": "자원 공유 로터",
       "circuitRole": "active_circulation",
-      "count": 24797,
+      "count": 27216,
       "octaveOrder": 4,
       "symbolUnit": "천(10³) 옥타브 상징",
-      "lastSample": "python.exe",
-      "lastSeen": "2026-11-29T13:02:22",
+      "lastSample": "GitHubDesktop.exe",
+      "lastSeen": "2026-11-30T02:03:26",
       "melted": false
     },
     "자원 공유 로터::error_rotor_leak": {
       "key": "자원 공유 로터::error_rotor_leak",
       "rotorCategory": "자원 공유 로터",
       "circuitRole": "error_rotor_leak",
-      "count": 1379,
+      "count": 1435,
       "octaveOrder": 3,
       "symbolUnit": "천(10³) 옥타브 상징",
-      "lastSample": "Antigravity.exe",
-      "lastSeen": "2026-11-29T13:00:43",
+      "lastSample": "MsMpEng.exe",
+      "lastSeen": "2026-11-30T02:03:21",
       "melted": false
     },
     "자원 공유 로터::order_invariant": {
@@ -53,8 +53,8 @@
         "자원 공유 로터::active_circulation"
       ],
       "emergentProperty": "지속성 로터⇄자원 공유 로터 결합 복합체",
-      "bondStrength": 1762,
-      "lastSeen": "2026-11-29T12:56:00"
+      "bondStrength": 1851,
+      "lastSeen": "2026-11-30T01:48:50"
     },
     "자원 공유 로터::active_circulation + 자원 공유 로터::order_invariant": {
       "bondId": "자원 공유 로터::active_circulation + 자원 공유 로터::order_invariant",
@@ -72,8 +72,8 @@
     "pendingWords": [],
     "unnamedClusters": {}
   },
-  "totalRawAbsorbed": 34794,
-  "meltedCount": 1148,
+  "totalRawAbsorbed": 37472,
+  "meltedCount": 1204,
   "decayedCount": 0,
-  "bondRejections": 832
+  "bondRejections": 876
 }
