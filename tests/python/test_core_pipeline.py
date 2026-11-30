@@ -1986,6 +1986,30 @@ def test_wavelength_water_rotor_contract() -> None:
     )
 
 
+def test_pbr_asset_scale_rotor_decomposer_contract() -> None:
+    import json
+    rep = Path(__file__).resolve().parents[2] / "data" / "open_sandbox" / "cognitive_world" / "elysia_pbr_crystal_boulder_01.json"
+    if not rep.exists():
+        from core.embodiment.pbr_asset_scale_rotor_decomposer import decompose_pbr_asset
+        assert callable(decompose_pbr_asset)
+        print("[PASS] PBRAssetScaleRotorDecomposer Import Contract")
+        return
+    d = json.loads(rep.read_text(encoding="utf-8"))
+    assert d["status"] == "ok"
+    assert d["megascans_pbr_compatible"] is True
+    lod = d["blender_geometry"]["lod_scale_hierarchy"]
+    assert lod["LOD0_native_100pct"]["faces"] > lod["LOD1_meso_25pct"]["faces"] >= lod["LOD2_macro_5pct"]["faces"] > 0
+    wl = d["optical_wavelength_and_micro_physics"]
+    assert "wavelength_material_classes_pct" in wl
+    assert "surface_micro_physics" in wl
+    assert d["causal_field_sync"]["voxels"] == 5
+    print(
+        f"[PASS] PBRAssetScaleRotorDecomposer (faces={lod['LOD0_native_100pct']['faces']}->{lod['LOD2_macro_5pct']['faces']}, "
+        f"moss={wl['wavelength_material_classes_pct']['chlorophyll_moss_or_foliage']}%, "
+        f"rough={wl['surface_micro_physics']['mean_roughness']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2013,6 +2037,7 @@ def main() -> int:
     test_4k_8k_scale_ratio_engine_contract()
     test_scale_invariance_ledger_contract()
     test_wavelength_water_rotor_contract()
+    test_pbr_asset_scale_rotor_decomposer_contract()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
