@@ -53,14 +53,39 @@ def measure_zero_horizon_omega0(viewport_px: Tuple[int, int] = (3840, 2160)) -> 
     """
     mem_total_mb = 4096.0
     mem_avail_mb = 2048.0
-    try:
-        for line in Path("/proc/meminfo").read_text(encoding="utf-8", errors="ignore").splitlines():
-            if line.startswith("MemTotal:"):
-                mem_total_mb = max(1.0, int(line.split()[1]) / 1024.0)
-            elif line.startswith("MemAvailable:"):
-                mem_avail_mb = max(1.0, int(line.split()[1]) / 1024.0)
-    except Exception:
-        pass
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            class _MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            stat = _MEMORYSTATUSEX()
+            stat.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+                mem_total_mb = max(1.0, stat.ullTotalPhys / (1024.0 * 1024.0))
+                mem_avail_mb = max(1.0, stat.ullAvailPhys / (1024.0 * 1024.0))
+        except Exception:
+            pass
+    else:
+        try:
+            for line in Path("/proc/meminfo").read_text(encoding="utf-8", errors="ignore").splitlines():
+                if line.startswith("MemTotal:"):
+                    mem_total_mb = max(1.0, int(line.split()[1]) / 1024.0)
+                elif line.startswith("MemAvailable:"):
+                    mem_avail_mb = max(1.0, int(line.split()[1]) / 1024.0)
+        except Exception:
+            pass
     mem_headroom = max(0.05, min(1.0, mem_avail_mb / mem_total_mb))
 
     disk = shutil.disk_usage(ROOT_DIR)
@@ -686,6 +711,40 @@ def step_fractal_scale_manifold(
             f"총 보존 측도 ∑=1.0을 지키며 S1..S{max_n}(화음 [{chord_str}])과 열린 기억 D={mem_res['active_memory_dim']}({ret_summary})을 조율했어.{tension_note}"
         ),
     }
+
+
+def project_manifold_to_causal_atlas(manifold: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """
+    Projects the elastic fractal scale manifold into the unified N x N
+    representation-invariant `CausalFractalAtlas` (`core.physics.causal_fractal_rotor`)
+    so dynamic scales and memory axes operate via non-commutative so(N) bivector rotors.
+    """
+    l1_dir = str(ROOT_DIR / "L1_causal_field")
+    if l1_dir not in sys.path:
+        sys.path.insert(0, l1_dir)
+    from core.physics.causal_fractal_rotor import CausalFractalAtlas
+
+    m = manifold if manifold is not None else load_manifold()
+    scales = m.get("scales", [])
+    mem_axes = m.get("memory_axes", [])
+    dim = max(3, len(mem_axes))
+    atlas = CausalFractalAtlas(initial_dim=dim)
+
+    prev_id: Optional[str] = None
+    for idx, sc in enumerate(scales):
+        sid = str(sc.get("id") or f"S{idx + 1}")
+        energy = float(sc.get("energy", 0.5))
+        state = [0.0] * dim
+        state[idx % dim] = max(0.05, energy)
+        state[(idx + 1) % dim] = 0.25 * (idx + 1)
+        atlas.add_node(sid, concept=str(sc.get("label_ko") or sid), state=state, dim=dim, parent_id=sc.get("parent"))
+        if prev_id is not None:
+            atlas.connect_causal(prev_id, sid, axis_a=(idx - 1) % dim, axis_b=idx % dim, coupling_rad=0.15 + 0.4 * energy)
+        prev_id = sid
+
+    summary = atlas.step_propagate(dt=1.0)
+    summary["atlas"] = atlas
+    return summary
 
 
 def main() -> None:

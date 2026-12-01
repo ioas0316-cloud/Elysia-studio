@@ -42,8 +42,12 @@ from core.orchestration.relational_runtime import (
     NodeMode,
     TIER_GEAR_SPEC,
 )
+from core.physics.causal_fractal_rotor import (
+    CausalFractalAtlas,
+    CausalRotor,
+)
 
-DIM_UNIFIED = 8  # Shared compact geometric state dimension across every ScaleNode
+DIM_UNIFIED = 8  # Default seed dimension; CausalRotor dynamically expands N -> N+k when needed
 
 
 def _norm_vec(v: np.ndarray, dim: int = DIM_UNIFIED) -> np.ndarray:
@@ -57,18 +61,12 @@ def _norm_vec(v: np.ndarray, dim: int = DIM_UNIFIED) -> np.ndarray:
 
 
 def _clifford_plane_rotor(dim: int, axis_a: int, axis_b: int, angle_rad: float) -> np.ndarray:
-    """Exact orthogonal Clifford Bivector plane rotor `R = exp(-theta/2 * e_a ^ e_b) in SO(dim)`."""
-    R = np.eye(dim, dtype=np.float64)
+    """Exact orthogonal Clifford Bivector plane rotor `R = exp(theta * e_a ^ e_b) in SO(dim)` via CausalRotor."""
     a = int(axis_a) % dim
     b = int(axis_b) % dim
     if a == b:
         b = (a + 1) % dim
-    c, s = math.cos(angle_rad), math.sin(angle_rad)
-    R[a, a] = c
-    R[a, b] = -s
-    R[b, a] = s
-    R[b, b] = c
-    return R
+    return CausalRotor.from_bivector_plane(dim, a, b, angle_rad).matrix()
 
 
 def _geometric_product_arrows(a: np.ndarray, b: np.ndarray) -> Dict[str, Any]:

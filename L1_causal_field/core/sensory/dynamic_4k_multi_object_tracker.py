@@ -34,6 +34,7 @@ import base64
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -894,7 +895,7 @@ def ensure_real_4k_multi_object_demo_video(output_path: Path = DEMO_4K_VIDEO_PAT
     )
 
     cmd = [
-        "/usr/bin/ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+        shutil.which("ffmpeg") or "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-loop", "1", "-t", "2.0", "-i", str(bg_img),
         "-loop", "1", "-t", "2.0", "-i", str(fg_apple),
         "-loop", "1", "-t", "2.0", "-i", str(fg2),

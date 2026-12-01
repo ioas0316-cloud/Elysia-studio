@@ -32,6 +32,7 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -64,7 +65,7 @@ def _pick_real_asset(message: str) -> Tuple[Path, str, Tuple[int, int]]:
 
 def _decode_rgb24(path: Path, w: int, h: int) -> bytes:
     cmd = [
-        "/usr/bin/ffmpeg",
+        shutil.which("ffmpeg") or "ffmpeg",
         "-hide_banner",
         "-loglevel", "error",
         "-i", str(path),
@@ -107,7 +108,7 @@ def _clamp255(v: int) -> int:
 def _encode_mp4_from_rgb_frames(frames: List[bytes], w: int, h: int, fps: int, out_path: Path) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
-        "/usr/bin/ffmpeg",
+        shutil.which("ffmpeg") or "ffmpeg",
         "-hide_banner",
         "-loglevel", "error",
         "-y",

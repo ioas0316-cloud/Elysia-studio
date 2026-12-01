@@ -2401,6 +2401,72 @@ def test_unified_autopoietic_scale_rotor_organism() -> None:
     )
 
 
+def test_causal_fractal_rotor_nxn_and_integration() -> None:
+    import numpy as np
+    from core.physics.causal_field import CausalField
+    from core.physics.causal_fractal_rotor import CausalFractalAtlas, CausalRotor
+    from core.orchestration.fractal_scale_spectrum import (
+        measure_zero_horizon_omega0,
+        project_manifold_to_causal_atlas,
+    )
+    from core.orchestration.structural_meta_gear_engine import measure_hardware_protocol_tiers
+    from core.orchestration.unified_multiscale_rotor_spine import _clifford_plane_rotor
+
+    # 1. Arbitrary N x N orthogonality, exact lossless rewind, & non-commutativity
+    for n in (2, 3, 5, 7, 12):
+        r_a = CausalRotor.from_bivector_plane(n, 0, 1, 0.73)
+        r_b = CausalRotor.from_bivector_plane(n, 1, min(2, n - 1), 0.51)
+        assert r_a.invertibility_error() < 1e-12, f"Invertibility failed for N={n}"
+        # Representation invariance: Ring, Bivector, Quaternion, Hypersphere views
+        assert len(r_a.as_ring_spectrum()) >= 1
+        assert len(r_a.as_bivector_planes()) == 1
+        q = r_a.as_quaternion()
+        assert abs(float(np.linalg.norm(q)) - 1.0) < 1e-12
+        hs = r_a.as_hypersphere_state()
+        assert hs.shape == (n,) and abs(float(np.linalg.norm(hs)) - 1.0) < 1e-12
+        if n >= 3:
+            assert r_a.commutator_norm(r_b) > 1e-3, f"Expected non-commutative slice coupling for N={n}"
+
+    # 2. Causal-of-Causal Fractal recursion (arbitrary depth, dynamic N -> N+1 expand & fold)
+    atlas = CausalFractalAtlas(initial_dim=3)
+    atlas.add_node("rain", "강수 흐름", state=[1.0, 0.2, 0.0], dim=3)
+    atlas.add_node("river", "계곡 수위", state=[0.2, 1.0, 0.1], dim=3)
+    atlas.connect_causal("rain", "river", axis_a=0, axis_b=1, coupling_rad=0.6)
+    meta1 = atlas.reify_relation_as_node("rain", "river", "flood_causality", "강수→수위 인과관계")
+    assert meta1.depth == 1 and meta1.reified_from_edge == ("rain", "river")
+
+    atlas.add_node("bridge", "다리 응력", state=[0.0, 0.3, 1.0], dim=3)
+    atlas.connect_causal("flood_causality", "bridge", axis_a=1, axis_b=2, coupling_rad=0.45)
+    meta2 = atlas.reify_relation_as_node("flood_causality", "bridge", "infra_risk_causality", "인과적 인과: 홍수인과→교량응력")
+    assert meta2.depth == 2
+
+    # Dynamic N -> N+1 expansion on orthogonal residual + fold preserving drift
+    exp_res = atlas.observe_and_expand("infra_risk_causality", [0.4, 0.5, 0.6, 0.9, 0.8], novelty_threshold=0.2)
+    assert exp_res["expanded"] is True and exp_res["dim"] == 4
+    fold_res = atlas.fold_node("river")
+    assert fold_res["folded"] is True
+
+    # 3. Direct CausalField synchronization (InformationVoxel + ConnectivityBeam)
+    cf = CausalField()
+    sync_rep = atlas.sync_to_causal_field(cf)
+    assert sync_rep["voxels_synced"] == 5 and sync_rep["beams_synced"] == 2
+    assert "infra_risk_causality" in cf.voxels
+
+    # 4. Spine & AI Studio module bridge + real Windows hardware measurement
+    R_spine = _clifford_plane_rotor(8, 2, 5, 0.4)
+    assert float(np.linalg.norm(R_spine.T @ R_spine - np.eye(8))) < 1e-12
+    omega0 = measure_zero_horizon_omega0()
+    assert omega0["ram_total_mb"] > 0.0 and omega0["ram_avail_mb"] > 0.0
+    tiers = measure_hardware_protocol_tiers()
+    assert len(tiers) == 4 and "0.0MB / 0.0MB" not in tiers[1]["capacity_ko"]
+    bridge = project_manifold_to_causal_atlas()
+    assert bridge["nodes_total"] >= 1 and bridge["max_invertibility_err"] < 1e-12
+    print(
+        f"[PASS] CausalFractalRotor N x N (max_depth={meta2.depth}, expanded_dim={exp_res['dim']}, "
+        f"cf_voxels={sync_rep['voxels_synced']}, ram={omega0['ram_avail_mb']:.0f}MB)"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2444,6 +2510,7 @@ def main() -> int:
     test_phase11_dynamic_4k_multi_object_foveal_tracking_and_verbs()
     test_phase13_live_aperture_0000_wake_curiosity_and_self_revision()
     test_unified_autopoietic_scale_rotor_organism()
+    test_causal_fractal_rotor_nxn_and_integration()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 

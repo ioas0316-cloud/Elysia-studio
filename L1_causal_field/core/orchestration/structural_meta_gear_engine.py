@@ -69,14 +69,39 @@ def measure_hardware_protocol_tiers() -> List[Dict[str, Any]]:
 
     mem_avail_mb = 0.0
     mem_total_mb = 0.0
-    try:
-        for line in Path("/proc/meminfo").read_text(encoding="utf-8", errors="ignore").splitlines():
-            if line.startswith("MemTotal:"):
-                mem_total_mb = round(int(line.split()[1]) / 1024.0, 1)
-            elif line.startswith("MemAvailable:"):
-                mem_avail_mb = round(int(line.split()[1]) / 1024.0, 1)
-    except Exception:
-        pass
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            class _MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            stat = _MEMORYSTATUSEX()
+            stat.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+                mem_total_mb = round(stat.ullTotalPhys / (1024.0 * 1024.0), 1)
+                mem_avail_mb = round(stat.ullAvailPhys / (1024.0 * 1024.0), 1)
+        except Exception:
+            pass
+    else:
+        try:
+            for line in Path("/proc/meminfo").read_text(encoding="utf-8", errors="ignore").splitlines():
+                if line.startswith("MemTotal:"):
+                    mem_total_mb = round(int(line.split()[1]) / 1024.0, 1)
+                elif line.startswith("MemAvailable:"):
+                    mem_avail_mb = round(int(line.split()[1]) / 1024.0, 1)
+        except Exception:
+            pass
 
     try:
         vfs = os.statvfs(str(ROOT_DIR))
