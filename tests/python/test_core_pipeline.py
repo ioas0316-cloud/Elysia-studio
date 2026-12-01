@@ -2535,6 +2535,25 @@ def test_virtual_memory_angular_aperture_and_arc_compiler() -> None:
     )
 
 
+def test_parallel_universe_cuda_tensor_and_1m_vmem() -> None:
+    from core.physics.parallel_universe_causal_tensor import run_large_scale_benchmark
+
+    rep = run_large_scale_benchmark(U=64, S=8, N=16, num_vmem_items=250_000)
+    assert rep["total_rotors"] == 512
+    assert rep["max_invertibility_err"] < 1e-4
+    assert rep["cross_universe_commutator"] > 0.1
+    assert rep["tensor_speedup"] > 2.0
+    assert rep["vmem_captured_hier"] == rep["vmem_captured_flat"]
+    assert rep["vmem_pruned_pct"] >= 95.0
+    assert rep["vmem_speedup"] >= 20.0
+    assert rep["vmem_physical_copy_count"] == 0
+    print(
+        f"[PASS] ParallelUniverseTensor[{rep['device']}] (512x16x16={rep['batched_tensor_ms']}ms "
+        f"[{rep['tensor_speedup']}x], 250k_vmem={rep['vmem_hierarchical_ms']}ms vs {rep['vmem_flat_ms']}ms "
+        f"[{rep['vmem_speedup']}x, pruned={rep['vmem_pruned_pct']}%, copy=0])"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2580,6 +2599,7 @@ def main() -> int:
     test_unified_autopoietic_scale_rotor_organism()
     test_causal_fractal_rotor_nxn_and_integration()
     test_virtual_memory_angular_aperture_and_arc_compiler()
+    test_parallel_universe_cuda_tensor_and_1m_vmem()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
