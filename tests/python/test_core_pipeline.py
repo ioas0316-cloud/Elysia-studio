@@ -2709,39 +2709,49 @@ def test_open_world_autonomous_explorer_tools_and_dials() -> None:
     from pathlib import Path
     from core.physics.open_world_autonomous_explorer import OpenWorldAutonomousExplorer
 
+    root = Path(__file__).resolve().parents[2]
+    day_img = root / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "aaa_world" / "harbor_day.jpg"
+    night_img = root / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "aaa_world" / "harbor_night.jpg"
+
     with tempfile.TemporaryDirectory() as td:
         exp = OpenWorldAutonomousExplorer(
             ledger_path=Path(td) / "open_world.json",
             db_path=Path(td) / "open_world.db",
+            media_dir=Path(td) / "media",
         )
         try:
             fixtures = {
-                "Turbulence": {
-                    "title": "Turbulence",
-                    "url": "https://en.wikipedia.org/wiki/Turbulence",
-                    "extract": "Turbulence is fluid motion exhibiting chaotic changes in velocity, mass, energy, time, and spatial length scales.",
-                    "linked_titles": ["Reynolds number"],
+                "HarborDay": {
+                    "title": "HarborDay",
+                    "url": str(day_img),
+                    "local_image_path": str(day_img),
+                    "linked_titles": ["HarborNight"],
                 },
-                "Reynolds number": {
-                    "title": "Reynolds number",
-                    "url": "https://en.wikipedia.org/wiki/Reynolds_number",
-                    "extract": "The Reynolds number predicts fluid flow patterns using density, velocity, length, viscosity, and optical light measurement.",
-                    "linked_titles": ["Navier-Stokes equations"],
+                "HarborNight": {
+                    "title": "HarborNight",
+                    "url": str(night_img),
+                    "local_image_path": str(night_img),
+                    "linked_titles": [],
                 },
             }
             rep = exp.run_autonomous_exploration(
-                seed_topic="Turbulence", max_hops=2, offline_mock_pages=fixtures
+                seed_topic="HarborDay", max_hops=2, offline_mock_pages=fixtures
             )
             assert rep["status"] == "ok"
-            assert "python" in rep["host_tools_verified"]
+            assert "python" in rep["host_tools_verified"] and "ffmpeg" in rep["host_tools_verified"]
             assert rep["hops_completed"] == 2
-            assert rep["hops"][0]["autonomous_next_topic"] == "Reynolds number"
+            assert rep["hops"][0]["real_image_seen"] is True
+            assert rep["hops"][1]["real_image_seen"] is True
+            assert rep["hops"][1]["mental_image_contrast"]["recalled_topic"] == "HarborDay"
+            # Day image must genuinely be brighter than Night image from REAL pixel decoding!
+            assert rep["hops"][0]["visual_perception"]["s4_mean_luma"] > rep["hops"][1]["visual_perception"]["s4_mean_luma"]
             assert rep["total_known_dials"] >= 3
-            assert rep["sensory_web_synapses"] >= 1
             print(
-                f"[PASS] OpenWorldAutonomousExplorer (tools={len(rep['host_tools_verified'])}, "
-                f"hops={rep['hops_completed']}, dials=2->{rep['total_known_dials']}, "
-                f"web_nodes={rep['sensory_web_nodes']}, syn={rep['sensory_web_synapses']})"
+                f"[PASS] EmbodiedSensoryExplorer (day_luma={rep['hops'][0]['visual_perception']['s4_mean_luma']} > "
+                f"night_luma={rep['hops'][1]['visual_perception']['s4_mean_luma']}, "
+                f"audio={rep['hops'][0]['real_audio_heard']}, "
+                f"contrast={rep['hops'][1]['mental_image_contrast']['dominant_difference_axis']}, "
+                f"dials=2->{rep['total_known_dials']})"
             )
         finally:
             exp.close()
