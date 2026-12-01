@@ -1133,6 +1133,8 @@ const MIME_TYPES = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
   '.ico': 'image/x-icon',
 };
 
@@ -4383,6 +4385,9 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/sovereign_elysia.js') {
       return sendFile(res, path.join(STATIC_DIR, 'sovereign_elysia.js'));
     }
+    if (method === 'GET' && pathname === '/game_world_video_rotor_view.js') {
+      return sendFile(res, path.join(STATIC_DIR, 'game_world_video_rotor_view.js'));
+    }
     if (method === 'GET' && pathname.startsWith('/assets/')) {
       let rel = '';
       try {
@@ -4811,10 +4816,16 @@ const server = http.createServer(async (req, res) => {
         ? body.screen_frame_data_url.slice(0, 6 * 1024 * 1024)
         : '';
       const screenAuthorized = Boolean(body && body.screen_authorized);
-      if (!isAutonomousPulse && !message && !screenFrameDataUrl) {
+      const mediaDataUrl = typeof body?.media_data_url === 'string'
+        ? body.media_data_url.slice(0, 9 * 1024 * 1024)
+        : '';
+      const mediaFilename = typeof body?.media_filename === 'string'
+        ? body.media_filename.trim().slice(0, 120)
+        : '';
+      if (!isAutonomousPulse && !message && !screenFrameDataUrl && !mediaDataUrl) {
         return sendJson(res, 400, {
           status: 'error',
-          message: '엘리시아에게 건넬 말을 입력해 주세요.',
+          message: '엘리시아에게 건넬 말이나 미디어를 입력해 주세요.',
         });
       }
       try {
@@ -4823,6 +4834,8 @@ const server = http.createServer(async (req, res) => {
           isAutonomousPulse,
           screenFrameDataUrl,
           screenAuthorized,
+          mediaDataUrl,
+          mediaFilename,
         });
         return sendJson(res, 200, {
           status: 'ok',

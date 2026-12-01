@@ -213,7 +213,9 @@
       background: #05070b;
     }
 
-    .optical-frame-box canvas {
+    .optical-frame-box canvas,
+    .optical-frame-box img,
+    .optical-frame-box video {
       display: block;
       width: 100%;
       height: auto;
@@ -287,6 +289,318 @@
 
     .realm-consent-btn:hover {
       background: rgba(217, 200, 255, 0.28);
+    }
+
+    .realm-nav-strip {
+      margin-top: 8px;
+      margin-bottom: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      pointer-events: auto;
+    }
+
+    .realm-nav-btn {
+      flex: 1 1 auto;
+      background: rgba(217, 200, 255, 0.10);
+      color: var(--text-primary);
+      border: 1px solid rgba(217, 200, 255, 0.30);
+      border-radius: 5px;
+      padding: 5px 8px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      cursor: pointer;
+    }
+
+    .realm-nav-btn:hover {
+      background: rgba(217, 200, 255, 0.24);
+    }
+
+    .realm-nav-btn:disabled {
+      opacity: 0.42;
+      cursor: default;
+    }
+
+    .realm-nav-btn.rotor-btn-active {
+      background: rgba(56, 189, 248, 0.24);
+      border-color: rgba(56, 189, 248, 0.65);
+      color: #f8fafc;
+    }
+
+    .rotor-scrubber-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 8px 0 6px;
+      pointer-events: auto;
+    }
+
+    .rotor-scrubber-label {
+      flex: 0 0 auto;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      color: var(--text-primary);
+      white-space: nowrap;
+    }
+
+    .rotor-scrubber {
+      flex: 1 1 auto;
+      accent-color: #38bdf8;
+      cursor: pointer;
+    }
+
+    .rotor-layer-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 4px 0 8px;
+      pointer-events: auto;
+    }
+
+    .rotor-layer-toggle {
+      flex: 1 1 auto;
+      background: rgba(15, 23, 42, 0.55);
+      color: var(--text-muted);
+      border: 1px solid var(--line-subtle);
+      border-radius: 5px;
+      padding: 4px 7px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .rotor-layer-toggle.is-on {
+      background: rgba(251, 191, 36, 0.14);
+      border-color: rgba(251, 191, 36, 0.48);
+      color: var(--text-primary);
+    }
+
+    .rotor-world-canvas {
+      cursor: crosshair;
+      pointer-events: auto;
+    }
+
+    .rotor-axes-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin: 4px 0 8px;
+      pointer-events: auto;
+    }
+
+    .rotor-axis-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .rotor-axis-dir {
+      flex: 0 0 22px;
+      height: 20px;
+      border-radius: 4px;
+      border: 1px solid var(--line-subtle);
+      background: rgba(15, 23, 42, 0.65);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    .rotor-axis-dir.is-fwd {
+      border-color: rgba(56, 189, 248, 0.55);
+      color: #7dd3fc;
+    }
+
+    .rotor-axis-dir.is-rev {
+      border-color: rgba(251, 113, 133, 0.55);
+      color: #fda4af;
+    }
+
+    .rotor-axis-dir.is-lock {
+      border-color: rgba(148, 163, 184, 0.35);
+      color: #94a3b8;
+    }
+
+    .rotor-axis-label {
+      flex: 0 0 116px;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 10.5px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    /* Full-Monitor 4K UHD (3840x2160) AAA WebGL2 N-Axis Rotor Theater Stage */
+    .aaa-4k-theater-stage {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      width: 100vw;
+      height: 100vh;
+      background: #03050a;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      pointer-events: auto;
+    }
+
+    .aaa-4k-webgl-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      cursor: crosshair;
+      display: block;
+    }
+
+    .aaa-4k-topbar {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 20px;
+      background: linear-gradient(180deg, rgba(4, 7, 15, 0.86) 0%, rgba(4, 7, 15, 0) 100%);
+      pointer-events: auto;
+    }
+
+    .aaa-4k-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: #f8fafc;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .aaa-4k-telemetry {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11.5px;
+      color: #cbd5e1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .aaa-4k-top-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .aaa-4k-dock {
+      position: relative;
+      z-index: 2;
+      padding: 12px 20px 16px;
+      background: linear-gradient(0deg, rgba(4, 7, 15, 0.92) 0%, rgba(4, 7, 15, 0.72) 78%, rgba(4, 7, 15, 0) 100%);
+      backdrop-filter: blur(8px);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease;
+    }
+
+    .aaa-4k-dock.is-hidden {
+      transform: translateY(105%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .aaa-4k-state-line {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      color: #e2e8f0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .aaa-4k-ctrl-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .aaa-4k-sep {
+      color: rgba(148, 163, 184, 0.35);
+      font-size: 11px;
+      padding: 0 2px;
+      user-select: none;
+    }
+
+    .aaa-4k-btn {
+      background: rgba(15, 23, 42, 0.72);
+      color: #e2e8f0;
+      border: 1px solid rgba(148, 163, 184, 0.30);
+      border-radius: 5px;
+      padding: 5px 10px;
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+
+    .aaa-4k-btn:hover {
+      background: rgba(30, 41, 59, 0.9);
+      border-color: rgba(203, 213, 225, 0.55);
+    }
+
+    .aaa-4k-btn.is-active {
+      background: rgba(14, 165, 233, 0.28);
+      border-color: rgba(56, 189, 248, 0.78);
+      color: #ffffff;
+    }
+
+    .aaa-4k-axes-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .aaa-4k-axis-cell {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding-top: 4px;
+      border-top: 1px solid rgba(148, 163, 184, 0.18);
+    }
+
+    .aaa-4k-axis-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .aaa-4k-axis-lbl {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      color: #cbd5e1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    @media (max-width: 960px) {
+      .aaa-4k-axes-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .aaa-4k-telemetry {
+        display: none;
+      }
     }
 
     /* Unified Agent Conversation Dock — the ONLY interactive surface for the user */
@@ -429,6 +743,32 @@
       cursor: default;
     }
 
+    .composer-media-btn {
+      flex: 0 0 auto;
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: var(--text-soft);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 8px 11px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: color 160ms ease, border-color 160ms ease, background 160ms ease;
+    }
+
+    .composer-media-btn:hover {
+      color: var(--text-primary);
+      border-color: rgba(255, 255, 255, 0.36);
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .composer-media-btn.has-file {
+      color: #f8fafc;
+      border-color: rgba(56, 189, 248, 0.58);
+      background: rgba(56, 189, 248, 0.14);
+    }
+
     .composer-status {
       font-size: 11.5px;
       color: var(--text-muted);
@@ -484,8 +824,8 @@
       <span id="activeLookLabel" class="brand-look">아이보리 실크 아틀리에 드레스</span>
     </div>
     <div class="attention-readout">
-      <span id="activeFocusText" class="attention-active">집중: 대화 (S2)</span>
-      <span id="dormantRealmsText" class="attention-dormant">휴면(0000): 4K 광학시야 · 로터스킬 · 실세계스튜디오 · 자기형상·의상</span>
+      <span id="activeFocusText" class="attention-active">공명: 대화 (S1..SN)</span>
+      <span id="dormantRealmsText" class="attention-dormant">폴딩(0000): 광학시야 · 구조기관 · 실세계장 · 자기형상 · 시스템·모니터</span>
     </div>
   </header>
 
@@ -496,17 +836,25 @@
     <div id="composerStatus" class="composer-status" aria-live="polite"></div>
     <form id="conversationForm" class="conversation-composer" autocomplete="off">
       <input
+        id="mediaFileInput"
+        type="file"
+        accept="video/*,image/*,audio/*"
+        hidden
+      />
+      <button id="mediaAttachBtn" class="composer-media-btn" type="button" title="실제 영상·사진·소리 투입">미디어</button>
+      <input
         id="conversationInput"
         class="composer-input"
         type="text"
         maxlength="1000"
-        placeholder="엘리시아에게 말을 건네보세요..."
+        placeholder="엘리시아에게 말을 건네거나 실제 영상·사진·소리를 투입해보세요..."
         aria-label="엘리시아에게 보낼 메시지"
       />
       <button id="conversationSubmit" class="composer-submit" type="submit">전송</button>
     </form>
   </main>
 
+  <script src="/game_world_video_rotor_view.js" defer></script>
   <script src="/sovereign_elysia.js" defer></script>
 </body>
 </html>
