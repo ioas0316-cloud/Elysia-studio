@@ -2536,7 +2536,7 @@ def test_virtual_memory_angular_aperture_and_arc_compiler() -> None:
 
 
 def test_parallel_universe_cuda_tensor_and_1m_vmem() -> None:
-    from core.physics.parallel_universe_causal_tensor import run_large_scale_benchmark
+    from core.physics.causal_fractal_rotor import run_large_scale_benchmark
 
     rep = run_large_scale_benchmark(U=64, S=8, N=16, num_vmem_items=250_000)
     assert rep["total_rotors"] == 512
@@ -2555,7 +2555,7 @@ def test_parallel_universe_cuda_tensor_and_1m_vmem() -> None:
 
 
 def test_4tier_real_ssd_mmap_to_cuda_vram_rotor_vmem() -> None:
-    from core.physics.hardware_scale_rotor_vmem import run_4tier_ssd_benchmark
+    from core.physics.causal_fractal_rotor import run_4tier_ssd_benchmark
 
     rep = run_4tier_ssd_benchmark(num_addresses=1_000_000, cleanup=True)
     q4 = rep["tier4_query"]
@@ -2573,7 +2573,7 @@ def test_4tier_real_ssd_mmap_to_cuda_vram_rotor_vmem() -> None:
 
 
 def test_sensory_neural_address_web_4_projections() -> None:
-    from core.physics.sensory_neural_address_web import run_live_workspace_sensory_web
+    from core.physics.causal_fractal_rotor import run_live_workspace_sensory_web
 
     rep = run_live_workspace_sensory_web(max_files=400)
     ing = rep["ingest"]
@@ -2594,7 +2594,7 @@ def test_sensory_neural_address_web_4_projections() -> None:
 
 
 def test_vr_world_scale_rotor_closed_loop() -> None:
-    from core.physics.vr_world_rotor_daemon import VRWorldScaleRotorEngine
+    from core.physics.causal_fractal_rotor import VRWorldScaleRotorEngine
 
     eng = VRWorldScaleRotorEngine()
     s1 = eng.step_tick(dt=1.0)
@@ -2614,7 +2614,7 @@ def test_vr_world_scale_rotor_closed_loop() -> None:
 
 
 def test_dual_rotor_dial_learner_and_protocol_gate() -> None:
-    from core.physics.dual_rotor_dial_learner import run_dual_rotor_dial_proof
+    from core.physics.causal_fractal_rotor import run_dual_rotor_dial_proof
 
     rep = run_dual_rotor_dial_proof()
     c1 = rep["case1_unknown_compound_decoded"]
@@ -2644,7 +2644,7 @@ def test_dual_rotor_dial_learner_and_protocol_gate() -> None:
 
 
 def test_dimensional_unit_system_rotor_and_induction() -> None:
-    from core.physics.dimensional_unit_rotor import run_unit_system_rotor_proof
+    from core.physics.causal_fractal_rotor import run_unit_system_rotor_proof
 
     rep = run_unit_system_rotor_proof()
     assert rep["contradiction_m_plus_s"]["compatible"] is False
@@ -2672,8 +2672,8 @@ def test_dimensional_unit_system_rotor_and_induction() -> None:
 
 
 def test_4layer_intact_reality_unit_language_reobservation() -> None:
-    from core.physics.dimensional_unit_rotor import DimensionalUnitRotor
-    from core.physics.vr_world_rotor_daemon import VRWorldScaleRotorEngine
+    from core.physics.causal_fractal_rotor import DimensionalUnitRotor
+    from core.physics.causal_fractal_rotor import VRWorldScaleRotorEngine
 
     ur = DimensionalUnitRotor()
     # 1. Forward (Sensory+Unit observation -> Grounded Language Cognitive Unit)
@@ -2707,7 +2707,7 @@ def test_4layer_intact_reality_unit_language_reobservation() -> None:
 def test_open_world_autonomous_explorer_tools_and_dials() -> None:
     import tempfile
     from pathlib import Path
-    from core.physics.open_world_autonomous_explorer import OpenWorldAutonomousExplorer
+    from core.physics.causal_fractal_rotor import OpenWorldAutonomousExplorer
 
     root = Path(__file__).resolve().parents[2]
     day_img = root / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "aaa_world" / "harbor_day.jpg"

@@ -33,7 +33,7 @@ const REAL_TOOL_ORGAN_SCRIPT = path.resolve(__dirname, 'L1_causal_field', 'core'
 const CUDA_VISUAL_ROTOR_SCRIPT = path.resolve(__dirname, 'L1_causal_field', 'core', 'embodiment', 'cuda_visual_object_rotor.py');
 const GAME_ECOLOGY_ORGAN_SCRIPT = path.resolve(__dirname, 'L1_causal_field', 'core', 'embodiment', 'game_ecology_organ.py');
 const ECOLOGY_LEDGER_PATH = path.resolve(__dirname, 'L1_causal_field', 'core', 'embodiment', 'ecology_octave_ledger.json');
-const VR_ROTOR_DAEMON_SCRIPT = path.resolve(__dirname, 'L1_causal_field', 'core', 'physics', 'vr_world_rotor_daemon.py');
+const VR_ROTOR_DAEMON_SCRIPT = path.resolve(__dirname, 'L1_causal_field', 'core', 'physics', 'causal_fractal_rotor.py');
 const PYTHON_BIN = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
 
 class PersistentVRRotorDaemon {
