@@ -2704,6 +2704,49 @@ def test_4layer_intact_reality_unit_language_reobservation() -> None:
     )
 
 
+def test_open_world_autonomous_explorer_tools_and_dials() -> None:
+    import tempfile
+    from pathlib import Path
+    from core.physics.open_world_autonomous_explorer import OpenWorldAutonomousExplorer
+
+    with tempfile.TemporaryDirectory() as td:
+        exp = OpenWorldAutonomousExplorer(
+            ledger_path=Path(td) / "open_world.json",
+            db_path=Path(td) / "open_world.db",
+        )
+        try:
+            fixtures = {
+                "Turbulence": {
+                    "title": "Turbulence",
+                    "url": "https://en.wikipedia.org/wiki/Turbulence",
+                    "extract": "Turbulence is fluid motion exhibiting chaotic changes in velocity, mass, energy, time, and spatial length scales.",
+                    "linked_titles": ["Reynolds number"],
+                },
+                "Reynolds number": {
+                    "title": "Reynolds number",
+                    "url": "https://en.wikipedia.org/wiki/Reynolds_number",
+                    "extract": "The Reynolds number predicts fluid flow patterns using density, velocity, length, viscosity, and optical light measurement.",
+                    "linked_titles": ["Navier-Stokes equations"],
+                },
+            }
+            rep = exp.run_autonomous_exploration(
+                seed_topic="Turbulence", max_hops=2, offline_mock_pages=fixtures
+            )
+            assert rep["status"] == "ok"
+            assert "python" in rep["host_tools_verified"]
+            assert rep["hops_completed"] == 2
+            assert rep["hops"][0]["autonomous_next_topic"] == "Reynolds number"
+            assert rep["total_known_dials"] >= 3
+            assert rep["sensory_web_synapses"] >= 1
+            print(
+                f"[PASS] OpenWorldAutonomousExplorer (tools={len(rep['host_tools_verified'])}, "
+                f"hops={rep['hops_completed']}, dials=2->{rep['total_known_dials']}, "
+                f"web_nodes={rep['sensory_web_nodes']}, syn={rep['sensory_web_synapses']})"
+            )
+        finally:
+            exp.close()
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2756,6 +2799,7 @@ def main() -> int:
     test_dual_rotor_dial_learner_and_protocol_gate()
     test_dimensional_unit_system_rotor_and_induction()
     test_4layer_intact_reality_unit_language_reobservation()
+    test_open_world_autonomous_explorer_tools_and_dials()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
