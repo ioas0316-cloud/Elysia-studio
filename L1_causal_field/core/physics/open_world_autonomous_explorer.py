@@ -448,12 +448,35 @@ class OpenWorldAutonomousExplorer:
         diff = cur_vec - pv
         axis_names = ["밝기", "색온도", "윤곽밀도", "소용돌이/혼돈결", "수평/수직방향", "포비아세밀도", "음향에너지", "음높이"]
         max_diff_idx = int(np.argmax(np.abs(diff)))
-        diff_dir = "더 강하고" if diff[max_diff_idx] > 0 else "더 약하고"
-        contrast_ko = (
-            f"과거 심상 '{best_item['topic']}'과 감각 유사도 {best_sim:.2f}로 닮았지만, "
-            f"실제 눈으로 보니 '{axis_names[max_diff_idx]}' 감각이 {diff_dir} 다르게 나타나."
-        )
+        diff_dir = "더 강하게" if diff[max_diff_idx] > 0 else "더 약하게"
+
+        # Honest human-like sensory relation (NEVER say "닮았다" when similarity is near 0 or negative!)
+        if best_sim >= 0.65:
+            relation = "SIMILAR_SENSORY_FORM"
+            contrast_ko = (
+                f"기억 속 '{best_item['topic']}'의 감각 결을 닮아 있지만, "
+                f"'{axis_names[max_diff_idx]}' 쪽이 {diff_dir} 다르게 느껴져."
+            )
+        elif best_sim >= 0.25:
+            relation = "PARTIAL_RESONANCE"
+            contrast_ko = (
+                f"'{best_item['topic']}'과 일부 감각 결만 스치듯 겹치고, "
+                f"주로 '{axis_names[max_diff_idx]}' 감각에서 뚜렷한 차이를 보여."
+            )
+        elif best_sim <= -0.25:
+            relation = "OPPOSING_SENSORY_CONTRAST"
+            contrast_ko = (
+                f"기억 속 '{best_item['topic']}'과는 정반대 결의 감각이야. "
+                f"특히 '{axis_names[max_diff_idx]}'이 확연히 반대로 나타나."
+            )
+        else:
+            relation = "DISJOINT_UNFAMILIAR_SENSATION"
+            contrast_ko = (
+                f"지금까지 겪은 '{best_item['topic']}' 등의 기억과는 감각이 거의 겹치지 않는 낯선 대상이야 "
+                f"(가장 두드러진 감각: '{axis_names[max_diff_idx]}')."
+            )
         return {
+            "relation": relation,
             "recalled_topic": best_item["topic"],
             "similarity": round(best_sim, 4),
             "dominant_difference_axis": axis_names[max_diff_idx],
