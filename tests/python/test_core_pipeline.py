@@ -2572,6 +2572,27 @@ def test_4tier_real_ssd_mmap_to_cuda_vram_rotor_vmem() -> None:
     )
 
 
+def test_sensory_neural_address_web_4_projections() -> None:
+    from core.physics.sensory_neural_address_web import run_live_workspace_sensory_web
+
+    rep = run_live_workspace_sensory_web(max_files=400)
+    ing = rep["ingest"]
+    assert ing["files_indexed"] >= 100
+    assert ing["meta_hubs_spawned"] >= 1
+    assert ing["total_address_synapses"] >= 100
+    assert ing["payload_bytes_copied"] == 0
+    assert rep["excel_rows"] >= 1
+    assert rep["graph_edges"] >= 1
+    assert rep["spatiotemporal_segments"] >= 1
+    assert rep["rotor_captured"] >= 1
+    print(
+        f"[PASS] SensoryNeuralAddressWeb (files={ing['files_indexed']}, hubs={ing['meta_hubs_spawned']}, "
+        f"synapses={ing['total_address_synapses']}, ssd_virt={ing['ssd_mb_virtualized']}MB, "
+        f"copied=0B, views=[excel:{rep['excel_rows']}, graph:{rep['graph_edges']}, "
+        f"st4d:{rep['spatiotemporal_segments']}, rotor:{rep['rotor_captured']}])"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2619,6 +2640,7 @@ def main() -> int:
     test_virtual_memory_angular_aperture_and_arc_compiler()
     test_parallel_universe_cuda_tensor_and_1m_vmem()
     test_4tier_real_ssd_mmap_to_cuda_vram_rotor_vmem()
+    test_sensory_neural_address_web_4_projections()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
