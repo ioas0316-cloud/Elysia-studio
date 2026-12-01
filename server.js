@@ -33,7 +33,73 @@ const REAL_TOOL_ORGAN_SCRIPT = path.resolve(__dirname, 'L1_causal_field', 'core'
 const CUDA_VISUAL_ROTOR_SCRIPT = path.resolve(__dirname, 'L1_causal_field', 'core', 'embodiment', 'cuda_visual_object_rotor.py');
 const GAME_ECOLOGY_ORGAN_SCRIPT = path.resolve(__dirname, 'L1_causal_field', 'core', 'embodiment', 'game_ecology_organ.py');
 const ECOLOGY_LEDGER_PATH = path.resolve(__dirname, 'L1_causal_field', 'core', 'embodiment', 'ecology_octave_ledger.json');
+const VR_ROTOR_DAEMON_SCRIPT = path.resolve(__dirname, 'L1_causal_field', 'core', 'physics', 'vr_world_rotor_daemon.py');
 const PYTHON_BIN = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
+
+class PersistentVRRotorDaemon {
+  constructor(scriptPath) {
+    this.scriptPath = scriptPath;
+    this.proc = null;
+    this.buffer = '';
+    this.ready = false;
+    this.queue = [];
+    this.inflight = null;
+  }
+  _ensureStarted() {
+    if (this.proc && !this.proc.killed) return;
+    this.ready = false;
+    this.buffer = '';
+    this.proc = spawn(PYTHON_BIN, [this.scriptPath, '--daemon'], {
+      cwd: ROOT_DIR,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    this.proc.stdout.setEncoding('utf8');
+    this.proc.stdout.on('data', (chunk) => {
+      this.buffer += chunk;
+      let nl;
+      while ((nl = this.buffer.indexOf('\n')) >= 0) {
+        const line = this.buffer.slice(0, nl).trim();
+        this.buffer = this.buffer.slice(nl + 1);
+        if (!line) continue;
+        let parsed;
+        try { parsed = JSON.parse(line); } catch { continue; }
+        if (!this.ready && parsed.ready) {
+          this.ready = true;
+          this._pump();
+          continue;
+        }
+        if (this.inflight) {
+          const cur = this.inflight;
+          this.inflight = null;
+          cur.resolve(parsed);
+          this._pump();
+        }
+      }
+    });
+    this.proc.on('exit', () => {
+      this.proc = null;
+      this.ready = false;
+      if (this.inflight) {
+        this.inflight.reject(new Error('VR rotor daemon exited'));
+        this.inflight = null;
+      }
+    });
+  }
+  _pump() {
+    if (!this.ready || this.inflight || this.queue.length === 0 || !this.proc) return;
+    const item = this.queue.shift();
+    this.inflight = item;
+    this.proc.stdin.write(JSON.stringify(item.cmd) + '\n');
+  }
+  send(cmd) {
+    return new Promise((resolve, reject) => {
+      this._ensureStarted();
+      this.queue.push({ cmd, resolve, reject });
+      this._pump();
+    });
+  }
+}
+const vrRotorDaemon = new PersistentVRRotorDaemon(VR_ROTOR_DAEMON_SCRIPT);
 
 // ============================================================================
 // Persistent Warm Python+CUDA Sensory Bridge (Zero Cold-Start Overhead)
@@ -6252,6 +6318,27 @@ const server = http.createServer(async (req, res) => {
       // Unified Sovereign Sanctuary: no fragmented manual parallel studio tab.
       res.writeHead(302, { Location: '/' });
       return res.end();
+    }
+
+    if (method === 'GET' && pathname === '/vr-rotor-world') {
+      const htmlPath = path.join(STATIC_DIR, 'vr_rotor_world.html');
+      if (fs.existsSync(htmlPath)) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end(fs.readFileSync(htmlPath));
+      }
+      return sendJson(res, 404, { status: 'error', message: 'vr_rotor_world.html not found' });
+    }
+
+    if (pathname.startsWith('/api/vr-rotor-world/')) {
+      const action = pathname.slice('/api/vr-rotor-world/'.length);
+      try {
+        const body = method === 'POST' ? await readJsonBody(req) : {};
+        const cmd = { ...(body && typeof body === 'object' ? body : {}), op: action || 'state' };
+        const result = await vrRotorDaemon.send(cmd);
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
     }
 
     if (method === 'GET' && pathname === '/api/rotor-world-4d/manifest') {

@@ -2593,6 +2593,26 @@ def test_sensory_neural_address_web_4_projections() -> None:
     )
 
 
+def test_vr_world_scale_rotor_closed_loop() -> None:
+    from core.physics.vr_world_rotor_daemon import VRWorldScaleRotorEngine
+
+    eng = VRWorldScaleRotorEngine()
+    s1 = eng.step_tick(dt=1.0)
+    s2 = eng.inject_stimulus(0.25, 0.35, "돌발 해안 폭풍 파도", intensity=0.95, world_phase_shift=1.2)
+    assert s1["status"] == "ok" and s2["status"] == "ok"
+    assert s2["cognition"]["self_revised"] is True
+    assert s2["cognition"]["self_revisions_total"] >= 1
+    assert s2["world_4k"]["fovea"]["static_ice_saved_pct"] >= 90.0
+    assert s2["sensory_web"]["physical_copy_count"] == 0
+    assert s2["tick_ms"] < 100.0
+    print(
+        f"[PASS] VRWorldScaleRotorEngine[{s2['device']}] (tick2={s2['tick_ms']}ms, "
+        f"ice_saved={s2['world_4k']['fovea']['static_ice_saved_pct']}%, "
+        f"residual={s2['cognition']['prediction_residual']}, rev={s2['cognition']['self_revisions_total']}, "
+        f"action={s2['cognition']['chosen_action']['id']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2641,6 +2661,7 @@ def main() -> int:
     test_parallel_universe_cuda_tensor_and_1m_vmem()
     test_4tier_real_ssd_mmap_to_cuda_vram_rotor_vmem()
     test_sensory_neural_address_web_4_projections()
+    test_vr_world_scale_rotor_closed_loop()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
