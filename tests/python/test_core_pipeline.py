@@ -2671,6 +2671,39 @@ def test_dimensional_unit_system_rotor_and_induction() -> None:
     )
 
 
+def test_4layer_intact_reality_unit_language_reobservation() -> None:
+    from core.physics.dimensional_unit_rotor import DimensionalUnitRotor
+    from core.physics.vr_world_rotor_daemon import VRWorldScaleRotorEngine
+
+    ur = DimensionalUnitRotor()
+    # 1. Forward (Sensory+Unit observation -> Grounded Language Cognitive Unit)
+    fwd = ur.ground_observation_to_language([0.85, 0.90, 0.90, 0.70, -0.50, 0.50, 0.30])
+    assert fwd["best_word"] == "폭풍"
+
+    # 2. Reverse (Language sentence -> Sensory/Unit expectation + Semantic Contradiction Check)
+    coherent = ur.predict_sensory_from_sentence(["빠르다", "무겁다"])
+    assert coherent["status"] == "COHERENT_PREDICTION" and coherent["contradiction"] is False
+    contradict = ur.predict_sensory_from_sentence(["정지", "빠르다"])
+    assert contradict["status"] == "SEMANTIC_CONTRADICTION" and contradict["contradiction"] is True
+    assert "L" in contradict["contradicting_axes"] and "T" in contradict["contradicting_axes"]
+
+    # 3. Live 4K VR 4-Layer Non-Destructive Separation & Re-Observation Contrast
+    eng = VRWorldScaleRotorEngine()
+    _ = eng.step_tick(dt=1.0)
+    s2 = eng.inject_stimulus(0.25, 0.35, "돌발 폭풍 파도", intensity=0.95, world_phase_shift=1.4)
+    fl = s2["four_layer_hierarchy"]
+    assert fl["L0_intact_reality_preserved"] is True
+    assert fl["L1_rectified_motion_mag"] > 0.0
+    assert fl["L2_grounded_language_unit"] in ur.language_units
+    assert fl["L3_self_revised"] is True
+    assert 0.0 < fl["L3_reobservation_agreement"] < 1.0
+    print(
+        f"[PASS] 4LayerIntactReality+LangUnit (L0_intact=True, L1_motion={fl['L1_rectified_motion_mag']}, "
+        f"L2_lang={fl['L2_grounded_language_unit']}, L3_agree={fl['L3_reobservation_agreement']}, "
+        f"contradict[정지+빠르다]={list(contradict['contradicting_axes'].keys())})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2722,6 +2755,7 @@ def main() -> int:
     test_vr_world_scale_rotor_closed_loop()
     test_dual_rotor_dial_learner_and_protocol_gate()
     test_dimensional_unit_system_rotor_and_induction()
+    test_4layer_intact_reality_unit_language_reobservation()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 

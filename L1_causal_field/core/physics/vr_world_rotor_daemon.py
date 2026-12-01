@@ -37,6 +37,7 @@ if str(L1_DIR) not in sys.path:
     sys.path.insert(0, str(L1_DIR))
 
 from core.physics.causal_fractal_rotor import CausalRotor, CausalVirtualMemoryRotor
+from core.physics.dimensional_unit_rotor import DimensionalUnitRotor
 from core.physics.parallel_universe_causal_tensor import ParallelUniverseCausalTensor
 from core.physics.sensory_neural_address_web import SensoryNeuralAddressWeb
 
@@ -89,9 +90,11 @@ class VRWorldScaleRotorEngine:
         self.web_path = Path(db_path) if db_path is not None else default_db
         self.web = SensoryNeuralAddressWeb(db_path=self.web_path, dim=self.dim)
 
-        # --- 4. Internal Cognitive State & Prediction Residual ---
+        # --- 4. Internal Cognitive State, Unit-Language Rotor & 4-Layer Contrast ---
+        self.unit_lang_rotor = DimensionalUnitRotor()
         self.internal_rotor = CausalRotor(dim=self.dim)
         self.internal_rotor.couple(0, 1, 0.25).couple(2, 3, -0.18)
+        self.prev_raw_world_vec: Optional[np.ndarray] = None
         self.last_predicted_state = np.zeros(self.dim, dtype=np.float64)
         self.last_prediction_residual: float = 0.0
         self.last_action: Dict[str, Any] = ACTION_CATALOG[0]
@@ -214,12 +217,42 @@ class VRWorldScaleRotorEngine:
             if ent["id"].startswith("stim_"):
                 ent["salience"] = max(0.15, float(ent["salience"]) * 0.96)
 
-        # 2. Observe World & Compute Prediction Residual (Self-Revision Gate)
-        obs_vec = self._observe_world_vector(stimulus_strength=external_stimulus)
+        # 2. 4-Layer Non-Destructive Observation:
+        #    Layer 0: Intact External Reality (frozen read-only snapshot, NEVER mutated by cognition!)
+        raw_reality_vec = self._observe_world_vector(stimulus_strength=external_stimulus)
+        raw_reality_snapshot = tuple(round(float(v), 5) for v in raw_reality_vec)
+        obs_vec = raw_reality_vec.copy()
+
+        #    Layer 1: Sensory Rectification (differential flow + physical/unit profile)
+        if self.prev_raw_world_vec is not None:
+            rectified_delta = raw_reality_vec - self.prev_raw_world_vec
+            motion_mag = float(np.linalg.norm(rectified_delta[:4]))
+        else:
+            rectified_delta = np.zeros_like(raw_reality_vec)
+            motion_mag = 0.0
+        self.prev_raw_world_vec = raw_reality_vec.copy()
+
+        top_ent_now = max(self.entities, key=lambda e: float(e["salience"]))
+        sensory_unit_profile = [
+            max(-1.0, min(1.0, motion_mag * 1.5 - 0.3)),                 # L_motion
+            max(-1.0, min(1.0, float(top_ent_now["salience"]) * 2.0 - 1.0)),  # M_energy
+            max(-1.0, min(1.0, external_stimulus * 1.5 - 0.2)),          # T_rate
+            max(-1.0, min(1.0, math.sin(self.theta_s4_solar))),          # I_flux
+            max(-1.0, min(1.0, math.cos(self.theta_s4_solar))),          # Theta_temp
+            0.85,                                                         # Bit_density (4K stream)
+            0.90,                                                         # Px_sharpness (1:1 fovea)
+        ]
+
+        #    Layer 2: Unit-Language Cognition (Sensory+Units -> Language Cognitive Unit)
+        lang_grounding = self.unit_lang_rotor.ground_observation_to_language(sensory_unit_profile, top_k=2)
+
+        #    Layer 3: Re-Observation Contrast (Internal Prediction vs Intact Reality)
         if self.tick_count > 1:
-            self.last_prediction_residual = float(np.linalg.norm(obs_vec - self.last_predicted_state))
+            self.last_prediction_residual = float(np.linalg.norm(raw_reality_vec - self.last_predicted_state))
+            agreement_score = round(float(1.0 / (1.0 + self.last_prediction_residual)), 4)
         else:
             self.last_prediction_residual = 0.0
+            agreement_score = 1.0
 
         revised = False
         if self.last_prediction_residual > 0.65 or external_stimulus > 0.5:
@@ -227,6 +260,9 @@ class VRWorldScaleRotorEngine:
             self.internal_rotor.couple(0, 4, 0.08 * min(2.0, self.last_prediction_residual + external_stimulus))
             self.self_revisions += 1
             revised = True
+
+        # Verify Layer 0 intact reality was NEVER mutated by internal cognitive layers
+        intact_reality_preserved = tuple(round(float(v), 5) for v in raw_reality_vec) == raw_reality_snapshot
 
         # 3. Zero-Copy Virtual-Memory Resonant Recall
         self.vmem.rotate_virtual_space(self.internal_rotor)
@@ -370,6 +406,15 @@ class VRWorldScaleRotorEngine:
                 "episodic_memories": len(self.memory_events),
                 "hardware_layers": hw_layers["layers"],
                 "physical_copy_count": self.vmem.physical_copy_count,
+            },
+            "four_layer_hierarchy": {
+                "L0_intact_reality_preserved": intact_reality_preserved,
+                "L1_rectified_motion_mag": round(motion_mag, 4),
+                "L2_grounded_language_unit": lang_grounding["best_word"],
+                "L2_grounded_candidates": lang_grounding["grounded_words"],
+                "L3_reobservation_agreement": agreement_score,
+                "L3_reobservation_divergence": round(self.last_prediction_residual, 4),
+                "L3_self_revised": revised,
             },
         }
         self.event_log.append(

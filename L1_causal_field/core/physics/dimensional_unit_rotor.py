@@ -51,6 +51,22 @@ class UnitSpec:
     origin: str = "si_prior"
 
 
+@dataclass
+class LanguageCognitiveUnit:
+    """
+    A word/concept grounded directly as a higher-order cognitive unit over the
+    SAME 7-axis physical/information/sensory space:
+      `profile`: signed sensory-unit expectation vector [L_speed, M_mass, T_rate, I_flux, Theta_temp, Bit_density, Px_sharpness]
+      `mask`: active axes governed by this word (only active axes participate in contradiction checks!)
+    """
+
+    word: str
+    dims_formula: str
+    profile: np.ndarray
+    mask: np.ndarray
+    origin: str = "grounded_prior"
+
+
 class DimensionalUnitRotor:
     """
     Log-space orthogonal unit lattice + Bidirectional Dual-Rotor verification
@@ -59,8 +75,10 @@ class DimensionalUnitRotor:
 
     def __init__(self) -> None:
         self.units: Dict[str, UnitSpec] = {}
+        self.language_units: Dict[str, LanguageCognitiveUnit] = {}
         self.dial_learner = DualRotorDialLearner(dim=len(BASE_AXES), prefer_cuda=False)
         self._register_fundamental_units()
+        self._register_grounded_language_units()
 
     def register_unit(
         self,
@@ -119,6 +137,84 @@ class DimensionalUnitRotor:
         self.register_unit("kWh", "킬로와트시 (전력에너지)", [2, 1, -2, 0, 0, 0, 0], 3_600_000.0)
         self.register_unit("Mbps", "메가비트/초 (대역폭)", [0, 0, -1, 0, 0, 1, 0], 1_000_000.0)
         self.register_unit("MB/s", "메가바이트/초 (대역폭)", [0, 0, -1, 0, 0, 1, 0], 8_000_000.0)
+
+    def register_language_unit(
+        self,
+        word: str,
+        dims_formula: str,
+        profile: Sequence[float],
+        mask: Sequence[float],
+        origin: str = "grounded_prior",
+    ) -> LanguageCognitiveUnit:
+        p = np.asarray(profile, dtype=np.float64).reshape(-1)
+        m = np.asarray(mask, dtype=np.float64).reshape(-1)
+        lcu = LanguageCognitiveUnit(word=word, dims_formula=dims_formula, profile=p, mask=m, origin=origin)
+        self.language_units[word] = lcu
+        return lcu
+
+    def _register_grounded_language_units(self) -> None:
+        # Axes: [0:L_motion, 1:M_mass/energy, 2:T_rate, 3:I_flux, 4:Theta_temp, 5:Bit_density, 6:Px_sharpness]
+        self.register_language_unit("정지", "L^0·T^0", [-1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0], [1, 0, 1, 0, 0, 0, 0])
+        self.register_language_unit("빠르다", "L^1·T^-1", [1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.4], [1, 0, 1, 0, 0, 0, 1])
+        self.register_language_unit("무겁다", "M^1·L^1·T^-2", [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0, 1, 0, 0, 0, 0, 0])
+        self.register_language_unit("폭풍", "L^2·M^1·T^-2", [0.8, 0.9, 0.9, 0.7, -0.5, 0.5, 0.3], [1, 1, 1, 1, 1, 1, 1])
+        self.register_language_unit("고요한_항구", "L^0·M^0·T^0", [-0.7, -0.4, -0.7, -0.5, 0.3, 0.2, 0.8], [1, 1, 1, 1, 1, 1, 1])
+        self.register_language_unit("선명한_4K", "T^-1·Bit^1·Px^2", [0.0, 0.0, 0.5, 0.0, 0.0, 1.0, 1.0], [0, 0, 1, 0, 0, 1, 1])
+
+    def ground_observation_to_language(self, obs_profile: Sequence[float], top_k: int = 3) -> Dict[str, Any]:
+        """Forward Rotor (Sensory + Physical Units -> Grounded Language Cognitive Units)."""
+        obs = np.asarray(obs_profile, dtype=np.float64).reshape(-1)
+        scored: List[Tuple[float, LanguageCognitiveUnit]] = []
+        for lcu in self.language_units.values():
+            w_obs = obs * lcu.mask
+            w_prof = lcu.profile * lcu.mask
+            denom = max(1e-9, float(np.linalg.norm(w_obs) * np.linalg.norm(w_prof)))
+            cos_sim = float(np.dot(w_obs, w_prof) / denom)
+            residual = float(np.linalg.norm(w_obs - w_prof) / max(1.0, float(np.sum(lcu.mask))))
+            scored.append((cos_sim - 0.35 * residual, lcu))
+        scored.sort(key=lambda x: x[0], reverse=True)
+        top = [
+            {
+                "word": lcu.word,
+                "dims_formula": lcu.dims_formula,
+                "resonance": round(float(sc), 4),
+            }
+            for sc, lcu in scored[:top_k]
+        ]
+        return {"grounded_words": top, "best_word": top[0]["word"] if top else None}
+
+    def predict_sensory_from_sentence(self, words: Sequence[str]) -> Dict[str, Any]:
+        """
+        Reverse Rotor (Language Cognitive Units -> Sensory/Unit Expectation + Semantic Contradiction Check).
+        Detects contradictions like ['정지', '빠르다'] automatically from opposing axis polarities!
+        """
+        active_units = [self.language_units[w] for w in words if w in self.language_units]
+        if not active_units:
+            return {"status": "NO_GROUNDED_WORDS", "contradiction": False, "predicted_profile": [0.0] * len(BASE_AXES)}
+
+        sum_prof = np.zeros(len(BASE_AXES), dtype=np.float64)
+        sum_mask = np.zeros(len(BASE_AXES), dtype=np.float64)
+        contradicting_axes: Dict[str, List[str]] = {}
+
+        for i in range(len(BASE_AXES)):
+            pos_words = [u.word for u in active_units if u.mask[i] > 0 and u.profile[i] > 0.3]
+            neg_words = [u.word for u in active_units if u.mask[i] > 0 and u.profile[i] < -0.3]
+            if pos_words and neg_words:
+                contradicting_axes[BASE_AXES[i]] = pos_words + neg_words
+
+        for u in active_units:
+            sum_prof += u.profile * u.mask
+            sum_mask += u.mask
+
+        predicted = np.divide(sum_prof, np.maximum(1.0, sum_mask))
+        has_contradiction = len(contradicting_axes) > 0
+        return {
+            "status": "SEMANTIC_CONTRADICTION" if has_contradiction else "COHERENT_PREDICTION",
+            "words": [u.word for u in active_units],
+            "contradiction": has_contradiction,
+            "contradicting_axes": contradicting_axes,
+            "predicted_profile": [round(float(x), 4) for x in predicted],
+        }
 
     def format_dim_formula(self, dims: np.ndarray) -> str:
         parts: List[str] = []
