@@ -2643,6 +2643,34 @@ def test_dual_rotor_dial_learner_and_protocol_gate() -> None:
     )
 
 
+def test_dimensional_unit_system_rotor_and_induction() -> None:
+    from core.physics.dimensional_unit_rotor import run_unit_system_rotor_proof
+
+    rep = run_unit_system_rotor_proof()
+    assert rep["contradiction_m_plus_s"]["compatible"] is False
+    assert rep["convert_72kmh_to_ms"]["output"] == 20.0
+    assert rep["convert_72kmh_to_ms"]["roundtrip_error"] < 1e-12
+    assert rep["convert_125MBs_to_Mbps"]["output"] == 1000.0
+    assert rep["convert_px_to_kg_blocked"]["status"] == "DIMENSIONAL_CONTRADICTION"
+
+    ke = rep["induced_kinetic_energy"]
+    assert ke["status"] == "RECOGNIZED_KNOWN_UNIT"
+    assert ke["induced_unit_symbol"] == "J"
+    assert abs(ke["dimensionless_constant_k"] - 0.5) < 1e-5
+    assert ke["dual_closure_error"] < 1e-10
+
+    st = rep["induced_4k_stream_unit"]
+    assert st["status"] == "NOVEL_COMPOUND_UNIT_CRYSTALLIZED"
+    assert st["induced_unit_symbol"] == "PX2_BIT_PER_S"
+    assert st["dimensional_formula"] == "T^-1 · Bit^1 · Px^2"
+    assert st["dual_closure_error"] < 1e-10
+    print(
+        f"[PASS] DimensionalUnitRotor (72km/h=20m/s, m+s=blocked, "
+        f"KE={ke['induced_unit_symbol']}[k={ke['dimensionless_constant_k']}], "
+        f"new_unit={st['induced_unit_symbol']}[{st['dimensional_formula']}], dials={st['total_rotor_dials']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2693,6 +2721,7 @@ def main() -> int:
     test_sensory_neural_address_web_4_projections()
     test_vr_world_scale_rotor_closed_loop()
     test_dual_rotor_dial_learner_and_protocol_gate()
+    test_dimensional_unit_system_rotor_and_induction()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
