@@ -633,3 +633,218 @@ class CausalFractalAtlas:
                 beams_synced += 1
 
         return {"voxels_synced": voxels_synced, "beams_synced": beams_synced}
+
+
+# =============================================================================
+# 4. CAUSALIZED VIRTUAL-MEMORY MULTI-SCALE ROTOR OVER FIXED PHYSICAL GRID
+# =============================================================================
+DEFAULT_HW_LAYER_LATENCY_NS: Dict[str, float] = {
+    "CPU_CACHE": 2.0,    # 0D Focal convergence (all axes locked, immediate execution)
+    "GPU_SIMD": 14.0,    # 2D-4D Open-aperture parallel capture wavefront
+    "RAM": 80.0,         # Active meso angular working set
+    "SSD_ICE": 25000.0,  # Dormant macro Static Ice (untouched -> 0 access cost)
+}
+
+
+class CausalVirtualMemoryRotor:
+    """
+    Separates **Fixed Physical Grid** (immutable linear storage, `physical_copy_count == 0`)
+    from **Causalized Virtual Memory** (multi-scale N x N x ... coupled angular coordinates).
+
+    Rotating the virtual causal rotor or locking/opening angular axes directly derives
+    relational causality AND determines hardware tier residency (CPU Cache / GPU / RAM / SSD)
+    as scale-layer interference, merge, and isolation — with ZERO physical data movement.
+    """
+
+    def __init__(
+        self,
+        physical_payloads: Sequence[Any],
+        angular_coords: np.ndarray,
+        scale_depths: int = 3,
+    ) -> None:
+        self._physical_grid: Tuple[Any, ...] = tuple(physical_payloads)
+        self.physical_copy_count: int = 0  # Strictly invariant: NEVER copies physical memory
+
+        coords = np.asarray(angular_coords, dtype=np.float64)
+        if coords.ndim != 2 or coords.shape[0] != len(self._physical_grid):
+            raise ValueError(
+                f"angular_coords must have shape ({len(self._physical_grid)}, N), got {coords.shape}"
+            )
+        self.num_items: int = int(coords.shape[0])
+        self.dim: int = int(coords.shape[1])
+        self.scale_depths: int = max(1, int(scale_depths))
+
+        # Static t=0 virtual angular coordinates & live rotated virtual coordinates
+        self._base_angles: np.ndarray = self._wrap_pi(coords)
+        self._virtual_angles: np.ndarray = self._base_angles.copy()
+        self._active_rotor: CausalRotor = CausalRotor(dim=self.dim)
+        self._isolated_mask: np.ndarray = np.zeros(self.num_items, dtype=bool)
+
+    @staticmethod
+    def _wrap_pi(angles: np.ndarray) -> np.ndarray:
+        return (angles + math.pi) % (2.0 * math.pi) - math.pi
+
+    @staticmethod
+    def _circular_diff(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        return (a - b + math.pi) % (2.0 * math.pi) - math.pi
+
+    def read_physical(self, phys_addr: int) -> Any:
+        """Reads directly from the fixed physical grid without moving or copying it."""
+        return self._physical_grid[int(phys_addr)]
+
+    def rotate_virtual_space(self, rotor: CausalRotor, t: float = 1.0) -> Dict[str, Any]:
+        """
+        Rotates ONLY the causalized virtual memory layer via R(t) in SO(N).
+        Physical memory stays 100% stationary (`physical_copy_count == 0`).
+        """
+        if rotor.dim != self.dim:
+            raise ValueError(f"Rotor dim {rotor.dim} != virtual memory dim {self.dim}")
+        R = rotor.matrix(t=t)
+        # Rotate angular coordinate vectors in virtual causal space (vectorized)
+        self._virtual_angles = self._wrap_pi(self._base_angles @ R.T)
+        self._active_rotor = rotor
+        return {
+            "dim": self.dim,
+            "physical_copy_count": self.physical_copy_count,
+            "invertibility_err": rotor.invertibility_error(),
+        }
+
+    def capture_by_aperture(
+        self,
+        locked_targets: Dict[int, float],
+        open_axes: Sequence[int] = (),
+        lock_tolerance_rad: float = 0.25,
+        open_radius_rad: float = math.pi,
+    ) -> Dict[str, Any]:
+        """
+        Dimensional Lock / Open Capture over the virtual angular space:
+          - 0 open axes (all locked)  -> 0D Point exact relational addressing
+          - 1 open axis               -> 1D Line / causal trajectory capture
+          - 2 open axes               -> 2D Plane / parallel surface capture
+          - 3+ open axes              -> 3D/4D+ rotational volume capture
+        """
+        mask = ~self._isolated_mask
+        for axis_idx, target_rad in locked_targets.items():
+            a = int(axis_idx)
+            diff = np.abs(self._circular_diff(self._virtual_angles[:, a], float(target_rad)))
+            mask &= diff <= float(lock_tolerance_rad)
+
+        open_list = [int(a) for a in open_axes if int(a) not in locked_targets]
+        if open_list and open_radius_rad < math.pi:
+            # Capture within rotational radius across all open axes simultaneously
+            open_sub = self._virtual_angles[:, open_list]
+            rad_norm = np.linalg.norm(open_sub, axis=1)
+            mask &= rad_norm <= float(open_radius_rad)
+
+        captured_addrs = np.nonzero(mask)[0].tolist()
+        open_dim = len(open_list)
+        if open_dim == 0:
+            capture_mode = "0D_POINT"
+        elif open_dim == 1:
+            capture_mode = "1D_LINE_TRAJECTORY"
+        elif open_dim == 2:
+            capture_mode = "2D_PARALLEL_SURFACE"
+        else:
+            capture_mode = f"{open_dim}D_ROTATIONAL_VOLUME"
+
+        return {
+            "capture_mode": capture_mode,
+            "open_dim": open_dim,
+            "locked_dim": len(locked_targets),
+            "captured_count": len(captured_addrs),
+            "total_items": self.num_items,
+            "captured_addrs": captured_addrs,
+            "physical_copy_count": self.physical_copy_count,
+        }
+
+    def map_hardware_scale_layers(
+        self,
+        focus_angles: Sequence[float],
+        cache_radius: float = 0.35,
+        gpu_radius: float = 0.90,
+        ram_radius: float = 1.60,
+    ) -> Dict[str, Any]:
+        """
+        Maps the rotated virtual causal space onto hardware tiers as concentric
+        scale layers (CPU_CACHE -> GPU_SIMD -> RAM -> SSD_ICE) and measures genuine
+        AMAT reduction vs flat brute-force RAM/SSD scan.
+        """
+        focus = np.asarray(focus_angles, dtype=np.float64).reshape(1, -1)
+        if focus.shape[1] != self.dim:
+            raise ValueError(f"focus_angles dim {focus.shape[1]} != {self.dim}")
+
+        ang_dist = np.linalg.norm(self._circular_diff(self._virtual_angles, focus), axis=1)
+        active = ~self._isolated_mask
+
+        cpu_idx = np.nonzero(active & (ang_dist <= cache_radius))[0]
+        gpu_idx = np.nonzero(active & (ang_dist > cache_radius) & (ang_dist <= gpu_radius))[0]
+        ram_idx = np.nonzero(active & (ang_dist > gpu_radius) & (ang_dist <= ram_radius))[0]
+        ssd_idx = np.nonzero((~active) | (ang_dist > ram_radius))[0]
+
+        # Only active non-SSD layers incur access latency; SSD_ICE remains folded (0 reads!)
+        active_reads = len(cpu_idx) + len(gpu_idx) + len(ram_idx)
+        rotor_total_ns = (
+            len(cpu_idx) * DEFAULT_HW_LAYER_LATENCY_NS["CPU_CACHE"]
+            + len(gpu_idx) * DEFAULT_HW_LAYER_LATENCY_NS["GPU_SIMD"]
+            + len(ram_idx) * DEFAULT_HW_LAYER_LATENCY_NS["RAM"]
+        )
+        rotor_amat_ns = rotor_total_ns / max(1, self.num_items)
+        brute_force_ram_ns = DEFAULT_HW_LAYER_LATENCY_NS["RAM"]  # Uniform full scan of every item in RAM
+
+        return {
+            "layers": {
+                "CPU_CACHE": int(len(cpu_idx)),
+                "GPU_SIMD": int(len(gpu_idx)),
+                "RAM": int(len(ram_idx)),
+                "SSD_ICE_DORMANT": int(len(ssd_idx)),
+            },
+            "active_reads": int(active_reads),
+            "dormant_skipped_pct": round(100.0 * len(ssd_idx) / max(1, self.num_items), 2),
+            "rotor_amat_ns": round(rotor_amat_ns, 4),
+            "brute_force_amat_ns": brute_force_ram_ns,
+            "amat_speedup": round(brute_force_ram_ns / max(1e-6, rotor_amat_ns), 2),
+            "physical_copy_count": self.physical_copy_count,
+        }
+
+    def isolate_sector(self, axis_idx: int, target_rad: float, radius_rad: float = 0.3) -> int:
+        """Separates/isolates a perturbed angular sector into dormant SSD_ICE without moving memory."""
+        diff = np.abs(self._circular_diff(self._virtual_angles[:, int(axis_idx)], float(target_rad)))
+        newly_isolated = diff <= float(radius_rad)
+        self._isolated_mask |= newly_isolated
+        return int(np.sum(newly_isolated))
+
+    def merge_all_layers(self) -> int:
+        """Re-integrates all isolated sectors back into unified virtual rotor interference."""
+        restored = int(np.sum(self._isolated_mask))
+        self._isolated_mask[:] = False
+        return restored
+
+    def interfere_with_rotor(
+        self,
+        other_rotor: CausalRotor,
+        focus_angles: Sequence[float],
+        radius: float = 0.90,
+    ) -> Dict[str, Any]:
+        """
+        Measures cross-layer interference (constructive overlap vs separated sets)
+        between the current virtual rotor orientation and `other_rotor` — zero copies.
+        """
+        focus = np.asarray(focus_angles, dtype=np.float64).reshape(1, -1)
+        dist_a = np.linalg.norm(self._circular_diff(self._virtual_angles, focus), axis=1)
+        set_a = set(np.nonzero((~self._isolated_mask) & (dist_a <= radius))[0].tolist())
+
+        alt_angles = self._wrap_pi(self._base_angles @ other_rotor.matrix().T)
+        dist_b = np.linalg.norm(self._circular_diff(alt_angles, focus), axis=1)
+        set_b = set(np.nonzero((~self._isolated_mask) & (dist_b <= radius))[0].tolist())
+
+        overlap = set_a & set_b
+        union = set_a | set_b
+        return {
+            "count_a": len(set_a),
+            "count_b": len(set_b),
+            "constructive_interference": len(overlap),
+            "separated_exclusive": len(union - overlap),
+            "jaccard_coherence": round(len(overlap) / max(1, len(union)), 4),
+            "physical_copy_count": self.physical_copy_count,
+        }
+

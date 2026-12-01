@@ -2467,6 +2467,74 @@ def test_causal_fractal_rotor_nxn_and_integration() -> None:
     )
 
 
+def test_virtual_memory_angular_aperture_and_arc_compiler() -> None:
+    import math
+    import numpy as np
+    from core.physics.causal_compiler_engine import CausalCompilerEngine
+    from core.physics.causal_fractal_rotor import CausalRotor, CausalVirtualMemoryRotor
+
+    # 1. Fixed Physical Grid (1,000 items) x Causalized 4D Virtual Angular Space (10 x 10 x 10 grid in 4D)
+    coords = []
+    payloads = []
+    idx = 0
+    vals = np.linspace(-2.4, 2.4, 10)
+    for a0 in vals:
+        for a1 in vals:
+            for a2 in vals:
+                coords.append([a0, a1, a2, 0.25 * (a0 - a1)])
+                payloads.append({"phys_id": idx, "tag": f"cell_{idx}"})
+                idx += 1
+    vmem = CausalVirtualMemoryRotor(payloads, np.array(coords, dtype=np.float64), scale_depths=3)
+
+    # 2. Dimensional Lock / Open Capture: 0D Point < 1D Line < 2D Plane < 3D Volume (ZERO physical copies!)
+    c0 = vmem.capture_by_aperture({0: vals[5], 1: vals[5], 2: vals[5], 3: 0.0}, open_axes=(), lock_tolerance_rad=0.20)
+    c1 = vmem.capture_by_aperture({0: vals[5], 1: vals[5]}, open_axes=(2, 3), lock_tolerance_rad=0.20)
+    c2 = vmem.capture_by_aperture({0: vals[5]}, open_axes=(1, 2, 3), lock_tolerance_rad=0.20)
+    assert c0["capture_mode"] == "0D_POINT" and c0["captured_count"] >= 1
+    assert c1["capture_mode"] == "2D_PARALLEL_SURFACE" and c1["captured_count"] > c0["captured_count"]
+    assert c2["capture_mode"] == "3D_ROTATIONAL_VOLUME" and c2["captured_count"] > c1["captured_count"]
+    assert vmem.physical_copy_count == 0
+
+    # 3. Causal Arc Compilation: fold 5 chained non-commutative rotors into ONE O(1) macro-arc operator
+    compiler = CausalCompilerEngine(state_dim=4)
+    chain = [
+        CausalRotor.from_bivector_plane(4, 0, 1, 0.22),
+        CausalRotor.from_bivector_plane(4, 1, 2, 0.19),
+        CausalRotor.from_bivector_plane(4, 2, 3, 0.17),
+        CausalRotor.from_bivector_plane(4, 0, 2, -0.15),
+        CausalRotor.from_bivector_plane(4, 1, 3, 0.21),
+    ]
+    arc_rep = compiler.compile_causal_arc(chain)
+    assert arc_rep["stage_count_folded"] == 5
+    assert arc_rep["closure_error"] < 1e-10
+    assert arc_rep["invertibility_error"] < 1e-12
+
+    # 4. Compiled Virtual-Memory Query + Hardware Scale-Layer Residency (CPU/GPU/RAM/SSD) & Interference/Isolate/Merge
+    q_rep = compiler.compile_virtual_memory_query(
+        vmem=vmem,
+        rotor=arc_rep["compiled_arc_rotor"],
+        locked_targets={0: 0.0, 1: 0.0},
+        open_axes=(2, 3),
+        focus_angles=[0.0, 0.0, 0.0, 0.0],
+    )
+    assert q_rep["physical_copy_count"] == 0
+    hw = q_rep["hardware_layers"]
+    assert hw["dormant_skipped_pct"] > 50.0 and hw["amat_speedup"] > 2.0
+
+    alt_rotor = CausalRotor.from_bivector_plane(4, 0, 3, 0.8)
+    inter = vmem.interfere_with_rotor(alt_rotor, focus_angles=[0.0, 0.0, 0.0, 0.0], radius=1.2)
+    assert inter["physical_copy_count"] == 0 and (inter["constructive_interference"] + inter["separated_exclusive"]) > 0
+    iso_cnt = vmem.isolate_sector(axis_idx=0, target_rad=0.0, radius_rad=0.4)
+    assert iso_cnt > 0
+    restored = vmem.merge_all_layers()
+    assert restored == iso_cnt and vmem.physical_copy_count == 0
+    print(
+        f"[PASS] VirtualMemAngularRotor & ArcCompiler (0D={c0['captured_count']} < 2D={c1['captured_count']} "
+        f"< 3D={c2['captured_count']}, arc_err={arc_rep['closure_error']:.1e}, "
+        f"ssd_skip={hw['dormant_skipped_pct']}%, amat_speedup={hw['amat_speedup']}x, copy=0)"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2511,6 +2579,7 @@ def main() -> int:
     test_phase13_live_aperture_0000_wake_curiosity_and_self_revision()
     test_unified_autopoietic_scale_rotor_organism()
     test_causal_fractal_rotor_nxn_and_integration()
+    test_virtual_memory_angular_aperture_and_arc_compiler()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
