@@ -2554,6 +2554,24 @@ def test_parallel_universe_cuda_tensor_and_1m_vmem() -> None:
     )
 
 
+def test_4tier_real_ssd_mmap_to_cuda_vram_rotor_vmem() -> None:
+    from core.physics.hardware_scale_rotor_vmem import run_4tier_ssd_benchmark
+
+    rep = run_4tier_ssd_benchmark(num_addresses=1_000_000, cleanup=True)
+    q4 = rep["tier4_query"]
+    assert rep["exact_capture_match"] is True
+    assert rep["remap"]["ssd_writes_bytes"] == 0
+    assert q4["ssd_untouched_pct"] >= 95.0
+    assert q4["cpu_cache_bytes_returned"] <= 4096
+    assert rep["real_speedup"] >= 20.0
+    print(
+        f"[PASS] 4TierHardwareRotorVMem[{q4['device']}] (1M_SSD={q4['ssd_file_mb']}MB, "
+        f"ram_dir={q4['ram_directory_kb']}KB, untouched={q4['ssd_untouched_pct']}%, "
+        f"cpu_ret={q4['cpu_cache_bytes_returned']}B, {q4['elapsed_ms']}ms vs "
+        f"{rep['ssd_bruteforce']['elapsed_ms']}ms [{rep['real_speedup']}x])"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2600,6 +2618,7 @@ def main() -> int:
     test_causal_fractal_rotor_nxn_and_integration()
     test_virtual_memory_angular_aperture_and_arc_compiler()
     test_parallel_universe_cuda_tensor_and_1m_vmem()
+    test_4tier_real_ssd_mmap_to_cuda_vram_rotor_vmem()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
