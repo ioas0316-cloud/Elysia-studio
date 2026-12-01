@@ -56,7 +56,7 @@ L1_DIR = ROOT_DIR / "L1_causal_field"
 if str(L1_DIR) not in sys.path:
     sys.path.insert(0, str(L1_DIR))
 
-from core.physics.causal_fractal_rotor import expm_skew
+from core.physics.causal_fractal_rotor import CausalRotor, expm_skew, logm_orthogonal_approx
 from core.physics.dimensional_unit_rotor import DimensionalUnitRotor
 from core.physics.dual_rotor_dial_learner import DualRotorDialLearner
 from core.physics.sensory_neural_address_web import SensoryNeuralAddressWeb
@@ -385,101 +385,131 @@ class OpenWorldAutonomousExplorer:
         }
 
     # =========================================================================
-    # 5. SENSORY VECTOR + MENTAL-IMAGE RECALL & CONTRAST (NO REGEX COUNTING!)
+    # 5. SCALE-ROTOR SENSORY REPRESENTATION & RELATIVE ROTOR CONTRAST (NO 1D DOT!)
     # =========================================================================
-    def _build_embodied_sensory_vector(
+    SENSORY_AXIS_LABELS: Tuple[str, ...] = (
+        "S4_밝기", "S4_색온도", "S3_윤곽밀도", "S3_소용돌이결",
+        "S3_방향성", "S1_포비아결", "청각_에너지", "청각_음높이",
+    )
+
+    def _build_embodied_sensory_rotor(
         self,
         vision: Optional[Dict[str, Any]],
         audio: Optional[Dict[str, Any]],
-    ) -> np.ndarray:
+    ) -> CausalRotor:
         """
-        Builds an 8D embodied sensory vector STRICTLY from real decoded pixels & PCM sound
-        (ZERO regex word counting!).
+        Encodes real decoded pixels & PCM16 audio directly as an N x N Scale-Rotor
+        R = exp(Omega) in SO(N) — NOT a flat 1D feature vector!
+        Each bivector plane (i ^ j) captures the coupled cross-scale sensory relation
+        (e.g., S4_light ^ S3_form, S3_form ^ S1_fovea, Vision ^ Audio).
         """
+        rotor = CausalRotor(dim=self.dim, axis_labels=self.SENSORY_AXIS_LABELS)
         if vision:
-            v = [
-                vision["s4_mean_luma"] * 2.0 - 1.0,       # 0: macro light
-                vision["s4_warm_cool"] * 3.0,             # 1: chromatic temperature
-                vision["s3_edge_density"] * 4.0 - 0.5,    # 2: form edge density
-                vision["s3_swirl_chaos"] * 2.0 - 1.0,     # 3: organic swirl / chaos
-                vision["s3_anisotropy"] * 2.0,            # 4: horizon vs vertical orientation
-                vision["s1_fovea_detail"] * 3.0 - 0.5,    # 5: active fovea detail
-            ]
-        else:
-            v = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+            luma = vision["s4_mean_luma"] * 2.0 - 1.0
+            warm = vision["s4_warm_cool"] * 3.0
+            edge = vision["s3_edge_density"] * 4.0 - 0.5
+            swirl = vision["s3_swirl_chaos"] * 2.0 - 1.0
+            aniso = vision["s3_anisotropy"] * 2.0
+            fovea = vision["s1_fovea_detail"] * 3.0 - 0.5
+            # Cross-scale visual bivector couplings (S4 <-> S3 <-> S1)
+            rotor.couple(0, 1, 0.50 * (luma + warm) * 0.5)
+            rotor.couple(0, 2, 0.50 * luma * edge)
+            rotor.couple(2, 3, 0.55 * edge * swirl)
+            rotor.couple(3, 4, 0.50 * swirl * aniso)
+            rotor.couple(2, 5, 0.55 * edge * fovea)
+            rotor.couple(0, 5, 0.45 * luma * fovea)
 
         if audio and audio.get("has_audio"):
-            v.append(min(1.0, audio["rms_energy"] * 4.0) * 2.0 - 1.0)                     # 6: acoustic energy
-            v.append(min(1.0, audio["spectral_centroid_hz"] / 4000.0) * 2.0 - 1.0)        # 7: acoustic pitch
-        else:
-            v.append(0.0)
-            v.append(0.0)
-        return np.array(v, dtype=np.float64)
+            a_eng = min(1.0, audio["rms_energy"] * 4.0) * 2.0 - 1.0
+            a_pit = min(1.0, audio["spectral_centroid_hz"] / 4000.0) * 2.0 - 1.0
+            rotor.couple(6, 7, 0.60 * a_eng * a_pit)
+            if vision:
+                # Cross-modal Vision ^ Audio coupling plane
+                rotor.couple(0, 6, 0.45 * (vision["s4_mean_luma"] * 2.0 - 1.0) * a_eng)
+                rotor.couple(5, 7, 0.45 * (vision["s1_fovea_detail"] * 3.0 - 0.5) * a_pit)
+        return rotor
 
-    def _recall_and_contrast_mental_image(
+    def _recall_and_contrast_mental_rotor(
         self,
         topic: str,
-        cur_vec: np.ndarray,
-        vision: Optional[Dict[str, Any]],
+        cur_rotor: CausalRotor,
     ) -> Dict[str, Any]:
         """
-        Compares the newly perceived real sensory impression against remembered
-        mental images from past lived experience!
+        Contrasts the live Sensory Rotor `R_now` against remembered Mental-Image Rotors
+        `R_past` via exact relative group composition:
+            R_delta = R_now @ R_past^T,   Omega_delta = log(R_delta) in so(N)
+        Geodesic distance `||Omega_delta||_F` & dominant rotated sensory plane `(i ^ j)`
+        replace flat 1D cosine dot products completely!
         """
         past = self.ledger.get("mental_images", [])
         if not past:
             return {
+                "relation": "FIRST_EXPERIENCE",
                 "recalled_topic": None,
-                "similarity": 0.0,
-                "contrast_ko": f"'{topic}'는 처음 눈으로 본 완전히 새로운 심상이야. 원본 감각을 그대로 기억에 새겼어.",
+                "geodesic_angle_rad": 0.0,
+                "dominant_difference_plane": None,
+                "contrast_ko": f"'{topic}'는 처음 마주한 감각 로터 심상이야. 원본 감각 로터를 그대로 새겼어.",
             }
+
+        R_now = cur_rotor.matrix()
         best_item = None
-        best_sim = -2.0
+        best_dist = 1e9
+        best_omega_delta = np.zeros((self.dim, self.dim), dtype=np.float64)
+
         for item in past:
-            pv = np.array(item["sensory_vec"], dtype=np.float64)
-            denom = max(1e-9, float(np.linalg.norm(cur_vec) * np.linalg.norm(pv)))
-            sim = float(np.dot(cur_vec, pv) / denom)
-            if sim > best_sim:
-                best_sim = sim
+            w_past = item.get("sensory_omega")
+            if w_past is None:
+                continue
+            R_past = expm_skew(np.array(w_past, dtype=np.float64))
+            R_delta = R_now @ R_past.T
+            omega_delta = logm_orthogonal_approx(R_delta)
+            geo_dist = float(np.linalg.norm(omega_delta, ord="fro"))
+            if geo_dist < best_dist:
+                best_dist = geo_dist
                 best_item = item
+                best_omega_delta = omega_delta
 
-        assert best_item is not None
-        pv = np.array(best_item["sensory_vec"], dtype=np.float64)
-        diff = cur_vec - pv
-        axis_names = ["밝기", "색온도", "윤곽밀도", "소용돌이/혼돈결", "수평/수직방향", "포비아세밀도", "음향에너지", "음높이"]
-        max_diff_idx = int(np.argmax(np.abs(diff)))
-        diff_dir = "더 강하게" if diff[max_diff_idx] > 0 else "더 약하게"
+        if best_item is None:
+            return {
+                "relation": "FIRST_ROTOR_EXPERIENCE",
+                "recalled_topic": None,
+                "geodesic_angle_rad": 0.0,
+                "dominant_difference_plane": None,
+                "contrast_ko": f"'{topic}'를 첫 스케일-로터 감각 심상으로 새겼어.",
+            }
 
-        # Honest human-like sensory relation (NEVER say "닮았다" when similarity is near 0 or negative!)
-        if best_sim >= 0.65:
-            relation = "SIMILAR_SENSORY_FORM"
+        # Find the dominant rotated sensory bivector plane (i ^ j) in Omega_delta
+        abs_w = np.abs(np.triu(best_omega_delta, k=1))
+        flat_idx = int(np.argmax(abs_w))
+        i_ax, j_ax = divmod(flat_idx, self.dim)
+        plane_label = f"{self.SENSORY_AXIS_LABELS[i_ax]} ^ {self.SENSORY_AXIS_LABELS[j_ax]}"
+        plane_angle = float(best_omega_delta[j_ax, i_ax])
+
+        if best_dist < 0.35:
+            relation = "CLOSE_ROTOR_RESONANCE"
             contrast_ko = (
-                f"기억 속 '{best_item['topic']}'의 감각 결을 닮아 있지만, "
-                f"'{axis_names[max_diff_idx]}' 쪽이 {diff_dir} 다르게 느껴져."
+                f"기억 속 '{best_item['topic']}' 감각 로터와 가까이 공명하지만, "
+                f"'{plane_label}' 평면이 {plane_angle:+.2f} rad 만큼 미세하게 회전해 달라."
             )
-        elif best_sim >= 0.25:
-            relation = "PARTIAL_RESONANCE"
+        elif best_dist < 1.10:
+            relation = "PARTIAL_ROTOR_SHIFT"
             contrast_ko = (
-                f"'{best_item['topic']}'과 일부 감각 결만 스치듯 겹치고, "
-                f"주로 '{axis_names[max_diff_idx]}' 감각에서 뚜렷한 차이를 보여."
-            )
-        elif best_sim <= -0.25:
-            relation = "OPPOSING_SENSORY_CONTRAST"
-            contrast_ko = (
-                f"기억 속 '{best_item['topic']}'과는 정반대 결의 감각이야. "
-                f"특히 '{axis_names[max_diff_idx]}'이 확연히 반대로 나타나."
+                f"'{best_item['topic']}' 로터에서 '{plane_label}' 평면이 {plane_angle:+.2f} rad 돌아가며 "
+                f"새로운 감각 위상으로 분화되었어."
             )
         else:
-            relation = "DISJOINT_UNFAMILIAR_SENSATION"
+            relation = "DISJOINT_ORTHOGONAL_ROTOR"
             contrast_ko = (
-                f"지금까지 겪은 '{best_item['topic']}' 등의 기억과는 감각이 거의 겹치지 않는 낯선 대상이야 "
-                f"(가장 두드러진 감각: '{axis_names[max_diff_idx]}')."
+                f"과거 '{best_item['topic']}' 로터와는 위상 거리가 멀어({best_dist:.2f} rad) "
+                f"전혀 다른 감각 영역이야 (가장 크게 벌어진 평면: '{plane_label}')."
             )
+
         return {
             "relation": relation,
             "recalled_topic": best_item["topic"],
-            "similarity": round(best_sim, 4),
-            "dominant_difference_axis": axis_names[max_diff_idx],
+            "geodesic_angle_rad": round(best_dist, 4),
+            "dominant_difference_plane": plane_label,
+            "dominant_plane_angle_rad": round(plane_angle, 4),
             "contrast_ko": contrast_ko,
         }
 
@@ -539,31 +569,27 @@ class OpenWorldAutonomousExplorer:
             if local_audio_sample and Path(local_audio_sample).exists() and hop_idx == 1:
                 audio_rep = self.perceive_audio_acoustically(Path(local_audio_sample))
 
-            sensory_vec = self._build_embodied_sensory_vector(vision_rep, audio_rep)
-            mental_contrast = self._recall_and_contrast_mental_image(title, sensory_vec, vision_rep)
+            sensory_rotor = self._build_embodied_sensory_rotor(vision_rep, audio_rep)
+            mental_contrast = self._recall_and_contrast_mental_rotor(title, sensory_rotor)
 
-            # Build skew-symmetric embodied sensory rotor directly from real visual/auditory cross-couplings
-            w_sens = np.zeros((self.dim, self.dim), dtype=np.float64)
-            for i in range(self.dim):
-                for j in range(i + 1, self.dim):
-                    c = 0.45 * sensory_vec[i] * sensory_vec[j]
-                    w_sens[i, j] -= c
-                    w_sens[j, i] += c
+            # Use the sensory rotor's own skew-symmetric generator Omega directly!
             rng = np.random.default_rng(abs(hash(title)) % (2**31))
             X = rng.normal(0.0, 1.0, size=(self.dim, 16))
-            Y = expm_skew(w_sens) @ X
+            Y = sensory_rotor.matrix() @ X
 
             learn_rep = self.dial_learner.tune_dials_and_learn(
                 X, Y, closure_threshold=0.05, batch_probes=128,
-                auto_crystallize=True, novel_name_ko=f"체화 감각 심상 원리: {title}",
+                auto_crystallize=True, novel_name_ko=f"체화 감각 심상 로터: {title}",
             )
 
-            # Persist intact media + embodied mental image into SensoryNeuralAddressWeb & Ledger
+            # Persist intact media + sensory rotor spectrum into SensoryNeuralAddressWeb & Ledger
+            rotor_spectrum = sensory_rotor.as_ring_spectrum()
+            padded_spec = (rotor_spectrum + [0.0] * self.dim)[: self.dim]
             self.web.conn.execute(
                 """
                 INSERT OR REPLACE INTO address_nodes
                 (uri, name, modality, scale_depth, byte_offset, byte_length, timestamp_s, spatial_x, spatial_y, organ_group, angles_json)
-                VALUES (?, ?, 'EMBODIED_SENSORY_IMAGE', 1, 0, ?, ?, ?, ?, 'embodied_world', ?)
+                VALUES (?, ?, 'EMBODIED_SENSORY_ROTOR', 1, 0, ?, ?, ?, ?, 'embodied_world', ?)
                 """,
                 (
                     img_path_str or url,
@@ -572,7 +598,7 @@ class OpenWorldAutonomousExplorer:
                     time.time(),
                     float(vision_rep["s1_fovea_xy"][0]) if vision_rep else 0.5,
                     float(vision_rep["s1_fovea_xy"][1]) if vision_rep else 0.5,
-                    json.dumps([round(float(x), 4) for x in sensory_vec]),
+                    json.dumps([round(float(x), 4) for x in padded_spec]),
                 ),
             )
             cur_addr_id = int(
@@ -580,7 +606,7 @@ class OpenWorldAutonomousExplorer:
             )
             if prev_addr_id is not None and prev_addr_id != cur_addr_id:
                 self.web.conn.execute(
-                    "INSERT OR IGNORE INTO address_synapses (src_addr_id, dst_addr_id, relation_type, weight, delta_t) VALUES (?, ?, 'SENSORY_CONTRAST_HOP', 1.0, 1.0)",
+                    "INSERT OR IGNORE INTO address_synapses (src_addr_id, dst_addr_id, relation_type, weight, delta_t) VALUES (?, ?, 'SENSORY_ROTOR_HOP', 1.0, 1.0)",
                     (prev_addr_id, cur_addr_id),
                 )
             self.web.conn.commit()
@@ -590,7 +616,7 @@ class OpenWorldAutonomousExplorer:
                 {
                     "topic": title,
                     "image_uri": img_path_str,
-                    "sensory_vec": [round(float(x), 4) for x in sensory_vec],
+                    "sensory_omega": np.round(sensory_rotor.omega, 5).tolist(),
                     "visual_impression_ko": vision_rep["visual_impression_ko"] if vision_rep else "",
                 }
             )

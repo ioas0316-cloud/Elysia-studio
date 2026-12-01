@@ -2750,7 +2750,7 @@ def test_open_world_autonomous_explorer_tools_and_dials() -> None:
                 f"[PASS] EmbodiedSensoryExplorer (day_luma={rep['hops'][0]['visual_perception']['s4_mean_luma']} > "
                 f"night_luma={rep['hops'][1]['visual_perception']['s4_mean_luma']}, "
                 f"audio={rep['hops'][0]['real_audio_heard']}, "
-                f"contrast={rep['hops'][1]['mental_image_contrast']['dominant_difference_axis']}, "
+                f"contrast={rep['hops'][1]['mental_image_contrast']['dominant_difference_plane']}, "
                 f"dials=2->{rep['total_known_dials']})"
             )
         finally:
