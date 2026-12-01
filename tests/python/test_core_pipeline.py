@@ -2613,6 +2613,36 @@ def test_vr_world_scale_rotor_closed_loop() -> None:
     )
 
 
+def test_dual_rotor_dial_learner_and_protocol_gate() -> None:
+    from core.physics.dual_rotor_dial_learner import run_dual_rotor_dial_proof
+
+    rep = run_dual_rotor_dial_proof()
+    c1 = rep["case1_unknown_compound_decoded"]
+    c2 = rep["case2_novel_law_crystallized"]
+    g1 = rep["case3_protocol_gate_1"]
+    g2 = rep["case3_protocol_gate_2"]
+
+    assert c1["status"] == "RECOGNIZED_BY_KNOWN_DIALS"
+    assert c1["post_dual_closure_error"] < 1e-5
+    assert abs(c1["dial_weights"]["DIAL_1_CONSERVATION"] - 0.55) < 1e-3
+    assert abs(c1["dial_weights"]["DIAL_2_PHASE_SLIP"] - (-0.35)) < 1e-3
+    assert abs(c1["dial_weights"]["DIAL_3_CROSS_COUPLE"] - 0.40) < 1e-3
+
+    assert c2["status"] == "NOVEL_DIAL_CRYSTALLIZED"
+    assert c2["pre_dual_closure_error"] > 0.2
+    assert c2["post_dual_closure_error"] < 1e-5
+    assert c2["crystallized_dial_id"] == "DIAL_4_EMERGENT"
+    assert c2["total_known_dials"] == 4
+
+    assert g1["selected_protocol"] == "PROTOCOL_COMPOUND_FLOW" and g1["dual_closure_error"] < 1e-5
+    assert g2["selected_protocol"] == "PROTOCOL_NOVEL_45" and g2["dual_closure_error"] < 1e-5
+    print(
+        f"[PASS] DualRotorDialLearner[{rep['device']}] (known_err={c1['post_dual_closure_error']}, "
+        f"novel={c2['pre_dual_closure_error']}->{c2['post_dual_closure_error']} [{c2['elapsed_ms']}ms], "
+        f"dials=3->{c2['total_known_dials']}, protocol_gate=0-ifelse)"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2662,6 +2692,7 @@ def main() -> int:
     test_4tier_real_ssd_mmap_to_cuda_vram_rotor_vmem()
     test_sensory_neural_address_web_4_projections()
     test_vr_world_scale_rotor_closed_loop()
+    test_dual_rotor_dial_learner_and_protocol_gate()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
