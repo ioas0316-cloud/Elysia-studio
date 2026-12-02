@@ -4285,6 +4285,38 @@ class UniversalAssociativeRotorProcess:
             "learned_causal_consequences": outgoing,
         }
 
+    def unfold_overloaded_cores(self, shrink_factor: float = 0.42, min_members: int = 4) -> Dict[str, Any]:
+        """
+        Automatic Scale-Fractal Differentiation:
+        Whenever a macro core becomes over-lumped (`len(members) >= min_members` AND
+        `len(invariant_planes) == 0`, meaning its internal variance destroyed shared invariants),
+        recursively spawns a finer sub-scale `UniversalAssociativeRotorProcess` inside that
+        core (`CORE_1 -> CORE_1.1, CORE_1.2, ...`)!
+        """
+        unfolded: Dict[str, Any] = {}
+        sub_radius = max(0.08, self.resonance_radius * float(shrink_factor))
+        for cid, cd in self.cores.items():
+            if len(cd["omegas"]) >= min_members and len(cd["invariant_planes"]) == 0:
+                sub_proc = UniversalAssociativeRotorProcess(dim=self.dim, resonance_radius=sub_radius)
+                for w, src in zip(cd["omegas"], cd["sources"]):
+                    sub_proc.imprint_episode(CausalRotor(dim=self.dim, omega=w), source_tag=src)
+                sub_clusters = {}
+                for scid, scd in sub_proc.cores.items():
+                    full_id = f"{cid}.{scid.split('_')[-1]}"
+                    sub_clusters[full_id] = {
+                        "count": len(scd["sources"]),
+                        "members": scd["sources"],
+                        "invariant_planes": scd["invariant_planes"],
+                        "variable_planes": scd["variable_planes"],
+                    }
+                cd["sub_cores"] = sub_clusters
+                unfolded[cid] = {
+                    "sub_radius": round(sub_radius, 4),
+                    "sub_cores_formed": len(sub_clusters),
+                    "sub_clusters": sub_clusters,
+                }
+        return unfolded
+
 
 def run_universal_associative_rotor_proof() -> Dict[str, Any]:
     """
@@ -4350,6 +4382,190 @@ def run_universal_associative_rotor_proof() -> Dict[str, Any]:
         "learned_temporal_synapses": {f"{a}->{b}": cnt for (a, b), cnt in proc.temporal_synapses.items()},
         "recall_from_language_day": recall_day,
         "unlabeled_trace_cores": [t["assigned_core"] for t in trace],
+    }
+
+
+def perceive_video_to_rotor(explorer: OpenWorldAutonomousExplorer, video_path: Path) -> Tuple[CausalRotor, Dict[str, Any]]:
+    """
+    Decodes REAL multi-frame video (frame t0 & t1 via ffmpeg) + REAL PCM16 soundtrack
+    into ONE N x N CausalRotor combining S4 light, S3 spatial form, S1 fovea,
+    temporal inter-frame motion energy, and acoustic frequency!
+    """
+    w, h = 160, 120
+    cmd = [
+        explorer.ffmpeg, "-hide_banner", "-loglevel", "error",
+        "-i", str(video_path),
+        "-vf", f"fps=2,scale={w}:{h}:flags=fast_bilinear",
+        "-frames:v", "3", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+    ]
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+    frame_bytes = w * h * 3
+    n_frames = len(res.stdout) // frame_bytes
+    if res.returncode != 0 or n_frames < 1:
+        raise RuntimeError(f"Video decode failed for {video_path}")
+
+    frames = np.frombuffer(res.stdout[: n_frames * frame_bytes], dtype=np.uint8).reshape(n_frames, h, w, 3).astype(np.float32) / 255.0
+    lumas = 0.2126 * frames[:, :, :, 0] + 0.7152 * frames[:, :, :, 1] + 0.0722 * frames[:, :, :, 2]
+    motion_mag = float(np.mean(np.abs(lumas[1:] - lumas[:-1]))) if n_frames >= 2 else 0.0
+
+    # Base visual impression from middle frame + real audio
+    mid = frames[n_frames // 2]
+    mid_luma = lumas[n_frames // 2]
+    gx = mid_luma[:, 2:] - mid_luma[:, :-2]
+    gy = mid_luma[2:, :] - mid_luma[:-2, :]
+    gx, gy = gx[1:-1, :], gy[:, 1:-1]
+    grad = np.sqrt(gx * gx + gy * gy)
+    ang = np.arctan2(gy, gx)
+    vis = {
+        "s4_mean_luma": float(np.mean(mid_luma)),
+        "s4_warm_cool": float(np.mean(mid[:, :, 0] - mid[:, :, 2])),
+        "s3_edge_density": float(np.mean(grad)),
+        "s3_swirl_chaos": float(1.0 - math.hypot(float(np.mean(np.cos(2.0 * ang))), float(np.mean(np.sin(2.0 * ang))))),
+        "s3_anisotropy": float((np.mean(np.abs(gy)) - np.mean(np.abs(gx))) / max(1e-6, float(np.mean(np.abs(gy)) + np.mean(np.abs(gx))))),
+        "s1_fovea_detail": float(np.percentile(grad, 95)),
+    }
+    aud = explorer.perceive_audio_acoustically(video_path)
+    rotor = explorer._build_embodied_sensory_rotor(vis, aud)
+    # Couple temporal motion energy onto plane (4 ^ 6) & (2 ^ 4)
+    if motion_mag > 1e-4:
+        rotor.couple(2, 4, 0.70 * math.tanh(motion_mag * 12.0))
+        rotor.couple(4, 6, 0.55 * math.tanh(motion_mag * 10.0))
+    return rotor, {
+        "kind": "VIDEO_MULTIFRAME_AUDIO",
+        "file": video_path.name,
+        "frames_decoded": n_frames,
+        "temporal_motion": round(motion_mag, 4),
+        "has_audio": bool(aud.get("has_audio")),
+        "centroid_hz": aud.get("spectral_centroid_hz", 0.0),
+    }
+
+
+def perceive_code_to_rotor(file_path: Path, dim: int = 8) -> Tuple[CausalRotor, Dict[str, Any]]:
+    """
+    Encodes REAL source code / structured data topology (line density, indentation
+    nesting depth, symbol diversity, structural branching) directly into an N x N CausalRotor.
+    """
+    txt = file_path.read_text(encoding="utf-8", errors="ignore")[:65536]
+    lines = [ln for ln in txt.splitlines() if ln.strip()]
+    n_lines = max(1, len(lines))
+    indents = [len(ln) - len(ln.lstrip(" \t")) for ln in lines]
+    mean_indent = float(np.mean(indents)) / 12.0
+    max_indent = float(np.max(indents)) / 24.0
+    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", txt)
+    vocab_ratio = len(set(tokens)) / max(1.0, float(len(tokens)))
+    brace_density = (txt.count("{") + txt.count("(") + txt.count("[")) / max(1.0, float(len(txt))) * 20.0
+    branch_density = len(re.findall(r"\b(if|else|for|while|def|class|function|return)\b", txt)) / float(n_lines)
+
+    rotor = CausalRotor(dim=dim)
+    # Place code structural invariants on distinct cross-coupled planes (1^7, 3^7, 5^7, 6^7)
+    rotor.couple(1, 7, 0.65 * math.tanh(mean_indent))
+    rotor.couple(3, 7, 0.70 * math.tanh(vocab_ratio * 2.5))
+    rotor.couple(5, 7, 0.65 * math.tanh(brace_density))
+    rotor.couple(6, 7, 0.60 * math.tanh(branch_density * 2.0))
+    rotor.couple(1, 3, 0.50 * math.tanh(max_indent))
+    return rotor, {
+        "kind": "CODE_STRUCTURAL_TOPOLOGY",
+        "file": file_path.name,
+        "lines_sampled": n_lines,
+        "vocab_ratio": round(vocab_ratio, 4),
+        "branch_density": round(branch_density, 4),
+    }
+
+
+def run_complex_heterogeneous_learning(include_live_web: bool = False) -> Dict[str, Any]:
+    """
+    Feeds 16+ genuinely heterogeneous REAL multimodal artifacts into
+    `UniversalAssociativeRotorProcess` with ZERO labels & ZERO domain rules:
+      - 4K Human Portraits / Expressions (5 real .webp files)
+      - Real World Landscapes & Architecture (4 real .jpg/.webp files)
+      - Real Dynamic MP4 Videos with Motion & PCM16 Audio (4 real .mp4 files)
+      - Real Source Code & JSON Ledgers (3 real .py/.js/.json files)
+      - Optional Live External Internet Photographs (Volcano, Coral reef, Snowflake, Violin)
+    Reports exact spontaneous core emergence, domain purity (which real modalities
+    self-clustered together vs split apart), invariant planes, and temporal synapses!
+    """
+    t0 = time.perf_counter()
+    explorer = OpenWorldAutonomousExplorer(
+        ledger_path=ROOT_DIR / "data" / "open_sandbox" / "_tmp_complex_ledger.json",
+        db_path=ROOT_DIR / "data" / "open_sandbox" / "_tmp_complex.db",
+    )
+    items: List[Tuple[str, str, CausalRotor]] = []  # (true_domain_for_audit_only, name, rotor)
+    try:
+        assets_4k = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "4k"
+        assets_w = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "aaa_world"
+
+        # 1. Real 4K Portraits
+        for fn in ("scene_serene_4k.webp", "scene_warm_smile_4k.webp", "scene_deep_thought_4k.webp", "scene_playful_4k.webp", "scene_hurt_pout_4k.webp"):
+            p = assets_4k / fn
+            if p.exists():
+                items.append(("PORTRAIT_4K", fn, explorer._build_embodied_sensory_rotor(explorer.perceive_image_visually(p), None)))
+
+        # 2. Real World Landscapes & Architecture
+        for p in (assets_w / "harbor_day.jpg", assets_w / "harbor_night.jpg", assets_w / "harbor_winter_war.jpg", assets_4k / "conservatory_bg_4k.webp"):
+            if p.exists():
+                items.append(("WORLD_SCENE", p.name, explorer._build_embodied_sensory_rotor(explorer.perceive_image_visually(p), None)))
+
+        # 3. Real Dynamic MP4 Videos (Multi-Frame Motion + Audio)
+        vids = [
+            ROOT_DIR / "data" / "open_sandbox" / "phase11_real_4k_multi_object_demo.mp4",
+            ROOT_DIR / "data" / "open_sandbox" / "concept_rotor_protocol" / "elysia_concept_rotor_forward_rewind.mp4",
+            ROOT_DIR / "data" / "open_sandbox" / "concept_rotor_protocol" / "blender_building_tool_src" / "blender_building_tool_stream.mp4",
+            ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "rotor_flow" / "flow_3dcf2849.mp4",
+        ]
+        for vp in vids:
+            if vp.exists():
+                try:
+                    vr, _ = perceive_video_to_rotor(explorer, vp)
+                    items.append(("DYNAMIC_VIDEO", vp.name, vr))
+                except Exception:
+                    pass
+
+        # 4. Real Source Code & Structured JSON
+        for cp in (ROOT_DIR / "L1_causal_field" / "core" / "physics" / "causal_fractal_rotor.py", ROOT_DIR / "server.js", ROOT_DIR / "L1_causal_field" / "core" / "embodiment" / "ecology_octave_ledger.json"):
+            if cp.exists():
+                cr, _ = perceive_code_to_rotor(cp, dim=8)
+                items.append(("CODE_DATA", cp.name, cr))
+
+        # 5. Optional Live External Internet Photographs (completely unseen domains!)
+        if include_live_web:
+            for topic in ("Volcano", "Coral reef", "Snowflake", "Violin"):
+                try:
+                    pg = explorer.fetch_live_external_topic(topic, lang="en")
+                    lp = pg.get("local_image_path")
+                    if lp and Path(lp).exists():
+                        items.append(("LIVE_WEB_PHOTO", f"{topic}({Path(lp).name})", explorer._build_embodied_sensory_rotor(explorer.perceive_image_visually(Path(lp)), None)))
+                except Exception:
+                    pass
+    finally:
+        explorer.close()
+
+    # Feed ALL items completely UNLABELED into UniversalAssociativeRotorProcess!
+    proc = UniversalAssociativeRotorProcess(dim=8, resonance_radius=0.55)
+    core_members: Dict[str, List[str]] = {}
+    for true_domain, name, rotor in items:
+        step_res = proc.imprint_episode(rotor, source_tag=f"{true_domain}:{name}", language_signal=None)
+        cid = step_res["assigned_core"]
+        core_members.setdefault(cid, []).append(f"{true_domain}:{name}")
+
+    # Automatically unfold any macro core whose internal variance erased its invariants!
+    fractal_sub_unfolding = proc.unfold_overloaded_cores(shrink_factor=0.38, min_members=4)
+
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    return {
+        "total_real_artifacts_learned": len(items),
+        "spontaneous_cores_formed": len(proc.cores),
+        "elapsed_ms": elapsed_ms,
+        "spontaneous_core_clusters": {
+            cid: {
+                "count": len(members),
+                "members": members,
+                "invariant_planes": proc.cores[cid]["invariant_planes"],
+                "variable_planes": proc.cores[cid]["variable_planes"],
+            }
+            for cid, members in core_members.items()
+        },
+        "fractal_sub_unfolding": fractal_sub_unfolding,
+        "temporal_synapse_count": len(proc.temporal_synapses),
     }
 
 

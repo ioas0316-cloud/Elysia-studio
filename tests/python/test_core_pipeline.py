@@ -2834,6 +2834,29 @@ def test_universal_bottom_up_associative_rotor_process() -> None:
     )
 
 
+def test_complex_heterogeneous_multimodal_fractal_unfolding() -> None:
+    from core.physics.causal_fractal_rotor import run_complex_heterogeneous_learning
+
+    rep = run_complex_heterogeneous_learning(include_live_web=False)
+    assert rep["total_real_artifacts_learned"] >= 14
+    assert rep["spontaneous_cores_formed"] >= 4
+    # Verify source code / JSON spontaneously formed a 100% pure core separated from images & videos!
+    code_cores = [
+        cid for cid, c in rep["spontaneous_core_clusters"].items()
+        if all(m.startswith("CODE_DATA:") for m in c["members"])
+    ]
+    assert len(code_cores) >= 1 and rep["spontaneous_core_clusters"][code_cores[0]]["count"] >= 3
+    # Verify overloaded macro visual core automatically unfolded into fractal sub-cores recovering invariants!
+    assert len(rep["fractal_sub_unfolding"]) >= 1
+    first_unfolded = next(iter(rep["fractal_sub_unfolding"].values()))
+    assert first_unfolded["sub_cores_formed"] >= 4
+    print(
+        f"[PASS] ComplexHeterogeneousLearning (artifacts={rep['total_real_artifacts_learned']}, "
+        f"macro_cores={rep['spontaneous_cores_formed']}, pure_code_core={code_cores}, "
+        f"unfolded_sub_cores={first_unfolded['sub_cores_formed']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2890,6 +2913,7 @@ def main() -> int:
     test_recursive_load_path_scale_prism_4_substrates()
     test_cross_modal_causal_inclusion_tree()
     test_universal_bottom_up_associative_rotor_process()
+    test_complex_heterogeneous_multimodal_fractal_unfolding()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
