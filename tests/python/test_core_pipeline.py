@@ -2784,6 +2784,34 @@ def test_recursive_load_path_scale_prism_4_substrates() -> None:
     )
 
 
+def test_cross_modal_causal_inclusion_tree() -> None:
+    from core.physics.causal_fractal_rotor import CrossModalCausalTree, run_cross_modal_causal_tree_proof
+
+    rep = run_cross_modal_causal_tree_proof()
+    day_t = rep["harbor_day_tree"]
+    storm_t = rep["harbor_storm_tree"]
+    diff = rep["structural_contrast"]
+
+    assert day_t["propagate_ms"] < 5.0 and storm_t["propagate_ms"] < 5.0
+    assert "bright_daylight" in day_t["Root"]["included"]
+    assert "low_light_overcast" in storm_t["Root"]["included"]
+    assert "clear_visibility_envelope" in diff["layer_diffs"]["Trunk"]["excluded_or_folded_in_b"]
+    assert any(e["id"] == "straight_cruise" and e["reason"] == "FORBIDDEN_BY_TRUNK" for e in storm_t["Branch"]["excluded"])
+    assert any(p["id"] == "premise_calm_day" for p in storm_t["Petal"]["contradicted"])
+
+    # Also verify unbound blind-spot detection when an unknown visual root feature arrives!
+    tree = CrossModalCausalTree()
+    novel_res = tree.propagate({"source_image": "novel_scene", "included": ["bright_daylight", "unseen_aurora_arc"], "folded": []})
+    assert "unseen_aurora_arc" in novel_res["Fruit"]["unbound_blind_spots"]
+    print(
+        f"[PASS] CrossModalCausalTree (propagate={storm_t['propagate_ms']}ms, "
+        f"root_diff=+{diff['layer_diffs']['Root']['newly_included_in_b']} "
+        f"-{diff['layer_diffs']['Root']['excluded_or_folded_in_b']}, "
+        f"trunk_folded={diff['layer_diffs']['Trunk']['excluded_or_folded_in_b']}, "
+        f"blind_spot_detected={novel_res['Fruit']['unbound_blind_spots']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2838,6 +2866,7 @@ def main() -> int:
     test_4layer_intact_reality_unit_language_reobservation()
     test_open_world_autonomous_explorer_tools_and_dials()
     test_recursive_load_path_scale_prism_4_substrates()
+    test_cross_modal_causal_inclusion_tree()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 

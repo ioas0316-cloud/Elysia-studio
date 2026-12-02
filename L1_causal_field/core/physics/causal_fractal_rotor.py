@@ -3917,6 +3917,222 @@ def run_recursive_load_path_prism_proof() -> Dict[str, Any]:
     }
 
 
+# =============================================================================
+# SECTION 13: CROSS-MODAL CAUSAL TREE (ROOT -> TRUNK -> BRANCH -> PETAL -> FRUIT)
+# =============================================================================
+class CrossModalCausalTree:
+    """
+    Couples ALL layers into ONE growing causal inclusion/exclusion hierarchy
+    (NO disconnected per-domain float percentages!):
+
+      Root   (시각·원본 감각)  : Real decoded image features -> Included vs Folded
+      Trunk  (물리·제약 조건)  : Woken ONLY by Root's included features; emits active constraints & forbids
+      Branch (행동·스킬 경로)  : Included ONLY if compatible with Trunk; conflicting skills Isolated with cause
+      Petal  (언어·인지 대조)  : Retains coherent premises, isolates premises contradicted by Root+Trunk
+      Fruit  (결과·사각지대)   : Explicit Root->Trunk->Branch->Petal chains + Unbound Blind Spots
+                                 (real observed Root features not yet covered by any Trunk/Branch!)
+    """
+
+    def __init__(self) -> None:
+        # Trunk: Physical/Environmental Constraints causally triggered by Root visual states
+        self.trunk_rules: List[Dict[str, Any]] = [
+            {
+                "id": "clear_visibility_envelope",
+                "label_ko": "양호한 시야 범위",
+                "requires_any_root": {"bright_daylight", "specular_glint"},
+                "forbids_tags": set(),
+            },
+            {
+                "id": "low_visibility_constraint",
+                "label_ko": "저조도·시야 감쇠 제약",
+                "requires_any_root": {"low_light_overcast", "heavy_contrast_shadow"},
+                "forbids_tags": {"unassisted_high_speed"},
+            },
+            {
+                "id": "turbulent_energy_constraint",
+                "label_ko": "고에너지 난류·파고 제약",
+                "requires_any_root": {"chaotic_swirl_texture", "high_edge_turbulence"},
+                "forbids_tags": {"straight_full_throttle", "unassisted_high_speed"},
+            },
+            {
+                "id": "cool_storm_front_constraint",
+                "label_ko": "한랭 기류·악천후 전선 제약",
+                "requires_any_root": {"cool_blue_atmosphere"},
+                "forbids_tags": {"open_deck_idle"},
+            },
+        ]
+
+        # Branch: Skills/Actions coupled directly to Trunk constraints
+        self.branch_skills: List[Dict[str, Any]] = [
+            {"id": "straight_cruise", "label_ko": "직진 고속 항해", "tags": {"straight_full_throttle", "unassisted_high_speed"}, "requires_trunk": set()},
+            {"id": "open_deck_observe", "label_ko": "갑판 정지 관측", "tags": {"open_deck_idle"}, "requires_trunk": {"clear_visibility_envelope"}},
+            {"id": "beacon_detour_route", "label_ko": "등대 기준 우회 항로", "tags": {"detour_safe"}, "requires_trunk": {"low_visibility_constraint"}},
+            {"id": "stabilize_throttle", "label_ko": "감속·자세 안정화", "tags": {"stabilize"}, "requires_trunk": {"turbulent_energy_constraint"}},
+            {"id": "foveal_horizon_scan", "label_ko": "수평선 1:1 포비아 탐색", "tags": {"perception_anchor"}, "requires_trunk": set()},
+        ]
+
+        # Petal: Prior Cognitive/Language Premises checked against live Root + Trunk
+        self.petal_premises: List[Dict[str, Any]] = [
+            {"id": "premise_calm_day", "label_ko": "평온하고 밝은 낮 항구 전제", "contradicted_by": {"low_visibility_constraint", "turbulent_energy_constraint"}},
+            {"id": "premise_straight_safe", "label_ko": "직진 가속 안전 전제", "contradicted_by": {"turbulent_energy_constraint", "low_visibility_constraint"}},
+            {"id": "premise_storm_caution", "label_ko": "악천후 우회·안정화 필요 인지", "contradicted_by": set(), "supported_by": {"turbulent_energy_constraint", "low_visibility_constraint"}},
+            {"id": "premise_horizon_anchor", "label_ko": "수평선·등대 기준축 유지 인지", "contradicted_by": set(), "supported_by": set()},
+        ]
+
+    def extract_root_from_real_image(self, image_path: Path) -> Dict[str, Any]:
+        """Decodes REAL image pixels and classifies active vs folded visual root elements (NO synthetic data!)."""
+        explorer = OpenWorldAutonomousExplorer(
+            ledger_path=ROOT_DIR / "data" / "open_sandbox" / "_tmp_tree_ledger.json",
+            db_path=ROOT_DIR / "data" / "open_sandbox" / "_tmp_tree.db",
+        )
+        try:
+            vis = explorer.perceive_image_visually(image_path)
+        finally:
+            explorer.close()
+
+        included: List[str] = []
+        folded: List[str] = []
+
+        # Map actual pixel physical measurements to structural root elements
+        if vis["s4_mean_luma"] >= 0.45:
+            included.append("bright_daylight")
+            folded.append("low_light_overcast")
+        else:
+            included.append("low_light_overcast")
+            folded.append("bright_daylight")
+
+        if vis["s4_warm_cool"] < -0.02:
+            included.append("cool_blue_atmosphere")
+        else:
+            included.append("warm_ambient_light")
+
+        if vis["s3_edge_density"] >= 0.055:
+            included.append("high_edge_turbulence")
+        else:
+            folded.append("static_smooth_background")
+
+        if vis["s3_swirl_chaos"] >= 0.65:
+            included.append("chaotic_swirl_texture")
+        else:
+            included.append("ordered_horizon_lines")
+
+        if vis["s1_specular_ratio"] >= 0.03:
+            included.append("specular_glint")
+        if vis["s4_contrast"] >= 0.22:
+            included.append("heavy_contrast_shadow")
+
+        return {
+            "source_image": image_path.name,
+            "included": included,
+            "folded": folded,
+            "fovea_xy": vis["s1_fovea_xy"],
+        }
+
+    def propagate(self, root_data: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Propagates Root -> Trunk -> Branch -> Petal -> Fruit in < 1 ms as ONE
+        coupled inclusion/exclusion causal structure!
+        """
+        t0 = time.perf_counter()
+        root_included = set(root_data["included"])
+        root_folded = set(root_data["folded"])
+
+        # --- TRUNK (Physical Constraints woken by Root) ---
+        trunk_included: List[Dict[str, Any]] = []
+        trunk_folded: List[str] = []
+        active_forbids: Dict[str, str] = {}
+        covered_root_features: set[str] = set()
+
+        for rule in self.trunk_rules:
+            matched_roots = sorted(root_included & rule["requires_any_root"])
+            if matched_roots:
+                trunk_included.append({"id": rule["id"], "label_ko": rule["label_ko"], "caused_by_root": matched_roots})
+                covered_root_features.update(matched_roots)
+                for fb in rule["forbids_tags"]:
+                    active_forbids[fb] = rule["id"]
+            else:
+                trunk_folded.append(rule["id"])
+
+        active_trunk_ids = {t["id"] for t in trunk_included}
+
+        # --- BRANCH (Skills Included vs Excluded by Trunk Constraints) ---
+        branch_included: List[Dict[str, Any]] = []
+        branch_excluded: List[Dict[str, Any]] = []
+        for sk in self.branch_skills:
+            conflicts = sorted({active_forbids[tag] for tag in sk["tags"] if tag in active_forbids})
+            missing_req = sorted(sk["requires_trunk"] - active_trunk_ids)
+            if conflicts:
+                branch_excluded.append({"id": sk["id"], "label_ko": sk["label_ko"], "reason": "FORBIDDEN_BY_TRUNK", "by": conflicts})
+            elif missing_req:
+                branch_excluded.append({"id": sk["id"], "label_ko": sk["label_ko"], "reason": "FOLDED_NO_LOAD", "missing": missing_req})
+            else:
+                branch_included.append({"id": sk["id"], "label_ko": sk["label_ko"], "supported_by_trunk": sorted(sk["requires_trunk"] & active_trunk_ids)})
+
+        # --- PETAL (Language/Cognitive Premises Retained vs Contradicted) ---
+        petal_retained: List[Dict[str, Any]] = []
+        petal_contradicted: List[Dict[str, Any]] = []
+        for pm in self.petal_premises:
+            contra = sorted(pm["contradicted_by"] & active_trunk_ids)
+            if contra:
+                petal_contradicted.append({"id": pm["id"], "label_ko": pm["label_ko"], "contradicted_by": contra})
+            else:
+                sup = pm.get("supported_by", set())
+                if not sup or (sup & active_trunk_ids):
+                    petal_retained.append({"id": pm["id"], "label_ko": pm["label_ko"]})
+
+        # --- FRUIT (Coupled Causal Chains + Unbound Blind Spots!) ---
+        # Root features genuinely observed in pixels that NO Trunk rule covered yet -> Blind Spots!
+        unbound_blind_spots = sorted(root_included - covered_root_features)
+        causal_chains = [
+            f"Root({','.join(t['caused_by_root'])}) -> Trunk({t['id']})"
+            for t in trunk_included
+        ]
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+        return {
+            "source": root_data["source_image"],
+            "propagate_ms": round(elapsed_ms, 4),
+            "Root": {"included": sorted(root_included), "folded": sorted(root_folded)},
+            "Trunk": {"included": [t["id"] for t in trunk_included], "folded": sorted(trunk_folded), "details": trunk_included},
+            "Branch": {"included": [b["id"] for b in branch_included], "excluded": branch_excluded},
+            "Petal": {"retained": [p["id"] for p in petal_retained], "contradicted": petal_contradicted},
+            "Fruit": {
+                "active_causal_chains": causal_chains,
+                "unbound_blind_spots": unbound_blind_spots,
+            },
+        }
+
+    @staticmethod
+    def contrast_trees(tree_a: Dict[str, Any], tree_b: Dict[str, Any]) -> Dict[str, Any]:
+        """Structural set-contrast between two scenes (NO float percentages — pure included/excluded diffs!)."""
+        out: Dict[str, Any] = {"scene_a": tree_a["source"], "scene_b": tree_b["source"], "layer_diffs": {}}
+        for layer, key in (("Root", "included"), ("Trunk", "included"), ("Branch", "included"), ("Petal", "retained")):
+            sa = set(tree_a[layer][key])
+            sb = set(tree_b[layer][key])
+            out["layer_diffs"][layer] = {
+                "newly_included_in_b": sorted(sb - sa),
+                "excluded_or_folded_in_b": sorted(sa - sb),
+                "persistent_anchors": sorted(sa & sb),
+            }
+        out["unbound_blind_spots_a"] = tree_a["Fruit"]["unbound_blind_spots"]
+        out["unbound_blind_spots_b"] = tree_b["Fruit"]["unbound_blind_spots"]
+        return out
+
+
+def run_cross_modal_causal_tree_proof() -> Dict[str, Any]:
+    """Runs ONE coupled Root->Trunk->Branch->Petal->Fruit tree on REAL harbor_day.jpg vs harbor_winter_war.jpg."""
+    tree = CrossModalCausalTree()
+    day_img = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "aaa_world" / "harbor_day.jpg"
+    storm_img = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "aaa_world" / "harbor_winter_war.jpg"
+
+    root_day = tree.extract_root_from_real_image(day_img)
+    root_storm = tree.extract_root_from_real_image(storm_img)
+    res_day = tree.propagate(root_day)
+    res_storm = tree.propagate(root_storm)
+    diff = tree.contrast_trees(res_day, res_storm)
+    return {"harbor_day_tree": res_day, "harbor_storm_tree": res_storm, "structural_contrast": diff}
+
+
 def run_daemon_stdio() -> None:
     """Persistent NDJSON stdin/stdout daemon backed by the single ElysiaSovereignCore."""
     engine = ElysiaSovereignCore()
