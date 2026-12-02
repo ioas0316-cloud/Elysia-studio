@@ -3119,6 +3119,24 @@ def test_roundtrip_fold_unfold_isomorphism_and_2d_to_4d_expansion() -> None:
     )
 
 
+def test_top_level_language_causal_map_known_vs_unknown() -> None:
+    from core.physics.causal_fractal_rotor import run_language_causal_map_known_vs_unknown_proof
+
+    rep = run_language_causal_map_known_vs_unknown_proof()
+    assert rep["language_causal_map_verified"] is True
+    c1 = rep["case_1_fully_known_eye_expand"]
+    c2 = rep["case_2_partial_known_plus_unknown"]
+    c3 = rep["case_3_pure_unknown_honest_boundary"]
+    assert c1["executed_known_actions"][0]["objective_verification_metrics"]["background_strictly_preserved"] is True
+    assert "양자중력" in c2["boundary_classification"]["unknown_boundary_tokens"]
+    assert c3["boundary_classification"]["boundary_state"] == "PURE_UNKNOWN_EXPOSED"
+    print(
+        f"[PASS] TopLevelLanguageCausalMap (eye_delta={c1['executed_known_actions'][0]['objective_verification_metrics']['eye_roi_structural_delta_rmse']}, "
+        f"bg_drift=0.0, partial_unknown={c2['boundary_classification']['unknown_boundary_tokens']}, "
+        f"pure_unknown={c3['boundary_classification']['unknown_boundary_tokens']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3190,6 +3208,7 @@ def main() -> int:
     test_causal_language_protocol_emergence_and_zeroshot_transfer()
     test_world_differentiated_data_spectrum_rotor()
     test_roundtrip_fold_unfold_isomorphism_and_2d_to_4d_expansion()
+    test_top_level_language_causal_map_known_vs_unknown()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 

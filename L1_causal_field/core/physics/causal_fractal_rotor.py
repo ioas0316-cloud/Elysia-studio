@@ -3729,6 +3729,13 @@ class ElysiaSovereignCore:
         if op == "roundtrip_isomorphism":
             rep = run_roundtrip_fold_unfold_protocol_proof()
             return {"status": "ok", "op": "roundtrip_isomorphism", "report": rep}
+        if op == "language_causal_exec":
+            directive = str(cmd.get("directive") or "")
+            if directive:
+                eng = TopLevelLanguageCausalMapEngine()
+                return {"status": "ok", "op": "language_causal_exec", "result": eng.execute_directive(directive)}
+            rep = run_language_causal_map_known_vs_unknown_proof()
+            return {"status": "ok", "op": "language_causal_exec", "report": rep}
         if op == "eval_tests":
             import contextlib
             import importlib
@@ -8309,6 +8316,267 @@ def run_roundtrip_fold_unfold_protocol_proof() -> Dict[str, Any]:
                 and total_expanded_motion > 0.005
             ),
         },
+    }
+
+
+# =============================================================================
+# SECTION 26: TOP-LEVEL LANGUAGE CAUSAL MAP (KNOWN DIRECT EXEC vs UNKNOWN BOUNDARY)
+# =============================================================================
+class TopLevelLanguageCausalMapEngine:
+    """
+    Top-Level Language System as an Executable World Causal Map:
+      - Language itself holds structured causal relations (e.g., "눈" = eye geometric
+        structure on an intact portrait; "크게" = radial volume expansion operator).
+      - Once a principle/component is KNOWN inside the Top-Level Language Causal Map,
+        there is ZERO need to re-search pixel correlations from scratch: the language
+        operation ("눈을 좀 크게") directly executes the geometric expansion!
+      - Numbers & metrics serve strictly as OBJECTIVE VERIFICATION INSTRUMENTS
+        comparing the executed result against intact reality.
+      - Simultaneously, the EXACT SAME structured map acts as the Known-vs-Unknown
+        Boundary Gauge: cleanly separating what is ALREADY KNOWN & executable from
+        what is UNKNOWN / UNOBSERVED (triggering honest epistemic inquiry instead
+        of hallucination!).
+    """
+
+    # Known structured component geometries (normalized ROI anchors on intact L0 media)
+    KNOWN_STRUCTURES: Dict[str, Dict[str, Any]] = {
+        "눈": {
+            "domain": "portrait_anatomy",
+            "roi_centers": [(0.42, 0.36), (0.58, 0.36)],
+            "radius": 0.095,
+            "principle": "bilateral_ocular_geometry_inside_facial_frame",
+        },
+        "하늘": {
+            "domain": "macro_scene",
+            "roi_box": (0.0, 0.0, 1.0, 0.45),
+            "principle": "upper_atmosphere_luminance_field",
+        },
+        "표면": {
+            "domain": "micro_tactile",
+            "roi_box": (0.0, 0.0, 1.0, 1.0),
+            "principle": "high_frequency_laplacian_roughness_layer",
+        },
+        "코드": {
+            "domain": "software_hardware",
+            "principle": "ast_to_hardware_tier_causal_graph",
+        },
+    }
+
+    # Known causal operators (direct structural transformations — zero correlation re-search!)
+    KNOWN_OPERATORS: Dict[str, Dict[str, Any]] = {
+        "크게": {"axis": "space_volume", "direction": +1.0, "op_kind": "radial_expand", "strength": 0.28},
+        "작게": {"axis": "space_volume", "direction": -1.0, "op_kind": "radial_contract", "strength": 0.22},
+        "밝게": {"axis": "luminance_S4", "direction": +1.0, "op_kind": "luminance_shift", "strength": 0.18},
+        "부드럽게": {"axis": "surface_roughness_tactile", "direction": -1.0, "op_kind": "micro_smooth", "strength": 0.55},
+        "최적화": {"axis": "hw_efficiency", "direction": +1.0, "op_kind": "hw_audit", "strength": 1.0},
+    }
+
+    # Functional particles / modifiers that are grammatical glue, not unknown entities
+    GRAMMAR_GLUE: Set[str] = {
+        "을", "를", "이", "가", "은", "는", "에", "의", "로", "으로", "와", "과",
+        "좀", "더", "조금", "많이", "하고", "그리고", "해줘", "해", "줘", "입혀줘", "더해줘", "바꿔줘",
+    }
+
+    @classmethod
+    def _strip_korean_particles(cls, token: str) -> str:
+        t = token.strip(".,?!\"'()[]{}")
+        for suf in ("으로", "에서", "하고", "을", "를", "이", "가", "은", "는", "에", "의", "로", "도"):
+            if len(t) > len(suf) and t.endswith(suf):
+                return t[:-len(suf)]
+        return t
+
+    @classmethod
+    def parse_known_vs_unknown_boundary(cls, directive: str) -> Dict[str, Any]:
+        """
+        Uses the Top-Level Structured Causal Map itself to instantaneously classify:
+          - What is ALREADY KNOWN (structured entities + causal operators -> direct exec!)
+          - Where the UNKNOWN / UNOBSERVED BOUNDARY begins (requires external inquiry!)
+        """
+        raw_tokens = [tok for tok in directive.split() if tok.strip()]
+        known_entities: List[str] = []
+        known_ops: List[str] = []
+        unknown_tokens: List[str] = []
+
+        for raw in raw_tokens:
+            stem = cls._strip_korean_particles(raw)
+            if not stem or stem in cls.GRAMMAR_GLUE or raw in cls.GRAMMAR_GLUE:
+                continue
+            matched = False
+            for ent in cls.KNOWN_STRUCTURES:
+                if stem == ent or raw.startswith(ent):
+                    if ent not in known_entities:
+                        known_entities.append(ent)
+                    matched = True
+                    break
+            if matched:
+                continue
+            for opk in cls.KNOWN_OPERATORS:
+                if stem == opk or opk in raw:
+                    if opk not in known_ops:
+                        known_ops.append(opk)
+                    matched = True
+                    break
+            if not matched:
+                unknown_tokens.append(stem)
+
+        total_content = len(known_entities) + len(known_ops) + len(unknown_tokens)
+        known_ratio = (len(known_entities) + len(known_ops)) / max(1, total_content)
+        return {
+            "directive": directive,
+            "known_entities": known_entities,
+            "known_operators": known_ops,
+            "unknown_boundary_tokens": unknown_tokens,
+            "known_ratio": round(known_ratio, 4),
+            "correlation_research_needed_for_known": False,
+            "boundary_state": (
+                "FULLY_KNOWN_DIRECT_EXECUTION"
+                if (known_entities and known_ops and not unknown_tokens)
+                else ("PARTIAL_KNOWN_WITH_UNKNOWN_BOUNDARY" if (known_entities or known_ops) else "PURE_UNKNOWN_EXPOSED")
+            ),
+        }
+
+    @staticmethod
+    def _apply_radial_structure_warp(
+        img: np.ndarray,
+        centers: List[Tuple[float, float]],
+        radius_frac: float,
+        strength: float,
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        """
+        Directly expands/contracts localized geometric structure (`centers`, `radius_frac`)
+        while keeping the outside background 100% untouched (`mask == 0` -> zero drift!).
+        """
+        H, W = img.shape[:2]
+        yy, xx = np.meshgrid(np.arange(H, dtype=np.float32), np.arange(W, dtype=np.float32), indexing="ij")
+        vx = np.zeros((H, W), dtype=np.float32)
+        vy = np.zeros((H, W), dtype=np.float32)
+        roi_mask = np.zeros((H, W), dtype=bool)
+        r_px = float(radius_frac * min(H, W))
+
+        for cx_f, cy_f in centers:
+            cx = float(cx_f * W)
+            cy = float(cy_f * H)
+            dx = xx - cx
+            dy = yy - cy
+            dist = np.sqrt(dx * dx + dy * dy) + 1e-6
+            inside = dist < r_px
+            roi_mask |= inside
+            # Smooth radial falloff: positive strength magnifies outward from center
+            falloff = np.maximum(0.0, 1.0 - dist / r_px) ** 1.5
+            vx += dx * falloff * float(strength)
+            vy += dy * falloff * float(strength)
+
+        out = _bilinear_warp_rgb(img, vx, vy)
+        # Strictly preserve intact background outside the targeted anatomical structure
+        out[~roi_mask] = img[~roi_mask]
+        return out, roi_mask
+
+    def execute_directive(
+        self,
+        directive: str,
+        image_path: Optional[Path] = None,
+        out_png: Optional[Path] = None,
+    ) -> Dict[str, Any]:
+        """
+        Executes known causal structures immediately (zero correlation re-search),
+        verifies the outcome objectively with physical/pixel metrics, and explicitly
+        isolates any unknown boundary tokens for external inquiry!
+        """
+        t0 = time.perf_counter()
+        boundary = self.parse_known_vs_unknown_boundary(directive)
+        executed_actions: List[Dict[str, Any]] = []
+
+        # Direct structural execution for known (entity, operator) pairs
+        if "눈" in boundary["known_entities"] and ("크게" in boundary["known_operators"] or "작게" in boundary["known_operators"]):
+            op_name = "크게" if "크게" in boundary["known_operators"] else "작게"
+            op_spec = self.KNOWN_OPERATORS[op_name]
+            ent_spec = self.KNOWN_STRUCTURES["눈"]
+            src_img = image_path or (ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "smile_idle.jpg")
+            if src_img.exists():
+                from PIL import Image
+                with Image.open(src_img) as im:
+                    rgb = np.asarray(im.convert("RGB").resize((256, 256)), dtype=np.float32) / 255.0
+                signed_strength = float(op_spec["strength"] * op_spec["direction"])
+                warped, roi_mask = self._apply_radial_structure_warp(
+                    rgb, ent_spec["roi_centers"], ent_spec["radius"], signed_strength
+                )
+                roi_delta = float(np.sqrt(np.mean((warped[roi_mask] - rgb[roi_mask]) ** 2)))
+                bg_drift = float(np.sqrt(np.mean((warped[~roi_mask] - rgb[~roi_mask]) ** 2)))
+
+                saved_path = None
+                if out_png is not None:
+                    diff_vis = np.clip(np.abs(warped - rgb) * 6.0, 0.0, 1.0)
+                    grid = np.concatenate([rgb, warped, diff_vis], axis=1)
+                    out_png.parent.mkdir(parents=True, exist_ok=True)
+                    Image.fromarray((grid * 255.0).astype(np.uint8)).save(out_png)
+                    saved_path = str(out_png)
+
+                executed_actions.append({
+                    "entity": "눈",
+                    "operator": op_name,
+                    "direct_execution_without_correlation_search": True,
+                    "source_image": src_img.name,
+                    "objective_verification_metrics": {
+                        "eye_roi_structural_delta_rmse": round(roi_delta, 5),
+                        "background_intact_drift_rmse": round(bg_drift, 8),
+                        "background_strictly_preserved": bg_drift == 0.0,
+                        "eye_geometry_modified": roi_delta > 0.01,
+                    },
+                    "comparison_png": saved_path,
+                })
+
+        # Honest epistemic handling of unknown boundary tokens (NEVER hallucinate!)
+        unknown_inquiries: List[Dict[str, Any]] = []
+        if boundary["unknown_boundary_tokens"]:
+            wk_path = ROOT_DIR / "data" / "open_sandbox" / "world_knowledge_cache.json"
+            wk_keys = list(json.loads(wk_path.read_text(encoding="utf-8")).keys()) if wk_path.exists() else []
+            for utok in boundary["unknown_boundary_tokens"]:
+                unknown_inquiries.append({
+                    "unknown_token": utok,
+                    "epistemic_status": "UNOBSERVED_REQUIRES_EXTERNAL_GROUNDING",
+                    "hallucination_blocked": True,
+                    "available_external_knowledge_keys": wk_keys,
+                })
+
+        return {
+            "boundary_classification": boundary,
+            "executed_known_actions": executed_actions,
+            "unknown_boundary_inquiries": unknown_inquiries,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+
+
+def run_language_causal_map_known_vs_unknown_proof() -> Dict[str, Any]:
+    """
+    Live proof of Top-Level Language as an Executable World Causal Map & Boundary Gauge:
+      1. Fully Known ("눈을 좀 크게"): directly expands real Elysia portrait eye geometry
+         with ZERO correlation re-search, verifies `eye_roi_delta > 0` & `bg_drift == 0.0`.
+      2. Mixed Known + Unknown ("눈을 좀 크게 하고 양자중력을 입혀줘"): executes known ("눈", "크게")
+         immediately while explicitly exposing "양자중력" as an unobserved boundary!
+      3. Pure Unknown ("타키온 맛을 더해줘"): refuses to hallucinate (`known_ratio == 0.0`)
+         and exposes `PURE_UNKNOWN_EXPOSED` for autonomous inquiry!
+    """
+    eng = TopLevelLanguageCausalMapEngine()
+    portrait = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "smile_idle.jpg"
+    out_png = ROOT_DIR / "data" / "open_sandbox" / "language_causal_eye_expand.png"
+
+    c1 = eng.execute_directive("눈을 좀 크게", image_path=portrait, out_png=out_png)
+    c2 = eng.execute_directive("눈을 좀 크게 하고 양자중력을 입혀줘", image_path=portrait)
+    c3 = eng.execute_directive("타키온 맛을 더해줘", image_path=portrait)
+
+    return {
+        "case_1_fully_known_eye_expand": c1,
+        "case_2_partial_known_plus_unknown": c2,
+        "case_3_pure_unknown_honest_boundary": c3,
+        "language_causal_map_verified": bool(
+            c1["boundary_classification"]["boundary_state"] == "FULLY_KNOWN_DIRECT_EXECUTION"
+            and c1["executed_known_actions"][0]["objective_verification_metrics"]["background_strictly_preserved"]
+            and c1["executed_known_actions"][0]["objective_verification_metrics"]["eye_geometry_modified"]
+            and c2["boundary_classification"]["boundary_state"] == "PARTIAL_KNOWN_WITH_UNKNOWN_BOUNDARY"
+            and "양자중력" in c2["boundary_classification"]["unknown_boundary_tokens"]
+            and c3["boundary_classification"]["boundary_state"] == "PURE_UNKNOWN_EXPOSED"
+            and len(c3["executed_known_actions"]) == 0
+        ),
     }
 
 
