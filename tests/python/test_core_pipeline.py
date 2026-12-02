@@ -2936,6 +2936,26 @@ def test_recursive_cross_info_cascade_depth3() -> None:
     )
 
 
+def test_code_to_hardware_engineering_knowledge_and_proof() -> None:
+    from core.physics.causal_fractal_rotor import run_code_to_hardware_engineering_proof
+
+    rep = run_code_to_hardware_engineering_proof()
+    assert rep["engineering_laws_registered"] >= 5
+    assert len(rep["real_code_inspections"]) == 3
+    assert rep["real_code_inspections"][0]["hardware_causal_findings_count"] >= 5
+    hw = rep["empirical_hardware_verification"]
+    assert hw["cpu_cache_law"]["law_confirmed"] is True
+    assert hw["cpu_cache_law"]["cache_soa_speedup"] >= 5.0
+    if hw["pcie_vram_law"]["tested"]:
+        assert hw["pcie_vram_law"]["pcie_batch_speedup"] >= 2.0
+        assert hw["pcie_vram_law"]["exact_numeric_match"] is True
+    print(
+        f"[PASS] CodeToHardwareEngineering (laws={rep['engineering_laws_registered']}, "
+        f"cpu_soa={hw['cpu_cache_law']['cache_soa_speedup']}x, "
+        f"pcie_batch={hw['pcie_vram_law'].get('pcie_batch_speedup', 'cpu')}x)"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2997,6 +3017,7 @@ def main() -> int:
     test_closed_self_correction_loop_and_reverify()
     test_host_ssd_and_hardware_dataflow_rotor()
     test_recursive_cross_info_cascade_depth3()
+    test_code_to_hardware_engineering_knowledge_and_proof()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
