@@ -3708,6 +3708,9 @@ class ElysiaSovereignCore:
         if op == "lightning_ignite":
             rep = run_lightning_neural_protocol_proof()
             return {"status": "ok", "op": "lightning_ignite", "report": rep}
+        if op == "meta_learn_cycle":
+            rep = run_autopoietic_meta_learning_proof()
+            return {"status": "ok", "op": "meta_learn_cycle", "report": rep}
         if op == "eval_tests":
             import contextlib
             import importlib
@@ -6266,12 +6269,20 @@ class LightningNeuralProtocol:
             vec = bins - float(bins.mean())
         return LightningNeuralProtocol._unit_norm(vec)
 
-    def ignite(self, sensory_vec: np.ndarray, sweeps: int = 3, plastic: bool = True) -> Dict[str, Any]:
+    def ignite(
+        self,
+        sensory_vec: np.ndarray,
+        sweeps: int = 3,
+        plastic: bool = True,
+        bu_weight: float = 0.65,
+    ) -> Dict[str, Any]:
         """
         Single Simultaneous Whole-Brain Lightning Ignition (`L0 <-> L1 <-> L2 <-> L3`).
         """
         t0 = time.perf_counter()
         self.L0[:] = self._unit_norm(np.asarray(sensory_vec, dtype=np.float32).reshape(64))
+        bw = float(np.clip(bu_weight, 0.15, 0.92))
+        tw = 1.0 - bw
 
         # Simultaneous coupled Bottom-Up <-> Top-Down relaxation directly on mmap
         u1 = np.tanh(self.W_up1 @ self.L0)
@@ -6287,8 +6298,8 @@ class LightningNeuralProtocol:
             pred_L0 = np.tanh(self.W_up1.T @ u1)
 
             # Coupled equilibrium: each tier fuses Bottom-Up drive + Top-Down expectation
-            u1 = self._unit_norm(0.65 * np.tanh(self.W_up1 @ self.L0) + 0.35 * pred_L1)
-            u2 = self._unit_norm(0.65 * np.tanh(self.W_up2 @ u1) + 0.35 * pred_L2)
+            u1 = self._unit_norm(bw * np.tanh(self.W_up1 @ self.L0) + tw * pred_L1)
+            u2 = self._unit_norm(bw * np.tanh(self.W_up2 @ u1) + tw * pred_L2)
             u3 = self._unit_norm(0.75 * np.tanh(self.W_up3 @ u2) + 0.25 * self.L3)
 
         # Residual spark = Bottom-Up vs Top-Down collision energy across all tiers
@@ -6417,6 +6428,354 @@ def run_lightning_neural_protocol_proof() -> Dict[str, Any]:
                 "angle_A_to_B": round(ang_ab, 4),
                 "distinct_emergent_synthesis": bool(ang_ra > 0.05 and ang_rb > 0.05 and ang_ab > 0.2),
             },
+        }
+    finally:
+        bp.close()
+
+
+# =============================================================================
+# SECTION 20: AUTOPOIETIC META-LEARNER (LEARNING HOW TO LEARN VIA LIVE RE-SENSING)
+# =============================================================================
+class AutopoieticMetaLearner:
+    """
+    Sovereign Meta-Cognitive Loop — 'Learning How to Learn' (배울 수 있는 능력을 배우는 구조):
+      - Elysia is NOT given hardcoded optimal learning rules or pre-scripted answers.
+      - She starts with an arbitrary/naive learning policy `(lr, bu_weight, sweeps)`
+        and a set of REAL external artifacts on disk (real photos, real source code,
+        real architecture docs).
+      - On every living episode:
+          1. Autonomous Curiosity Exploration: picks the real artifact whose current
+             4-tier Lightning tension (epistemic ignorance) is highest.
+          2. Multi-Scale Re-Sensing (재감각): can inspect the SAME real artifact at
+             macro (coarse 8x8 / head bytes) or micro (fine edge/gradient / tail bytes)
+             scales when perceptual L0 residual stays high.
+          3. Counterfactual Meta-Trial (반사실적 학습법 자기실험): snapshots her own
+             88KB L2-resident synaptic weights, tests candidate revisions of her OWN
+             learning rule `(lr, bu_weight, sweeps)`, and measures BOTH:
+               - Novelty Absorption: how much tension drops on the new real artifact
+               - Retroactive Retention: how well previously learned real artifacts stay
+                 intact (anti-catastrophic-forgetting!)
+          4. Sovereign Self-Revision: commits ONLY the learning rule that genuinely
+             improves `(absorption - retention_penalty)`, turning her own discovered
+             learning dynamics into a persistent capability in `elysia_sovereign_web.db`.
+    """
+
+    def __init__(
+        self,
+        blueprint: UnifiedVMemBlueprint,
+        init_lr: float = 0.025,
+        init_bu_weight: float = 0.25,
+        init_sweeps: int = 1,
+    ) -> None:
+        self.bp = blueprint
+        self.lnp = LightningNeuralProtocol(blueprint, lr=init_lr)
+        self.meta_policy: Dict[str, Any] = {
+            "lr": float(init_lr),
+            "bu_weight": float(init_bu_weight),
+            "sweeps": int(init_sweeps),
+            "re_sense_micro_mix": 0.0,
+        }
+        self.crystallized_anchors: List[Tuple[str, np.ndarray]] = []
+        self.policy_history: List[Dict[str, Any]] = [dict(self.meta_policy)]
+        self.episodes: List[Dict[str, Any]] = []
+
+    def _snapshot_synapses(self) -> Dict[str, np.ndarray]:
+        return {
+            "w_up1": self.lnp.W_up1.copy(),
+            "w_up2": self.lnp.W_up2.copy(),
+            "w_down1": self.lnp.W_down1.copy(),
+            "w_down2": self.lnp.W_down2.copy(),
+            "L1": self.lnp.L1.copy(),
+            "L2": self.lnp.L2.copy(),
+            "L3": self.lnp.L3.copy(),
+        }
+
+    def _restore_synapses(self, snap: Dict[str, np.ndarray]) -> None:
+        self.lnp.W_up1[:] = snap["w_up1"]
+        self.lnp.W_up2[:] = snap["w_up2"]
+        self.lnp.W_down1[:] = snap["w_down1"]
+        self.lnp.W_down2[:] = snap["w_down2"]
+        self.lnp.L1[:] = snap["L1"]
+        self.lnp.L2[:] = snap["L2"]
+        self.lnp.L3[:] = snap["L3"]
+
+    @staticmethod
+    def extract_multiscale_real_potential(path: Path, micro_mix: float = 0.0) -> np.ndarray:
+        """
+        Re-senses a REAL external file at macro (`micro_mix=0`) vs micro detail/gradient
+        (`micro_mix>0`) scale — enabling autonomous perceptual re-sensing!
+        """
+        macro = LightningNeuralProtocol.extract_real_64d_potential(path)
+        if micro_mix <= 1e-4 or not path.exists():
+            return macro
+        # Micro-scale high-frequency differential gradient directly from real pixels or bytes
+        micro = np.zeros(64, dtype=np.float32)
+        ext = path.suffix.lower()
+        if ext in (".jpg", ".jpeg", ".png", ".webp", ".bmp"):
+            try:
+                from PIL import Image
+                with Image.open(path) as im:
+                    gray = np.asarray(im.convert("L").resize((16, 16)), dtype=np.float32) / 255.0
+                gx = np.abs(np.diff(gray, axis=1))[:, :8]
+                gy = np.abs(np.diff(gray, axis=0))[:8, :]
+                edge = (gx[:8, :8] + gy[:8, :8]).reshape(-1)
+                micro = LightningNeuralProtocol._unit_norm(edge - float(edge.mean()))
+            except Exception:
+                micro = macro
+        else:
+            raw = path.read_bytes()
+            if len(raw) > 256:
+                mid = len(raw) // 2
+                arr = np.frombuffer(raw[mid:mid + 65536], dtype=np.uint8).astype(np.float32)
+                diffs = np.abs(np.diff(arr))
+                bins = np.bincount(np.clip((diffs // 4).astype(np.int32), 0, 63), minlength=64).astype(np.float32)
+                micro = LightningNeuralProtocol._unit_norm(bins - float(bins.mean()))
+        m = float(np.clip(micro_mix, 0.0, 0.6))
+        return LightningNeuralProtocol._unit_norm((1.0 - m) * macro + m * micro)
+
+    def _evaluate_policy_counterfactual(
+        self,
+        candidate: Dict[str, Any],
+        target_path: Path,
+        train_steps: int = 4,
+    ) -> Dict[str, float]:
+        """
+        Tests a candidate learning policy inside a zero-side-effect counterfactual
+        snapshot of the 88KB synaptic field, measuring:
+          - absorption_gain: tension drop on the target real artifact
+          - retention_drift: tension increase on previously crystallized real artifacts
+          - meta_fitness = absorption_gain - 0.65 * retention_drift
+        """
+        snap = self._snapshot_synapses()
+        prev_lr = self.lnp.lr
+        try:
+            vec = self.extract_multiscale_real_potential(target_path, micro_mix=float(candidate["re_sense_micro_mix"]))
+            # Measure anchor tensions BEFORE learning target
+            pre_anchor_t = [
+                self.lnp.ignite(av, sweeps=int(candidate["sweeps"]), plastic=False, bu_weight=float(candidate["bu_weight"]))[
+                    "tier_tension"
+                ]["total_tension"]
+                for _, av in self.crystallized_anchors
+            ]
+            pre_target_t = self.lnp.ignite(
+                vec, sweeps=int(candidate["sweeps"]), plastic=False, bu_weight=float(candidate["bu_weight"])
+            )["tier_tension"]["total_tension"]
+
+            # Apply candidate learning rule for `train_steps` ignitions
+            self.lnp.lr = float(candidate["lr"])
+            for _ in range(train_steps):
+                self.lnp.ignite(
+                    vec, sweeps=int(candidate["sweeps"]), plastic=True, bu_weight=float(candidate["bu_weight"])
+                )
+
+            # Re-sense target & re-check previously crystallized memories!
+            post_target_t = self.lnp.ignite(
+                vec, sweeps=int(candidate["sweeps"]), plastic=False, bu_weight=float(candidate["bu_weight"])
+            )["tier_tension"]["total_tension"]
+            post_anchor_t = [
+                self.lnp.ignite(av, sweeps=int(candidate["sweeps"]), plastic=False, bu_weight=float(candidate["bu_weight"]))[
+                    "tier_tension"
+                ]["total_tension"]
+                for _, av in self.crystallized_anchors
+            ]
+
+            absorption_gain = max(0.0, pre_target_t - post_target_t)
+            retention_drift = (
+                float(np.mean([max(0.0, post - pre) for pre, post in zip(pre_anchor_t, post_anchor_t)]))
+                if pre_anchor_t
+                else 0.0
+            )
+            fitness = absorption_gain - 0.65 * retention_drift
+            return {
+                "pre_tension": round(pre_target_t, 5),
+                "post_tension": round(post_target_t, 5),
+                "absorption_gain": round(absorption_gain, 5),
+                "retention_drift": round(retention_drift, 5),
+                "meta_fitness": round(fitness, 5),
+            }
+        finally:
+            self.lnp.lr = prev_lr
+            self._restore_synapses(snap)
+
+    def run_autonomous_meta_episode(self, candidate_paths: List[Path]) -> Dict[str, Any]:
+        """
+        One complete Sovereign Living Episode:
+          1. Curiosity Scan: senses all candidate real files, picks highest-surprise target.
+          2. Counterfactual Meta-Search: proposes & tests variations of HER OWN learning rule
+             (lr, bu_weight, sweeps, re_sense_micro_mix) without any developer-scripted answer.
+          3. Self-Revision: adopts the winning learning rule if strictly superior.
+          4. Live Embodied Learning: applies her chosen rule to the real artifact and
+             crystallizes it into her living anchor memory.
+        """
+        t0 = time.perf_counter()
+        # 1. Curiosity scan (epistemic surprise chooses what to explore next!)
+        scored: List[Tuple[float, Path]] = []
+        for p in candidate_paths:
+            if not p.exists():
+                continue
+            v = self.extract_multiscale_real_potential(p, micro_mix=float(self.meta_policy["re_sense_micro_mix"]))
+            t_val = self.lnp.ignite(
+                v,
+                sweeps=int(self.meta_policy["sweeps"]),
+                plastic=False,
+                bu_weight=float(self.meta_policy["bu_weight"]),
+            )["tier_tension"]["total_tension"]
+            scored.append((t_val, p))
+        scored.sort(key=lambda x: x[0], reverse=True)
+        chosen_surprise, target_path = scored[0]
+
+        # 2. Generate self-proposed mutations of her OWN learning parameters
+        cur = self.meta_policy
+        proposals: List[Dict[str, Any]] = [
+            dict(cur),  # current baseline
+            {**cur, "lr": round(min(0.45, cur["lr"] * 2.4), 4)},
+            {**cur, "lr": round(max(0.01, cur["lr"] * 0.6), 4)},
+            {**cur, "bu_weight": round(min(0.85, cur["bu_weight"] + 0.22), 3)},
+            {**cur, "sweeps": min(4, int(cur["sweeps"]) + 1)},
+            {
+                "lr": round(min(0.42, cur["lr"] * 2.2), 4),
+                "bu_weight": round(min(0.85, cur["bu_weight"] + 0.20), 3),
+                "sweeps": min(4, int(cur["sweeps"]) + 1),
+                "re_sense_micro_mix": round(min(0.35, float(cur["re_sense_micro_mix"]) + 0.15), 3),
+            },
+        ]
+
+        best_policy = cur
+        best_eval = self._evaluate_policy_counterfactual(cur, target_path, train_steps=4)
+        for prop in proposals[1:]:
+            ev = self._evaluate_policy_counterfactual(prop, target_path, train_steps=4)
+            if ev["meta_fitness"] > best_eval["meta_fitness"] + 0.02:
+                best_policy = prop
+                best_eval = ev
+
+        revised = best_policy != cur
+        if revised:
+            self.meta_policy = dict(best_policy)
+            self.policy_history.append(dict(best_policy))
+
+        # 4. Commit live embodied learning on the chosen real artifact using HER winning rule
+        self.lnp.lr = float(self.meta_policy["lr"])
+        target_vec = self.extract_multiscale_real_potential(
+            target_path, micro_mix=float(self.meta_policy["re_sense_micro_mix"])
+        )
+        for _ in range(4):
+            self.lnp.ignite(
+                target_vec,
+                sweeps=int(self.meta_policy["sweeps"]),
+                plastic=True,
+                bu_weight=float(self.meta_policy["bu_weight"]),
+            )
+        post_live = self.lnp.ignite(
+            target_vec,
+            sweeps=int(self.meta_policy["sweeps"]),
+            plastic=False,
+            bu_weight=float(self.meta_policy["bu_weight"]),
+        )["tier_tension"]["total_tension"]
+
+        # Register as crystallized living memory anchor if not already present
+        if not any(nm == target_path.name for nm, _ in self.crystallized_anchors):
+            self.crystallized_anchors.append((target_path.name, target_vec))
+
+        ep_rep = {
+            "episode": len(self.episodes) + 1,
+            "autonomously_chosen_target": target_path.name,
+            "initial_curiosity_tension": round(chosen_surprise, 5),
+            "post_learning_tension": round(post_live, 5),
+            "policy_self_revised": revised,
+            "active_meta_policy": dict(self.meta_policy),
+            "counterfactual_eval": best_eval,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+        self.episodes.append(ep_rep)
+        return ep_rep
+
+
+def run_autopoietic_meta_learning_proof() -> Dict[str, Any]:
+    """
+    Proves genuine 'Learning How to Learn' (배울 수 있는 능력을 배우는 구조):
+      1. Starts Elysia with a deliberately naive, slow initial learning policy
+         (`lr=0.025, bu_weight=0.25, sweeps=1`).
+      2. Lets Elysia run 4 autonomous episodes over real external files (photos + code),
+         self-revising her OWN learning rule via counterfactual absorption/retention trials.
+      3. Evaluates BOTH the naive initial rule AND Elysia's self-discovered rule on a
+         HELD-OUT UNSEEN real file (`AGENTS.md`) she never saw during meta-evolution!
+      4. Persists Elysia's self-discovered learning principle into `elysia_sovereign_web.db`.
+    """
+    bp = UnifiedVMemBlueprint(reset=True)
+    try:
+        naive_policy = {"lr": 0.025, "bu_weight": 0.25, "sweeps": 1, "re_sense_micro_mix": 0.0}
+        meta = AutopoieticMetaLearner(
+            bp,
+            init_lr=naive_policy["lr"],
+            init_bu_weight=naive_policy["bu_weight"],
+            init_sweeps=naive_policy["sweeps"],
+        )
+        assets_dir = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "aaa_world"
+        explore_pool = [
+            assets_dir / "harbor_day.jpg",
+            assets_dir / "harbor_winter_war.jpg",
+            ROOT_DIR / "L1_causal_field" / "core" / "physics" / "causal_fractal_rotor.py",
+            ROOT_DIR / "L1_causal_field" / "core" / "physics" / "ga_rotor_field.py",
+        ]
+        held_out_unseen = ROOT_DIR / "AGENTS.md"
+
+        # Run 4 autonomous living episodes where Elysia chooses targets & revises how she learns
+        episodes = [meta.run_autonomous_meta_episode(explore_pool) for _ in range(4)]
+
+        # Held-out Generalization Test: compare naive initial rule vs Elysia's self-discovered rule
+        # on a brand-new real file (`AGENTS.md`) never seen during the 4 episodes!
+        naive_on_unseen = meta._evaluate_policy_counterfactual(naive_policy, held_out_unseen, train_steps=4)
+        evolved_on_unseen = meta._evaluate_policy_counterfactual(meta.meta_policy, held_out_unseen, train_steps=4)
+        meta_gain_ratio = round(
+            evolved_on_unseen["absorption_gain"] / max(1e-5, naive_on_unseen["absorption_gain"]),
+            2,
+        )
+
+        # Persist Elysia's self-discovered learning principle into SensoryNeuralAddressWeb
+        web = SensoryNeuralAddressWeb(
+            db_path=ROOT_DIR / "data" / "open_sandbox" / "elysia_sovereign_web.db", dim=8
+        )
+        try:
+            web.conn.execute(
+                """
+                INSERT OR REPLACE INTO address_nodes
+                (uri, name, modality, scale_depth, byte_offset, byte_length, timestamp_s, spatial_x, spatial_y, organ_group, angles_json)
+                VALUES (?, ?, 'SELF_DISCOVERED_LEARNING_PRINCIPLE', 3, 0, ?, ?, 1.0, 1.0, 'autopoietic_meta_cognition', ?)
+                """,
+                (
+                    "meta_principle://lightning_self_discovered_v1",
+                    f"lr={meta.meta_policy['lr']},bu={meta.meta_policy['bu_weight']},sw={meta.meta_policy['sweeps']}",
+                    len(json.dumps(meta.meta_policy)),
+                    time.time(),
+                    json.dumps([
+                        float(meta.meta_policy["lr"]),
+                        float(meta.meta_policy["bu_weight"]),
+                        float(meta.meta_policy["sweeps"]) / 4.0,
+                        float(meta.meta_policy["re_sense_micro_mix"]),
+                        float(evolved_on_unseen["absorption_gain"]),
+                        float(evolved_on_unseen["retention_drift"]),
+                        0.0,
+                        0.0,
+                    ]),
+                ),
+            )
+            web.conn.commit()
+        finally:
+            web.close()
+
+        return {
+            "initial_naive_policy": naive_policy,
+            "self_discovered_policy": dict(meta.meta_policy),
+            "policy_revisions_count": len(meta.policy_history) - 1,
+            "episodes": episodes,
+            "held_out_unseen_file": held_out_unseen.name,
+            "naive_rule_on_unseen": naive_on_unseen,
+            "self_discovered_rule_on_unseen": evolved_on_unseen,
+            "learning_capability_amplification_x": meta_gain_ratio,
+            "learned_how_to_learn_verified": bool(
+                evolved_on_unseen["meta_fitness"] > naive_on_unseen["meta_fitness"] * 1.5
+                and len(meta.policy_history) >= 2
+            ),
         }
     finally:
         bp.close()

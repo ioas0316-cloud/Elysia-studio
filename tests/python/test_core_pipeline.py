@@ -2996,6 +2996,22 @@ def test_lightning_neural_protocol_simultaneous_ignition() -> None:
     )
 
 
+def test_autopoietic_meta_learning_how_to_learn() -> None:
+    from core.physics.causal_fractal_rotor import run_autopoietic_meta_learning_proof
+
+    rep = run_autopoietic_meta_learning_proof()
+    assert rep["learned_how_to_learn_verified"] is True
+    assert rep["policy_revisions_count"] >= 2
+    assert rep["learning_capability_amplification_x"] >= 5.0
+    assert rep["self_discovered_rule_on_unseen"]["meta_fitness"] > rep["naive_rule_on_unseen"]["meta_fitness"]
+    print(
+        f"[PASS] AutopoieticMetaLearner (revisions={rep['policy_revisions_count']}, "
+        f"unseen={rep['held_out_unseen_file']}, "
+        f"capability_amp={rep['learning_capability_amplification_x']}x, "
+        f"drift={rep['self_discovered_rule_on_unseen']['retention_drift']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3060,6 +3076,7 @@ def main() -> int:
     test_code_to_hardware_engineering_knowledge_and_proof()
     test_unified_vmem_blueprint_protocol()
     test_lightning_neural_protocol_simultaneous_ignition()
+    test_autopoietic_meta_learning_how_to_learn()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
