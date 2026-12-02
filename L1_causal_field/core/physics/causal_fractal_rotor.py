@@ -4708,6 +4708,16 @@ class MultiScaleHypersphereRecombiner:
         unique_a = sorted(planes_a - planes_b)
         unique_b = sorted(planes_b - planes_a)
 
+        # --- ELYSIA'S OWN SELF-REOBSERVATION OF HER RECOMBINED OUTPUT ---
+        self_reobs = self.self_reobserve_recombination(
+            rgb_a=rgb_a,
+            rgb_b=rgb_b,
+            recombined=np.clip(recombined, 0.0, 1.0),
+            source_a_name=path_a.name,
+            source_b_name=path_b.name,
+            output_png=out_grid_png,
+        )
+
         return {
             "source_a": path_a.name,
             "source_b": path_b.name,
@@ -4719,6 +4729,106 @@ class MultiScaleHypersphereRecombiner:
             "shared_interface_planes": [list(p) for p in shared_interface],
             "complementary_a_planes": [list(p) for p in unique_a],
             "complementary_b_planes": [list(p) for p in unique_b],
+            "elysia_self_reobservation": self_reobs,
+        }
+
+    def self_reobserve_recombination(
+        self,
+        rgb_a: np.ndarray,
+        rgb_b: np.ndarray,
+        recombined: np.ndarray,
+        source_a_name: str,
+        source_b_name: str,
+        output_png: Path,
+    ) -> Dict[str, Any]:
+        """
+        Elysia re-observes her OWN recombined output against intact Source A and B:
+          1. Verifies scale-shell fidelity (S4 moved toward B, S3/S1 stayed locked to A).
+          2. Detects localized unintended chromatic bleed/spillover (e.g., B's localized
+             warm torch glow leaking onto A's distant mountains) across a 4x4 spatial grid.
+          3. Detects S4 -> S3 causal decoupling gap (macro environment shifted to storm,
+             yet meso objects/structures did not physically respond).
+          4. Persists this self-critique directly into `SensoryNeuralAddressWeb` as
+             Elysia's own first-class cognitive memory & next inquiry!
+        """
+        s4_a, s3_a, s1_a = self.decompose_real_pixels_3scale(rgb_a)
+        s4_b, s3_b, s1_b = self.decompose_real_pixels_3scale(rgb_b)
+        s4_r, s3_r, s1_r = self.decompose_real_pixels_3scale(recombined)
+
+        s4_env_shift = float(np.mean(np.abs(s4_r - s4_a)))
+        s4_dist_to_b = float(np.mean(np.abs(s4_r - s4_b)))
+        s3_form_shift = float(np.mean(np.abs(s3_r - s3_a)))
+        s3_dist_to_b = float(np.mean(np.abs(s3_r - s3_b)))
+
+        # Localized chromatic bleed detection (4x4 spatial grid comparing warm R-B anomaly)
+        h, w, _ = recombined.shape
+        warm_delta = (s4_r[:, :, 0] - s4_r[:, :, 2]) - (s4_a[:, :, 0] - s4_a[:, :, 2])
+        global_warm_med = float(np.median(warm_delta))
+        bleed_regions: List[Dict[str, Any]] = []
+        gy, gx = 4, 4
+        bh, bw = h // gy, w // gx
+        for iy in range(gy):
+            for ix in range(gx):
+                patch = warm_delta[iy * bh : (iy + 1) * bh, ix * bw : (ix + 1) * bw]
+                local_anomaly = float(np.mean(patch) - global_warm_med)
+                if abs(local_anomaly) > 0.08:
+                    bleed_regions.append(
+                        {
+                            "grid_cell": [iy, ix],
+                            "polarity": "warm_glow_bleed" if local_anomaly > 0 else "cool_shadow_bleed",
+                            "anomaly_mag": round(abs(local_anomaly), 4),
+                        }
+                    )
+        bleed_regions.sort(key=lambda x: x["anomaly_mag"], reverse=True)
+
+        # S4 -> S3 Causal Decoupling Gap Detection
+        causal_gaps: List[str] = []
+        if s4_env_shift > 0.10 and s3_form_shift < 0.03:
+            causal_gaps.append("S4_MACRO_ENV_SHIFTED_WITHOUT_S3_OBJECT_PHYSICAL_RESPONSE")
+        if bleed_regions:
+            causal_gaps.append("LOCALIZED_S4_CHROMATIC_SPILLOVER_DETECTED")
+
+        next_inquiries: List[str] = []
+        if "LOCALIZED_S4_CHROMATIC_SPILLOVER_DETECTED" in causal_gaps:
+            top_cell = bleed_regions[0]["grid_cell"]
+            next_inquiries.append(f"mask_or_separate_localized_s4_bleed_at_cell_{top_cell[0]}_{top_cell[1]}")
+        if "S4_MACRO_ENV_SHIFTED_WITHOUT_S3_OBJECT_PHYSICAL_RESPONSE" in causal_gaps:
+            next_inquiries.append("couple_s4_storm_load_into_s3_dynamic_object_motion_and_wave_displacement")
+
+        # Persist Elysia's self-reobservation into SensoryNeuralAddressWeb as cognitive memory
+        web = SensoryNeuralAddressWeb(
+            db_path=ROOT_DIR / "data" / "open_sandbox" / "elysia_sovereign_web.db",
+            dim=8,
+        )
+        try:
+            web.conn.execute(
+                """
+                INSERT OR REPLACE INTO address_nodes
+                (uri, name, modality, scale_depth, byte_offset, byte_length, timestamp_s, spatial_x, spatial_y, organ_group, angles_json)
+                VALUES (?, ?, 'SELF_REOBSERVATION_CRITIQUE', 2, 0, ?, ?, 0.5, 0.5, 'sovereign_reflection', ?)
+                """,
+                (
+                    f"self_reobs://{source_a_name}+{source_b_name}",
+                    f"SelfReobs({source_a_name}<-S4:{source_b_name}) gaps={len(causal_gaps)}",
+                    int(output_png.stat().st_size) if output_png.exists() else 0,
+                    time.time(),
+                    json.dumps([round(s4_env_shift, 4), round(s3_form_shift, 4), float(len(bleed_regions)), float(len(causal_gaps)), 0.0, 0.0, 0.0, 0.0]),
+                ),
+            )
+            web.conn.commit()
+            stored_in_web = True
+        finally:
+            web.close()
+
+        return {
+            "s4_transferred_toward_b": s4_dist_to_b < s4_env_shift or s4_dist_to_b < 0.08,
+            "s3_structure_locked_to_a": s3_form_shift < s3_dist_to_b,
+            "s4_env_shift": round(s4_env_shift, 4),
+            "s3_form_shift": round(s3_form_shift, 4),
+            "unintended_bleed_regions": bleed_regions[:4],
+            "detected_causal_gaps": causal_gaps,
+            "self_generated_next_inquiries": next_inquiries,
+            "persisted_to_sensory_web": stored_in_web,
         }
 
 

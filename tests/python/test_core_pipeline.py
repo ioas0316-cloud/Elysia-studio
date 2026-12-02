@@ -2868,10 +2868,15 @@ def test_multiscale_hypersphere_recombination_and_imitation() -> None:
     assert rep["rotor_roundtrip_err"] < 1e-12
     assert len(rep["shared_interface_planes"]) >= 1
     assert len(rep["complementary_b_planes"]) >= 1
+    sr = rep["elysia_self_reobservation"]
+    assert sr["s4_transferred_toward_b"] is True and sr["s3_structure_locked_to_a"] is True
+    assert "S4_MACRO_ENV_SHIFTED_WITHOUT_S3_OBJECT_PHYSICAL_RESPONSE" in sr["detected_causal_gaps"]
+    assert len(sr["unintended_bleed_regions"]) >= 1
+    assert len(sr["self_generated_next_inquiries"]) >= 1
+    assert sr["persisted_to_sensory_web"] is True
     print(
-        f"[PASS] MultiScaleHypersphereRecombiner (restore_rmse={rep['inverse_restore_rmse']:.2e}, "
-        f"rubik_comm={rep['rubik_noncommutative_commutator']}, "
-        f"shared={rep['shared_interface_planes']}, comp_b={rep['complementary_b_planes']})"
+        f"[PASS] MultiScaleHypersphereRecombiner+SelfReobs (restore_rmse={rep['inverse_restore_rmse']:.2e}, "
+        f"rubik_comm={rep['rubik_noncommutative_commutator']}, gaps={sr['detected_causal_gaps']})"
     )
 
 
