@@ -3066,6 +3066,24 @@ def test_fractal_sensed_vs_unsensed_shadow_consistency() -> None:
     )
 
 
+def test_causal_language_protocol_emergence_and_zeroshot_transfer() -> None:
+    from core.physics.causal_fractal_rotor import run_causal_language_protocol_proof
+
+    rep = run_causal_language_protocol_proof()
+    assert rep["causal_language_protocol_verified"] is True
+    assert rep["emergent_causal_composition_light_x_dark"]["emergent_word"] == "그림자"
+    assert rep["zero_shot_transfer_sw_hw_shadow"]["inferred_word"] == "그림자"
+    assert rep["zero_shot_transfer_local_world_science_shadow"]["inferred_word"] == "그림자"
+    assert rep["zero_shot_transfer_empty_slot"]["inferred_word"] == "무"
+    print(
+        f"[PASS] CausalLanguageProtocol (빛x어둠->{rep['emergent_causal_composition_light_x_dark']['emergent_word']}"
+        f"[comm={rep['emergent_causal_composition_light_x_dark']['rotor_commutator_interference']}], "
+        f"zs_sw_hw={rep['zero_shot_transfer_sw_hw_shadow']['inferred_word']}, "
+        f"zs_world={rep['zero_shot_transfer_local_world_science_shadow']['inferred_word']}, "
+        f"zs_empty={rep['zero_shot_transfer_empty_slot']['inferred_word']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3134,6 +3152,7 @@ def main() -> int:
     test_fractal_world_scale_lightning_network()
     test_principle_in_action_4wall_anatomy_breakthrough()
     test_fractal_sensed_vs_unsensed_shadow_consistency()
+    test_causal_language_protocol_emergence_and_zeroshot_transfer()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
