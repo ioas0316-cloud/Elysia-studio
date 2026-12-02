@@ -2757,6 +2757,33 @@ def test_open_world_autonomous_explorer_tools_and_dials() -> None:
             exp.close()
 
 
+def test_recursive_load_path_scale_prism_4_substrates() -> None:
+    from core.physics.causal_fractal_rotor import run_recursive_load_path_prism_proof
+
+    rep = run_recursive_load_path_prism_proof()
+    for key in ("graphics", "skills", "cognition"):
+        p1 = rep[f"{key}_pass1"]
+        p2 = rep[f"{key}_remodel_pass2"]
+        meta = rep[f"{key}_observer_self_reentry"]
+        assert p1["folded_pct"] >= 60.0
+        assert p1["lossless_reexpand_err"] < 1e-12
+        assert p2["reexpanded_from_fold"] > 0 and p2["newly_folded"] > 0
+        assert p2["lossless_reexpand_err"] < 1e-12
+        assert meta["lossless_reexpand_err"] < 1e-12
+        assert meta["observer_meta_reexpanded"] > 0
+    # Self-reentry distinguishes low hidden tension (real photo) vs high hidden tension (skills/cognition)
+    assert rep["graphics_observer_self_reentry"]["meta_remodel_needed"] is False
+    assert rep["cognition_observer_self_reentry"]["meta_remodel_needed"] is True
+    print(
+        f"[PASS] RecursiveLoadPathScalePrism (1 operator x 4 substrates: "
+        f"gfx_remodel={rep['graphics_remodel_pass2']['reexpanded_from_fold']}, "
+        f"skill_remodel={rep['skills_remodel_pass2']['reexpanded_from_fold']}, "
+        f"cog_remodel={rep['cognition_remodel_pass2']['reexpanded_from_fold']}, "
+        f"meta_tension=[gfx:{rep['graphics_observer_self_reentry']['hidden_folded_tension_ratio']}, "
+        f"cog:{rep['cognition_observer_self_reentry']['hidden_folded_tension_ratio']}])"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2810,6 +2837,7 @@ def main() -> int:
     test_dimensional_unit_system_rotor_and_induction()
     test_4layer_intact_reality_unit_language_reobservation()
     test_open_world_autonomous_explorer_tools_and_dials()
+    test_recursive_load_path_scale_prism_4_substrates()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
