@@ -3049,6 +3049,23 @@ def test_principle_in_action_4wall_anatomy_breakthrough() -> None:
     )
 
 
+def test_fractal_sensed_vs_unsensed_shadow_consistency() -> None:
+    from core.physics.causal_fractal_rotor import run_fractal_sensed_vs_unsensed_shadow_proof
+
+    rep = run_fractal_sensed_vs_unsensed_shadow_proof()
+    assert rep["fractal_scale_consistency_verified"] is True
+    assert rep["real_av_decoded"]["has_video"] is True
+    assert rep["real_av_decoded"]["has_audio"] is True
+    assert rep["scale_1_sensory_occluded_vision"]["shadow_regime"] == "VISION_BLIND_TO_REAL_HEARING"
+    assert rep["scale_1_sensory_silent_motion"]["shadow_regime"] == "HEARING_BLIND_TO_REAL_VISION"
+    assert rep["upper_wall_scale_expansion"]["expanded"] is True
+    print(
+        f"[PASS] FractalShadowConsistency (av_up={rep['av_shadow_upward_ignition_us']}us, "
+        f"regimes=[occluded_vision, silent_motion, coupled_av, sw_hw, world_sci], "
+        f"spawned={rep['upper_wall_scale_expansion']['spawned_scale']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3116,6 +3133,7 @@ def main() -> int:
     test_autopoietic_meta_learning_how_to_learn()
     test_fractal_world_scale_lightning_network()
     test_principle_in_action_4wall_anatomy_breakthrough()
+    test_fractal_sensed_vs_unsensed_shadow_consistency()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
