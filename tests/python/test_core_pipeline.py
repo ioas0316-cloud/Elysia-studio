@@ -3030,6 +3030,25 @@ def test_fractal_world_scale_lightning_network() -> None:
     )
 
 
+def test_principle_in_action_4wall_anatomy_breakthrough() -> None:
+    from core.physics.causal_fractal_rotor import run_wall_anatomy_and_breakthrough_proof
+
+    rep = run_wall_anatomy_and_breakthrough_proof()
+    assert rep["all_4_walls_diagnosed_and_dissolved"] is True
+    assert rep["final_fractal_scales"] == 7
+    assert rep["wall_1_resolution"]["wall_detected"] is True
+    assert rep["wall_2_law_contradiction"]["dimensional_conflict_blocked"] is True
+    assert rep["wall_3_modality_deficit"]["after_tension"] < rep["wall_3_modality_deficit"]["before_tension"]
+    assert rep["wall_4_representation_capacity"]["wall_dissolved"] is True
+    print(
+        f"[PASS] PrincipleInAction4WallBreakthrough (res={rep['wall_1_resolution']['before_angular_separation_rad']}->"
+        f"{rep['wall_1_resolution']['after_angular_separation_rad']}rad, "
+        f"law_hotspots={rep['wall_2_law_contradiction']['real_code_hw_hotspots_found']}, "
+        f"deficit={rep['wall_3_modality_deficit']['before_tension']}->{rep['wall_3_modality_deficit']['after_tension']}, "
+        f"scales={rep['final_fractal_scales']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3096,6 +3115,7 @@ def main() -> int:
     test_lightning_neural_protocol_simultaneous_ignition()
     test_autopoietic_meta_learning_how_to_learn()
     test_fractal_world_scale_lightning_network()
+    test_principle_in_action_4wall_anatomy_breakthrough()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
