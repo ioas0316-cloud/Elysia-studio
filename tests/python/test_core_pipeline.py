@@ -2812,6 +2812,28 @@ def test_cross_modal_causal_inclusion_tree() -> None:
     )
 
 
+def test_universal_bottom_up_associative_rotor_process() -> None:
+    from core.physics.causal_fractal_rotor import run_universal_associative_rotor_proof
+
+    rep = run_universal_associative_rotor_proof()
+    assert rep["total_spontaneous_cores"] >= 3
+    # Same-category shifted exposure re-joins its own spontaneous core without any labels
+    trace = rep["unlabeled_trace_cores"]
+    assert trace[4] == trace[0] and trace[5] == trace[2]
+    # Spontaneous temporal causal synapse learned from sequence
+    assert rep["learned_temporal_synapses"].get(f"{trace[0]}->{trace[2]}", 0) >= 2
+    # Post-hoc language recall evokes sensory invariants AND learned downstream causal core
+    rec = rep["recall_from_language_day"]
+    assert rec["found"] is True
+    assert len(rec["invariant_planes"]) >= 1
+    assert any("겨울_폭풍" in c["next_handles"] for c in rec["learned_causal_consequences"])
+    print(
+        f"[PASS] UniversalAssociativeRotorProcess (0-rules, spontaneous_cores={rep['total_spontaneous_cores']}, "
+        f"trace={trace}, synapses={rep['learned_temporal_synapses']}, "
+        f"lang_recall['낮_항구']->{rec['learned_causal_consequences'][0]['next_handles']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2867,6 +2889,7 @@ def main() -> int:
     test_open_world_autonomous_explorer_tools_and_dials()
     test_recursive_load_path_scale_prism_4_substrates()
     test_cross_modal_causal_inclusion_tree()
+    test_universal_bottom_up_associative_rotor_process()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 

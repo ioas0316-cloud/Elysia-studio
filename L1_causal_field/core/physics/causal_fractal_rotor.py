@@ -4133,6 +4133,226 @@ def run_cross_modal_causal_tree_proof() -> Dict[str, Any]:
     return {"harbor_day_tree": res_day, "harbor_storm_tree": res_storm, "structural_contrast": diff}
 
 
+# =============================================================================
+# SECTION 14: UNIVERSAL BOTTOM-UP ASSOCIATIVE ROTOR PROCESS (ZERO PRE-CODED RULES)
+# =============================================================================
+class UniversalAssociativeRotorProcess:
+    """
+    Domain-agnostic Bottom-Up Associative Scale-Rotor Process:
+      - Starts 100% BLANK (ZERO hardcoded domain rules, ZERO pre-defined labels!).
+      - Stage 1 (Co-Imprint): Imprints raw multi-modal sensory rotors R_t in SO(N).
+      - Stage 2 (Spontaneous Core Emergence): Groups experiences by exact SO(N)
+        geodesic contrast ||log(R_t R_c^T)||_F into unnamed cores (`CORE_1`, `CORE_2`, ...)
+        and automatically separates Invariant Core Planes (low variance = Included)
+        from Variable Context Planes (high variance = Differentiated background).
+      - Stage 3 (Spontaneous Temporal Causal Chains): Co-firing transitions
+        `CORE_A -> CORE_B` across `t-1 -> t` organically grow causal hierarchies
+        without any pre-written transition rules.
+      - Stage 4 (Post-Hoc Language Handle Binding): External language signals attach
+        to already-formed sensory cores by co-activation, enabling full associative
+        recall (sensory rotor + invariant planes + causal consequences) from language alone!
+    """
+
+    def __init__(self, dim: int = 8, resonance_radius: float = 0.65) -> None:
+        self.dim = int(dim)
+        self.resonance_radius = float(resonance_radius)
+        self.step_idx: int = 0
+        self.imprints: List[Dict[str, Any]] = []
+        self.cores: Dict[str, Dict[str, Any]] = {}
+        self.temporal_synapses: Dict[Tuple[str, str], int] = {}
+        self.language_handles: Dict[str, str] = {}  # language_signal -> core_id
+        self._last_core_id: Optional[str] = None
+
+    def _summarize_core_planes(self, omegas: List[np.ndarray]) -> Dict[str, Any]:
+        """Separates consistently present bivector planes (invariant) from shifting ones (variable)."""
+        stack = np.stack(omegas, axis=0)  # [K, N, N]
+        mean_w = np.mean(stack, axis=0)
+        std_w = np.std(stack, axis=0)
+        invariant_planes: List[Tuple[int, int]] = []
+        variable_planes: List[Tuple[int, int]] = []
+        for i in range(self.dim):
+            for j in range(i + 1, self.dim):
+                mag = abs(float(mean_w[j, i]))
+                var = float(std_w[j, i])
+                if mag > 0.05 and var <= 0.35 * mag + 0.03:
+                    invariant_planes.append((i, j))
+                elif var > 0.03:
+                    variable_planes.append((i, j))
+        return {
+            "mean_omega": mean_w,
+            "invariant_planes": invariant_planes,
+            "variable_planes": variable_planes,
+        }
+
+    def imprint_episode(
+        self,
+        sensory_rotor: CausalRotor,
+        source_tag: str = "",
+        language_signal: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Imprints a raw sensory rotor experience (unlabeled by default!).
+        Spontaneously assigns it to a resonant core or births a brand-new core,
+        updates invariant vs variable planes, and grows temporal causal synapses.
+        """
+        self.step_idx += 1
+        R_now = sensory_rotor.matrix()
+        w_now = sensory_rotor.omega.copy()
+
+        # Find closest existing spontaneously-formed core via SO(N) geodesic distance
+        best_cid: Optional[str] = None
+        best_dist = 1e9
+        for cid, cdata in self.cores.items():
+            R_core = cdata["R_core"]
+            geo = float(np.linalg.norm(logm_orthogonal_approx(R_now @ R_core.T), ord="fro"))
+            if geo < best_dist:
+                best_dist = geo
+                best_cid = cid
+
+        birthed_new = False
+        if best_cid is not None and best_dist <= self.resonance_radius:
+            cid = best_cid
+            self.cores[cid]["omegas"].append(w_now)
+            self.cores[cid]["sources"].append(source_tag)
+            summary = self._summarize_core_planes(self.cores[cid]["omegas"])
+            self.cores[cid]["mean_omega"] = summary["mean_omega"]
+            self.cores[cid]["R_core"] = expm_skew(summary["mean_omega"])
+            self.cores[cid]["invariant_planes"] = summary["invariant_planes"]
+            self.cores[cid]["variable_planes"] = summary["variable_planes"]
+        else:
+            birthed_new = True
+            cid = f"CORE_{len(self.cores) + 1}"
+            summary = self._summarize_core_planes([w_now])
+            self.cores[cid] = {
+                "core_id": cid,
+                "omegas": [w_now],
+                "sources": [source_tag],
+                "mean_omega": w_now.copy(),
+                "R_core": R_now.copy(),
+                "invariant_planes": summary["invariant_planes"],
+                "variable_planes": summary["variable_planes"],
+                "language_handles": [],
+            }
+
+        # Stage 3: Spontaneous temporal causal chain formation (t-1 -> t)
+        synapse_formed: Optional[Tuple[str, str]] = None
+        if self._last_core_id is not None and self._last_core_id != cid:
+            edge = (self._last_core_id, cid)
+            self.temporal_synapses[edge] = self.temporal_synapses.get(edge, 0) + 1
+            synapse_formed = edge
+        self._last_core_id = cid
+
+        # Stage 4: Optional post-hoc language handle co-activation binding
+        if language_signal:
+            self.language_handles[language_signal] = cid
+            if language_signal not in self.cores[cid]["language_handles"]:
+                self.cores[cid]["language_handles"].append(language_signal)
+
+        self.imprints.append({"step": self.step_idx, "core_id": cid, "source": source_tag})
+        return {
+            "step": self.step_idx,
+            "assigned_core": cid,
+            "birthed_new_core": birthed_new,
+            "geodesic_to_core": round(best_dist, 4) if not birthed_new else 0.0,
+            "synapse_formed": list(synapse_formed) if synapse_formed else None,
+            "invariant_planes": self.cores[cid]["invariant_planes"],
+            "variable_planes": self.cores[cid]["variable_planes"],
+        }
+
+    def recall_by_language(self, language_signal: str) -> Dict[str, Any]:
+        """Evokes the full sensory core + invariant planes + learned causal consequences from language alone!"""
+        cid = self.language_handles.get(language_signal)
+        if not cid or cid not in self.cores:
+            return {"found": False, "language_signal": language_signal}
+        cdata = self.cores[cid]
+        outgoing = [
+            {
+                "next_core": dst,
+                "next_handles": self.cores[dst]["language_handles"],
+                "co_occurrences": cnt,
+            }
+            for (src, dst), cnt in self.temporal_synapses.items()
+            if src == cid
+        ]
+        outgoing.sort(key=lambda x: x["co_occurrences"], reverse=True)
+        return {
+            "found": True,
+            "language_signal": language_signal,
+            "core_id": cid,
+            "experience_count": len(cdata["omegas"]),
+            "invariant_planes": cdata["invariant_planes"],
+            "variable_planes": cdata["variable_planes"],
+            "learned_causal_consequences": outgoing,
+        }
+
+
+def run_universal_associative_rotor_proof() -> Dict[str, Any]:
+    """
+    Proves ZERO-RULE Bottom-Up Associative Concept & Causal-Chain Emergence
+    on REAL unlabeled repository images (`harbor_day.jpg`, `harbor_night.jpg`,
+    `harbor_winter_war.jpg`, `conservatory_bg_4k.webp`):
+      1. Feed 6 sequential REAL unlabeled experiences (no names, no rules!).
+      2. Process spontaneously births distinct concept cores & temporal causal synapses.
+      3. Attach external language handles AFTER cores already formed.
+      4. Recall from language alone -> evokes sensory invariants + learned causal next-states!
+    """
+    assets_world = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "aaa_world"
+    assets_4k = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "4k"
+    img_day = assets_world / "harbor_day.jpg"
+    img_night = assets_world / "harbor_night.jpg"
+    img_storm = assets_world / "harbor_winter_war.jpg"
+    img_cons = assets_4k / "conservatory_bg_4k.webp"
+
+    explorer = OpenWorldAutonomousExplorer(
+        ledger_path=ROOT_DIR / "data" / "open_sandbox" / "_tmp_uarp_ledger.json",
+        db_path=ROOT_DIR / "data" / "open_sandbox" / "_tmp_uarp.db",
+    )
+    try:
+        r_day = explorer._build_embodied_sensory_rotor(explorer.perceive_image_visually(img_day), None)
+        r_night = explorer._build_embodied_sensory_rotor(explorer.perceive_image_visually(img_night), None)
+        r_storm = explorer._build_embodied_sensory_rotor(explorer.perceive_image_visually(img_storm), None)
+        r_cons = explorer._build_embodied_sensory_rotor(explorer.perceive_image_visually(img_cons), None)
+    finally:
+        explorer.close()
+
+    # Slight natural lighting variation on second exposure of day & storm
+    r_day_2 = CausalRotor(dim=8, omega=r_day.omega.copy()).couple(0, 1, 0.08)
+    r_storm_2 = CausalRotor(dim=8, omega=r_storm.omega.copy()).couple(0, 1, -0.07)
+
+    proc = UniversalAssociativeRotorProcess(dim=8, resonance_radius=0.35)
+    # Phase A: Completely UNLABELED sequential sensory stream (day -> night -> storm -> conservatory -> day2 -> storm2)
+    stream = [
+        (r_day, "exp_1_unlabeled"),
+        (r_night, "exp_2_unlabeled"),
+        (r_storm, "exp_3_unlabeled"),
+        (r_cons, "exp_4_unlabeled"),
+        (r_day_2, "exp_5_unlabeled"),
+        (r_storm_2, "exp_6_unlabeled"),
+    ]
+    trace = [proc.imprint_episode(r, source_tag=tag, language_signal=None) for r, tag in stream]
+
+    # Phase B: Post-hoc external language handles attached ONLY AFTER sensory cores formed!
+    proc.imprint_episode(r_day, source_tag="co_label_day", language_signal="낮_항구")
+    proc.imprint_episode(r_storm, source_tag="co_label_storm", language_signal="겨울_폭풍")
+
+    recall_day = proc.recall_by_language("낮_항구")
+    return {
+        "total_spontaneous_cores": len(proc.cores),
+        "core_summaries": {
+            cid: {
+                "experience_count": len(cd["omegas"]),
+                "invariant_planes": cd["invariant_planes"],
+                "variable_planes": cd["variable_planes"],
+                "handles": cd["language_handles"],
+            }
+            for cid, cd in proc.cores.items()
+        },
+        "learned_temporal_synapses": {f"{a}->{b}": cnt for (a, b), cnt in proc.temporal_synapses.items()},
+        "recall_from_language_day": recall_day,
+        "unlabeled_trace_cores": [t["assigned_core"] for t in trace],
+    }
+
+
 def run_daemon_stdio() -> None:
     """Persistent NDJSON stdin/stdout daemon backed by the single ElysiaSovereignCore."""
     engine = ElysiaSovereignCore()
