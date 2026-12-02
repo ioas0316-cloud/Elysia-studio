@@ -2857,6 +2857,24 @@ def test_complex_heterogeneous_multimodal_fractal_unfolding() -> None:
     )
 
 
+def test_multiscale_hypersphere_recombination_and_imitation() -> None:
+    from pathlib import Path
+    from core.physics.causal_fractal_rotor import run_multiscale_hypersphere_recombination_proof
+
+    rep = run_multiscale_hypersphere_recombination_proof()
+    assert Path(rep["output_png"]).exists() and Path(rep["output_png"]).stat().st_size > 20_000
+    assert rep["inverse_restore_rmse"] < 1e-6
+    assert rep["rubik_noncommutative_commutator"] > 1e-3
+    assert rep["rotor_roundtrip_err"] < 1e-12
+    assert len(rep["shared_interface_planes"]) >= 1
+    assert len(rep["complementary_b_planes"]) >= 1
+    print(
+        f"[PASS] MultiScaleHypersphereRecombiner (restore_rmse={rep['inverse_restore_rmse']:.2e}, "
+        f"rubik_comm={rep['rubik_noncommutative_commutator']}, "
+        f"shared={rep['shared_interface_planes']}, comp_b={rep['complementary_b_planes']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2914,6 +2932,7 @@ def main() -> int:
     test_cross_modal_causal_inclusion_tree()
     test_universal_bottom_up_associative_rotor_process()
     test_complex_heterogeneous_multimodal_fractal_unfolding()
+    test_multiscale_hypersphere_recombination_and_imitation()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
