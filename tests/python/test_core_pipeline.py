@@ -2980,6 +2980,22 @@ def test_unified_vmem_blueprint_protocol() -> None:
     )
 
 
+def test_lightning_neural_protocol_simultaneous_ignition() -> None:
+    from core.physics.causal_fractal_rotor import run_lightning_neural_protocol_proof
+
+    rep = run_lightning_neural_protocol_proof()
+    assert rep["fits_in_cpu_l2_cache"] is True
+    assert rep["pattern_a_rewire_tension_drop_pct"] >= 40.0
+    assert rep["discernment_surprise_ratio_b_vs_a"] >= 2.0
+    assert rep["mean_ignition_us"] < 5000.0
+    assert rep["recombination_emergent_angles_rad"]["distinct_emergent_synthesis"] is True
+    print(
+        f"[PASS] LightningNeuralProtocol (size={rep['blueprint_total_kb']}KB[L2], "
+        f"ignite={rep['mean_ignition_us']}us, rewire_drop={rep['pattern_a_rewire_tension_drop_pct']}%, "
+        f"discern_spike={rep['discernment_surprise_ratio_b_vs_a']}x, emergent_recomb=True)"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3043,6 +3059,7 @@ def main() -> int:
     test_recursive_cross_info_cascade_depth3()
     test_code_to_hardware_engineering_knowledge_and_proof()
     test_unified_vmem_blueprint_protocol()
+    test_lightning_neural_protocol_simultaneous_ignition()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
