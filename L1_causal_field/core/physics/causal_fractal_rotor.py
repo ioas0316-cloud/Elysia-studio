@@ -5058,14 +5058,18 @@ class HostSystemScaleRotorScanner:
             "top_live_processes": top_procs,
         }
 
-    def decompose_app_directory(self, app_dir: Path, max_files: int = 2500) -> Optional[Dict[str, Any]]:
-        """Read-only zero-copy structural decomposition of an installed program/game directory."""
+    def decompose_app_directory(self, app_dir: Path, max_files: Optional[int] = None) -> Optional[Dict[str, Any]]:
+        """
+        Full-tree Read-Only Zero-Copy structural decomposition & Cognitive Digital Twin
+        blueprint of an installed program/game directory (NO arbitrary 2,000-file cap!).
+        """
         if not app_dir.exists() or not app_dir.is_dir():
             return None
         bin_b = asset_b = code_b = cfg_b = other_b = 0
         files_seen = 0
         max_depth = 0
         base_parts = len(app_dir.parts)
+        top_ext_bytes: Dict[str, int] = {}
         try:
             for dp, dnames, fnames in os.walk(app_dir):
                 dnames[:] = [d for d in dnames if d not in SKIP_DIRS]
@@ -5073,14 +5077,15 @@ class HostSystemScaleRotorScanner:
                 if cur_depth > max_depth:
                     max_depth = cur_depth
                 for fn in fnames:
-                    if files_seen >= max_files:
+                    if max_files is not None and files_seen >= max_files:
                         break
                     fp = Path(dp) / fn
                     try:
                         sz = int(fp.stat().st_size)
                     except Exception:
                         continue
-                    ext = fp.suffix.lower()
+                    ext = fp.suffix.lower() or "<no_ext>"
+                    top_ext_bytes[ext] = top_ext_bytes.get(ext, 0) + sz
                     if ext in self.BIN_EXTS:
                         bin_b += sz
                     elif ext in self.ASSET_EXTS:
@@ -5092,7 +5097,7 @@ class HostSystemScaleRotorScanner:
                     else:
                         other_b += sz
                     files_seen += 1
-                if files_seen >= max_files:
+                if max_files is not None and files_seen >= max_files:
                     break
         except Exception:
             pass
@@ -5102,19 +5107,26 @@ class HostSystemScaleRotorScanner:
         r_asset = asset_b / total_b
         r_code = code_b / total_b
         r_cfg = cfg_b / total_b
+        r_other = other_b / total_b
+        # Treat large non-binary/non-code pack files (e.g. .pck, .dat, .ucas, .utoc) as Static-Ice cold packs
+        cold_static_ice_b = asset_b + other_b
+        hot_kernel_b = bin_b + code_b + cfg_b
+        static_ice_fold_pct = round(100.0 * cold_static_ice_b / total_b, 2)
         log_mb = math.log10(max(1.0, total_b / (1024.0 * 1024.0)) + 1.0)
 
         # Build 8D Structural Architecture Rotor (Binary ^ Asset ^ Code ^ Config ^ Scale)
         rotor = CausalRotor(dim=8)
-        rotor.couple(0, 1, 0.85 * (r_asset - r_bin))
+        rotor.couple(0, 1, 0.85 * ((r_asset + r_other) - r_bin))
         rotor.couple(1, 2, 0.85 * (r_code - r_bin))
         rotor.couple(0, 2, 0.80 * (r_asset - r_code))
         rotor.couple(2, 3, 0.70 * r_cfg)
-        rotor.couple(0, 4, 0.65 * math.tanh(log_mb * 0.6))
+        rotor.couple(0, 4, 0.65 * math.tanh(log_mb * 0.5))
         rotor.couple(3, 5, 0.55 * math.tanh(max_depth / 8.0))
 
         # Infer structural optimization protocol observed in this real software!
-        if r_asset >= 0.45:
+        if (r_asset + r_other) >= 0.65 and total_b > 500 * 1024 * 1024:
+            proto = "MASSIVE_STREAMING_STATIC_ICE_WORLD"
+        elif r_asset >= 0.45:
             proto = "STREAMING_STATIC_ICE_ASSET_SEPARATION"
         elif r_code >= 0.35:
             proto = "MODULAR_INTERPRETED_CODE_FOLDING"
@@ -5123,10 +5135,16 @@ class HostSystemScaleRotorScanner:
         else:
             proto = "HYBRID_RUNTIME_PACK"
 
+        top_exts = [
+            {"ext": k, "gb": round(v / (1024 ** 3), 3)}
+            for k, v in sorted(top_ext_bytes.items(), key=lambda x: x[1], reverse=True)[:5]
+        ]
+
         return {
             "name": app_dir.name,
             "path": str(app_dir),
-            "files_sampled": files_seen,
+            "files_scanned": files_seen,
+            "total_gb": round(total_b / (1024 ** 3), 3),
             "total_mb_sampled": round(total_b / (1024.0 * 1024.0), 2),
             "max_depth": max_depth,
             "ratios": {
@@ -5134,6 +5152,13 @@ class HostSystemScaleRotorScanner:
                 "asset_media": round(r_asset, 3),
                 "code_script": round(r_code, 3),
                 "config_data": round(r_cfg, 3),
+                "cold_pack_other": round(r_other, 3),
+            },
+            "top_extensions_gb": top_exts,
+            "digital_twin_tier_model": {
+                "hot_kernel_mb": round(hot_kernel_b / (1024.0 * 1024.0), 2),
+                "cold_static_ice_gb": round(cold_static_ice_b / (1024 ** 3), 3),
+                "static_ice_foldable_pct": static_ice_fold_pct,
             },
             "inferred_architecture_protocol": proto,
             "rotor": rotor,
@@ -5154,6 +5179,7 @@ class HostSystemScaleRotorScanner:
 
         if include_host_apps and os.name == "nt":
             static_cands = [
+                Path("C:/Nexon/AzurPromilia"),
                 Path("C:/Program Files/Blender Foundation/Blender 5.3"),
                 Path("C:/Program Files/nodejs"),
                 Path("C:/Program Files/Git"),
@@ -5162,7 +5188,7 @@ class HostSystemScaleRotorScanner:
             steam_common = Path("C:/Program Files (x86)/Steam/steamapps/common")
             if steam_common.exists():
                 try:
-                    for sub in sorted(steam_common.iterdir())[:6]:
+                    for sub in sorted(steam_common.iterdir())[:8]:
                         if sub.is_dir():
                             candidate_dirs.append(sub)
                 except Exception:
@@ -5175,7 +5201,7 @@ class HostSystemScaleRotorScanner:
         )
         try:
             for cdir in candidate_dirs:
-                info = self.decompose_app_directory(cdir, max_files=2000)
+                info = self.decompose_app_directory(cdir, max_files=None)
                 if info is None:
                     continue
                 step = proc.imprint_episode(info["rotor"], source_tag=info["name"])
