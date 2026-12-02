@@ -4446,7 +4446,16 @@ const server = http.createServer(async (req, res) => {
         pathname === '/manifestation' ||
         pathname === '/roadmap')
     ) {
+      return sendFile(res, path.join(STATIC_DIR, 'vr_rotor_world.html'));
+    }
+    if (method === 'GET' && pathname === '/sanctuary') {
       return sendFile(res, path.join(STATIC_DIR, 'index.html'));
+    }
+    if (method === 'GET' && pathname === '/vr_scale_world.mjs') {
+      return sendFile(res, path.join(STATIC_DIR, 'vr_scale_world.mjs'));
+    }
+    if (method === 'GET' && pathname === '/voxel_world_3d.mjs') {
+      return sendFile(res, path.join(STATIC_DIR, 'voxel_world_3d.mjs'));
     }
     if (method === 'GET' && pathname === '/sovereign_elysia.js') {
       return sendFile(res, path.join(STATIC_DIR, 'sovereign_elysia.js'));
@@ -6890,7 +6899,19 @@ const server = http.createServer(async (req, res) => {
 
     if (method === 'POST' && pathname === '/api/unified-spine/relational-step') {
       const body = await readJsonBody(req);
-      const ALLOWED_SCENARIOS = new Set(['homeostasis', 'shock_isolate', 'gear_slip', 'micro_drift', 'lateral_open_stitch']);
+      const ALLOWED_SCENARIOS = new Set([
+        'homeostasis',
+        'shock_isolate',
+        'gear_slip',
+        'micro_drift',
+        'lateral_open_stitch',
+        'vh_live',
+        'universal_topology',
+        'rubik_composition',
+        'knowledge_as_tool',
+        'reflexive_tool_genesis',
+        'fractal_external_graft',
+      ]);
       const rawSc = String((body && body.scenario) || 'homeostasis').trim().toLowerCase();
       const scenario = ALLOWED_SCENARIOS.has(rawSc) ? rawSc : 'homeostasis';
       try {
@@ -6901,8 +6922,8 @@ const server = http.createServer(async (req, res) => {
             [scriptPath, '--spine-scenario', scenario],
             {
               cwd: ROOT_DIR,
-              timeout: 15000,
-              maxBuffer: 2 * 1024 * 1024,
+              timeout: scenario === 'vh_live' ? 60000 : ((scenario === 'universal_topology' || scenario === 'rubik_composition' || scenario === 'knowledge_as_tool' || scenario === 'reflexive_tool_genesis' || scenario === 'fractal_external_graft') ? 30000 : 15000),
+              maxBuffer: 4 * 1024 * 1024,
               env: { ...process.env, PYTHONPATH: 'L1_causal_field', PYTHONIOENCODING: 'utf-8' },
             },
             (err, stdout, stderr) => {
@@ -6920,6 +6941,88 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 502, {
           status: 'error',
           message: spErr instanceof Error ? spErr.message : 'canonical spine relational step failed',
+        });
+      }
+    }
+
+    if ((method === 'GET' || method === 'POST') && pathname === '/api/elysia/world-craft') {
+      try {
+        const body = method === 'POST' ? await readJsonBody(req) : { action: 'bootstrap' };
+        const ALLOWED_ACTIONS = new Set([
+          'bootstrap',
+          'gallery',
+          'from_image',
+          'from_uploaded_image',
+          'from_intent',
+          'combine',
+          'project_seasonal_rotor',
+          'update_citizen_value',
+          'self_revise',
+          'load_organ',
+        ]);
+        const rawAction = String((body && body.action) || 'bootstrap').trim().toLowerCase();
+        const action = ALLOWED_ACTIONS.has(rawAction) ? rawAction : 'bootstrap';
+        const pyPayload = { ...(body && typeof body === 'object' ? body : {}), action };
+        let uploadedWebUrl = '';
+
+        if (action === 'from_uploaded_image') {
+          const dataUrl = String(body.image_data_url || '');
+          const m = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/);
+          if (!m) {
+            return sendJson(res, 400, { status: 'error', message: 'PNG, JPG, WEBP 형식의 이미지 파일만 넣을 수 있습니다.' });
+          }
+          const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
+          const buf = Buffer.from(m[2], 'base64');
+          if (buf.length === 0 || buf.length > 6 * 1024 * 1024) {
+            return sendJson(res, 400, { status: 'error', message: '이미지 크기는 6MB 이하로 올려 주세요.' });
+          }
+          const upDir = path.join(ROOT_DIR, 'data', 'open_sandbox', 'uploaded_worlds');
+          fs.mkdirSync(upDir, { recursive: true });
+          const fname = `upload_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${ext}`;
+          const absPath = path.join(upDir, fname);
+          fs.writeFileSync(absPath, buf);
+          uploadedWebUrl = `/data/open_sandbox/uploaded_worlds/${fname}`;
+          pyPayload.action = 'from_image';
+          pyPayload.disk_path = absPath;
+          pyPayload.image_id = absPath;
+          delete pyPayload.image_data_url;
+        }
+
+        const scriptPath = path.join(ROOT_DIR, 'L1_causal_field', 'core', 'orchestration', 'relational_runtime.py');
+        const craftRes = await new Promise((resolve, reject) => {
+          const child = spawn(PYTHON_BIN, [scriptPath, '--world-craft-json'], {
+            cwd: ROOT_DIR,
+            stdio: ['pipe', 'pipe', 'pipe'],
+            env: { ...process.env, PYTHONPATH: 'L1_causal_field', PYTHONIOENCODING: 'utf-8' },
+          });
+          let out = '';
+          let err = '';
+          const timer = setTimeout(() => {
+            try { child.kill(); } catch {}
+            reject(new Error('world-craft timeout'));
+          }, 25000);
+          child.stdout.setEncoding('utf8');
+          child.stdout.on('data', (c) => { out += c; });
+          child.stderr.setEncoding('utf8');
+          child.stderr.on('data', (c) => { err += String(c); });
+          child.on('error', (e) => { clearTimeout(timer); reject(e); });
+          child.on('close', (code) => {
+            clearTimeout(timer);
+            if (code !== 0) return reject(new Error(err.trim() || `exit ${code}`));
+            try { resolve(JSON.parse(out)); } catch (pErr) { reject(pErr); }
+          });
+          child.stdin.write(JSON.stringify(pyPayload));
+          child.stdin.end();
+        });
+
+        if (uploadedWebUrl && craftRes && craftRes.organ && craftRes.organ.dna) {
+          craftRes.organ.dna.source_url = uploadedWebUrl;
+        }
+        return sendJson(res, 200, craftRes);
+      } catch (wcErr) {
+        return sendJson(res, 502, {
+          status: 'error',
+          message: wcErr instanceof Error ? wcErr.message : 'world-craft execution failed',
         });
       }
     }

@@ -1,326 +1,1665 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Elysia 4K VR Scale-Rotor World × Sensory-Neural Web</title>
-<style>
-  :root {
-    --bg: #070b14;
-    --panel: rgba(14, 21, 38, 0.88);
-    --border: rgba(110, 180, 255, 0.24);
-    --accent: #5eead4;
-    --warn: #fbbf24;
-    --hot: #fb7185;
-    --text: #e2e8f0;
-    --muted: #94a3b8;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    background: var(--bg); color: var(--text);
-    font-family: 'Segoe UI', system-ui, sans-serif;
-    height: 100vh; overflow: hidden; display: grid;
-    grid-template-columns: 1fr 410px;
-  }
-  #stage-wrap {
-    position: relative; width: 100%; height: 100vh; overflow: hidden;
-    background: #02040a; cursor: crosshair;
-  }
-  .scene-layer {
-    position: absolute; inset: -4%; width: 108%; height: 108%;
-    object-fit: cover; pointer-events: none; transition: opacity 0.25s linear;
-    will-change: transform, opacity;
-  }
-  #hud-canvas {
-    position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
-  }
-  #top-bar {
-    position: absolute; top: 14px; left: 16px; right: 16px;
-    display: flex; justify-content: space-between; align-items: center;
-    background: rgba(7, 11, 20, 0.72); backdrop-filter: blur(10px);
-    border: 1px solid var(--border); border-radius: 10px; padding: 9px 14px;
-    font-size: 12px;
-  }
-  .badge {
-    display: inline-block; padding: 3px 8px; border-radius: 999px;
-    background: rgba(94, 234, 212, 0.14); color: var(--accent);
-    border: 1px solid rgba(94, 234, 212, 0.35); font-weight: 600; margin-right: 6px;
-  }
-  #controls-bar {
-    position: absolute; bottom: 16px; left: 16px; right: 16px;
-    display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
-    background: rgba(7, 11, 20, 0.80); backdrop-filter: blur(10px);
-    border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px;
-  }
-  button {
-    background: rgba(94, 234, 212, 0.16); color: var(--accent);
-    border: 1px solid rgba(94, 234, 212, 0.45); border-radius: 7px;
-    padding: 6px 12px; font-size: 12px; cursor: pointer; font-weight: 600;
-  }
-  button:hover { background: rgba(94, 234, 212, 0.28); }
-  input[type="text"] {
-    flex: 1; min-width: 180px; background: rgba(15, 23, 42, 0.9);
-    color: var(--text); border: 1px solid var(--border); border-radius: 7px;
-    padding: 6px 10px; font-size: 12px;
-  }
-  input[type="range"] { accent-color: var(--accent); }
-  #side-panel {
-    background: var(--panel); border-left: 1px solid var(--border);
-    padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;
-  }
-  .card {
-    background: rgba(9, 14, 26, 0.8); border: 1px solid var(--border);
-    border-radius: 10px; padding: 11px 12px;
-  }
-  .card h3 {
-    font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em;
-    color: var(--accent); margin-bottom: 8px;
-  }
-  .thought-box {
-    font-size: 13px; line-height: 1.5; color: #f8fafc;
-    background: rgba(94, 234, 212, 0.08); border-left: 3px solid var(--accent);
-    padding: 8px 10px; border-radius: 4px;
-  }
-  .bar-row { display: flex; align-items: center; gap: 8px; margin: 5px 0; font-size: 12px; }
-  .bar-label { width: 135px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .bar-track { flex: 1; height: 8px; background: rgba(148,163,184,0.16); border-radius: 4px; overflow: hidden; }
-  .bar-fill { height: 100%; background: linear-gradient(90deg, #38bdf8, #5eead4); border-radius: 4px; }
-  .bar-val { width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
-  .log-item { font-size: 11px; color: var(--muted); border-bottom: 1px solid rgba(148,163,184,0.12); padding: 5px 0; }
-  .log-item b { color: var(--text); }
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>엘리시아 4차원 로터 오픈월드 — 대륙·우주·마을·가치관</title>
+  <meta name="description" content="관측되지 않은 대륙은 연산 0의 정보 상태로 유지되고, 우주·기후·왕국·계층·마을 주민과 몬스터가 하나의 시간 로터와 5대 가치·자기인식 스케일 로터로 살아 움직이는 4차원 세계입니다." />
+  <meta property="og:title" content="엘리시아 4차원 로터 오픈월드" />
+  <meta property="og:description" content="단일 시간 로터와 스케일 로터로 우주, 대륙 오픈월드, 왕국 외교, 기상, 마을 주민을 한눈에 관측하고 조율하세요." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three/build/three.module.js",
+        "three/addons/": "/vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --surface-hud: rgba(11, 15, 23, 0.92);
+      --surface-card: rgba(12, 17, 27, 0.94);
+      --surface-btn: rgba(255, 255, 255, 0.07);
+      --surface-btn-hover: rgba(255, 255, 255, 0.14);
+      --surface-btn-active: #e8b85a;
+      --surface-input: rgba(255, 255, 255, 0.08);
+      --text-primary: #f5f7fb;
+      --text-secondary: #c5cedd;
+      --text-muted: #93a0b5;
+      --text-dark: #101520;
+      --border-hairline: rgba(255, 255, 255, 0.14);
+      --accent-warm: #f2c977;
+      --accent-sky: #8ad8f5;
+      --accent-alert: #f28473;
+      --accent-mint: #7be0c3;
+      --font-sans: 'Plus Jakarta Sans', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #090e18;
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #vrCanvasMount {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+    }
+
+    #vrCanvasMount canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .top-scrim {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 104px;
+      pointer-events: none;
+      z-index: 5;
+      background: linear-gradient(180deg, rgba(8, 12, 20, 0.76) 0%, rgba(8, 12, 20, 0) 100%);
+    }
+
+    /* Clean 3-Zone Unboxed Top Header (Zero Pills, Zero Pulsing Dots) */
+    .world-header {
+      position: fixed;
+      top: 16px;
+      left: 24px;
+      right: 24px;
+      z-index: 15;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 24px;
+      pointer-events: none;
+    }
+
+    .world-title-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .world-title {
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: #ffffff;
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
+      white-space: nowrap;
+    }
+
+    .world-meta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 7px;
+      font-size: 12.5px;
+      color: rgba(244, 247, 252, 0.90);
+      text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .meta-sep {
+      color: rgba(255, 255, 255, 0.42);
+    }
+
+    .top-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      pointer-events: auto;
+      flex-shrink: 0;
+    }
+
+    .top-link-btn {
+      background: none;
+      border: none;
+      color: rgba(245, 248, 255, 0.90);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      text-decoration: none;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
+      padding: 4px 2px;
+      border-bottom: 1.5px solid transparent;
+      transition: color 150ms ease, border-color 150ms ease;
+    }
+
+    .top-link-btn:hover,
+    .top-link-btn.is-active {
+      color: var(--accent-warm);
+      border-bottom-color: var(--accent-warm);
+    }
+
+    /* Clean Right-Side Context Scale-Rotor Observer Card */
+    .observer-card {
+      position: fixed;
+      top: 84px;
+      right: 22px;
+      width: min(332px, calc(100vw - 32px));
+      max-height: calc(100vh - 280px);
+      overflow-y: auto;
+      z-index: 18;
+      background: var(--surface-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: 14px;
+      padding: 15px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 16px 38px rgba(0, 0, 0, 0.52);
+    }
+
+    .observer-card[hidden] {
+      display: none;
+    }
+
+    .obs-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+    }
+
+    .obs-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: #ffffff;
+      line-height: 1.3;
+    }
+
+    .obs-sub {
+      font-size: 12px;
+      color: var(--accent-warm);
+      margin-top: 2px;
+    }
+
+    .obs-close {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      padding: 2px 4px;
+      white-space: nowrap;
+    }
+
+    .obs-close:hover {
+      color: #ffffff;
+    }
+
+    .obs-line {
+      font-size: 12.5px;
+      line-height: 1.48;
+      color: var(--text-secondary);
+    }
+
+    .obs-line strong {
+      color: var(--text-primary);
+      font-weight: 600;
+      margin-right: 6px;
+    }
+
+    .obs-event-box {
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .obs-event-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--accent-warm);
+    }
+
+    .obs-event-title.is-alert {
+      color: var(--accent-alert);
+    }
+
+    .obs-event-detail {
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--text-secondary);
+    }
+
+    .rotor-dial-wrap {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+
+    .rotor-dial-svg {
+      width: 96px;
+      height: 96px;
+      flex-shrink: 0;
+    }
+
+    .rotor-dial-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .rotor-stance-name {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--accent-sky);
+    }
+
+    .rotor-horizon-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent-mint);
+    }
+
+    .rotor-dial-desc {
+      font-size: 11.5px;
+      line-height: 1.4;
+      color: var(--text-muted);
+    }
+
+    .obs-btn-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .layer-coupling-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+
+    .layer-coupling-head {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-bottom: 2px;
+    }
+
+    .layer-row {
+      display: grid;
+      grid-template-columns: 62px 1fr 24px 24px;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+    }
+
+    .layer-name {
+      color: var(--text-primary);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .layer-state {
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .layer-state.is-loyal {
+      color: var(--accent-mint);
+    }
+
+    .layer-state.is-opposed {
+      color: var(--accent-alert);
+    }
+
+    .layer-step-btn {
+      width: 24px;
+      height: 22px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 13px;
+      line-height: 1;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+    }
+
+    .layer-step-btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: var(--accent-warm);
+    }
+
+    .obs-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-top: 4px;
+    }
+
+    /* Unified Collapsible Bottom Control Dock */
+    .dock-shell {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(1020px, 95vw);
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .dock-shell.is-collapsed {
+      transform: translate(-50%, calc(100% - 34px));
+    }
+
+    .dock-top-bar {
+      display: flex;
+      align-items: flex-end;
+      gap: 6px;
+    }
+
+    .dock-tab,
+    .dock-toggle {
+      background: var(--surface-hud);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-hairline);
+      border-bottom: none;
+      border-radius: 10px 10px 0 0;
+      padding: 6px 15px;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color 150ms ease, background 150ms ease;
+    }
+
+    .dock-tab.is-active {
+      color: var(--accent-warm);
+      font-weight: 600;
+      background: rgba(18, 24, 38, 0.96);
+    }
+
+    .dock-tab:hover,
+    .dock-toggle:hover {
+      color: var(--text-primary);
+    }
+
+    .dock-body {
+      width: 100%;
+      background: var(--surface-hud);
+      border: 1px solid var(--border-hairline);
+      border-radius: 14px;
+      padding: 13px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+    }
+
+    .elysia-whisper {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 9px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+      font-size: 13px;
+      line-height: 1.46;
+      color: var(--text-primary);
+    }
+
+    .elysia-name {
+      color: var(--accent-warm);
+      font-weight: 600;
+      margin-right: 8px;
+      white-space: nowrap;
+    }
+
+    .tab-pane {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .tab-pane[hidden] {
+      display: none;
+    }
+
+    .dock-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .ctrl-group {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .group-label {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-right: 4px;
+      white-space: nowrap;
+    }
+
+    .chronicle-strip {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      padding-top: 2px;
+    }
+
+    .chronicle-item {
+      color: rgba(242, 246, 254, 0.92);
+      white-space: nowrap;
+    }
+
+    .chronicle-item.is-alert {
+      color: var(--accent-alert);
+    }
+
+    .intent-form {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1 1 360px;
+    }
+
+    .intent-input {
+      flex: 1;
+      min-width: 180px;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: var(--surface-input);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 13px;
+    }
+
+    .intent-input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .intent-input:focus-visible,
+    .ctrl-btn:focus-visible,
+    .dock-tab:focus-visible,
+    .dock-toggle:focus-visible,
+    .top-link-btn:focus-visible,
+    .obs-close:focus-visible {
+      outline: 2px solid var(--accent-warm);
+      outline-offset: 2px;
+    }
+
+    .ctrl-btn {
+      min-height: 34px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      background: var(--surface-btn);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+    }
+
+    .ctrl-btn:hover:not(:disabled) {
+      background: var(--surface-btn-hover);
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+
+    .ctrl-btn:disabled {
+      opacity: 0.55;
+      cursor: wait;
+    }
+
+    .ctrl-btn.is-active,
+    .ctrl-btn.is-primary {
+      background: var(--surface-btn-active);
+      color: var(--text-dark);
+      border-color: var(--surface-btn-active);
+      font-weight: 600;
+    }
+
+    .ctrl-btn.is-accent {
+      background: rgba(138, 216, 245, 0.16);
+      border-color: rgba(138, 216, 245, 0.45);
+      color: #ddf5ff;
+    }
+
+    .ctrl-btn.is-accent:hover:not(:disabled) {
+      background: rgba(138, 216, 245, 0.26);
+    }
+
+    .organ-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+
+    .organ-item {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-primary);
+      font-family: inherit;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background 150ms ease, border-color 150ms ease;
+    }
+
+    .organ-item:hover {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+
+    .organ-item.is-active {
+      border-color: var(--accent-warm);
+      background: rgba(232, 184, 90, 0.14);
+    }
+
+    .organ-item-title {
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .organ-item-sub {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .slider-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 4px;
+    }
+
+    .mini-slider {
+      width: 96px;
+      accent-color: var(--accent-warm);
+      cursor: pointer;
+    }
+
+    .rotor-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      width: 100%;
+    }
+
+    .rotor-track {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 8px 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .rotor-track-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+    }
+
+    .rotor-track-title {
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    .rotor-track-value {
+      color: var(--accent-warm);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .rotor-slider {
+      width: 100%;
+      accent-color: var(--accent-warm);
+      cursor: pointer;
+    }
+
+    .rotor-ticks {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .rotor-tick-btn {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 11px;
+      cursor: pointer;
+      padding: 1px 3px;
+      transition: color 140ms ease;
+    }
+
+    .rotor-tick-btn:hover {
+      color: var(--accent-warm);
+    }
+
+    #webglFallback {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(180deg, #121c2d 0%, #0b111c 100%);
+      padding: 24px;
+      text-align: center;
+    }
+
+    #webglFallback[hidden] {
+      display: none;
+    }
+
+    .fallback-card {
+      max-width: 420px;
+      background: rgba(18, 24, 36, 0.92);
+      border: 1px solid var(--border-hairline);
+      border-radius: 14px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    @media (max-width: 820px) {
+      .world-header {
+        top: 12px;
+        left: 14px;
+        right: 14px;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .rotor-grid {
+        grid-template-columns: 1fr;
+      }
+      .observer-card {
+        top: 116px;
+        right: 12px;
+      }
+      .dock-shell {
+        bottom: 10px;
+        width: 96vw;
+      }
+      .dock-body {
+        padding: 12px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .dock-shell, .ctrl-btn, .top-link-btn {
+        transition: none;
+      }
+    }
+  </style>
 </head>
 <body>
-  <div id="stage-wrap" title="클릭하여 4K 세계에 외부 자극(이상체)을 주입하세요">
-    <img id="img-day" class="scene-layer" src="/assets/elysia/aaa_world/harbor_day.jpg" alt="4K Harbor Day" />
-    <img id="img-night" class="scene-layer" src="/assets/elysia/aaa_world/harbor_night.jpg" alt="4K Harbor Night" style="opacity:0" />
-    <img id="img-storm" class="scene-layer" src="/assets/elysia/aaa_world/harbor_winter_war.jpg" alt="4K Harbor Storm" style="opacity:0" />
-    <canvas id="hud-canvas"></canvas>
+  <div id="vrCanvasMount" aria-label="엘리시아 4차원 로터 오픈월드 화면"></div>
+  <div class="top-scrim" aria-hidden="true"></div>
 
-    <div id="top-bar">
+  <header class="world-header">
+    <div class="world-title-group">
+      <h1 class="world-title">엘리시아 4차원 세계</h1>
+      <div class="world-meta">
+        <span id="metaLayer">항구 왕국 · 사계절 전경</span>
+        <span class="meta-sep" aria-hidden="true">·</span>
+        <span id="metaSeason">초봄 · 맑은 오전</span>
+        <span class="meta-sep" aria-hidden="true">·</span>
+        <span id="metaObserved">대륙 관측 1/112</span>
+        <span class="meta-sep" aria-hidden="true">·</span>
+        <span id="metaPerf">초당 60장</span>
+      </div>
+    </div>
+    <nav class="top-links" aria-label="스케일 이동">
+      <button id="btnNavContinent" class="top-link-btn" type="button">대륙 지도</button>
+      <button id="btnNavCosmos" class="top-link-btn" type="button">밤하늘·천체</button>
+      <button id="btnNavKingdom" class="top-link-btn is-active" type="button">지역 전경</button>
+      <button id="btnNavVillage" class="top-link-btn" type="button">마을 들여다보기</button>
+      <a class="top-link-btn" href="/sanctuary">엘리시아 성소</a>
+    </nav>
+  </header>
+
+  <!-- Right-Side Context Scale-Rotor Observer Card (Continent Region OR Living Citizen) -->
+  <aside id="observerCard" class="observer-card" aria-label="스케일 로터 관측 카드" hidden>
+    <div class="obs-head">
       <div>
-        <span class="badge" id="b-device">CUDA</span>
-        <span class="badge" id="b-tick">t=0</span>
-        <span class="badge" id="b-ms">0.0 ms</span>
-        <span class="badge" id="b-ice">Static Ice 94.7%</span>
+        <h2 id="obsTitle" class="obs-title">항구 왕국</h2>
+        <div id="obsSub" class="obs-sub">서해 항구 왕국 · 실사 전개됨</div>
       </div>
-      <div style="color:var(--muted)">화면 클릭 = 외부 자극 주입 · 슬라이더 = S4 태양/날씨 로터</div>
+      <button id="btnObsClose" class="obs-close" type="button">닫기</button>
     </div>
 
-    <div id="controls-bar">
-      <button id="btn-play">▶ 실시간 루프 시작</button>
-      <button id="btn-step">1틱 전개</button>
-      <button id="btn-recombine" style="border-color:var(--warn);color:var(--warn)">✦ 자기재조합·자가수정</button>
-      <label style="font-size:12px;color:var(--muted)">S4 로터
-        <input id="sl-solar" type="range" min="0" max="6.28" step="0.05" value="0.25" />
-      </label>
-      <input id="inp-msg" type="text" placeholder="세계 안의 엘리시아에게 말 걸기 (예: 폭풍이 다가오는데 어떻게 할래?)" />
-      <button id="btn-send">전송</button>
-    </div>
-  </div>
+    <div id="obsLine1" class="obs-line"></div>
+    <div id="obsLine2" class="obs-line"></div>
+    <div id="obsSelfView" class="obs-line"></div>
 
-  <div id="side-panel">
-    <div class="card">
-      <h3>실시간 통합 인지 · 행동 (Closed Loop)</h3>
-      <div class="thought-box" id="thought-text">연결 중...</div>
-      <div style="display:flex;gap:12px;margin-top:8px;font-size:11px;color:var(--muted)">
-        <span>예측 잔차: <b id="m-res" style="color:var(--warn)">0.0</b></span>
-        <span>자기기준 수정: <b id="m-rev" style="color:var(--hot)">0</b></span>
-        <span>교환자: <b id="m-comm" style="color:var(--accent)">0.0</b></span>
+    <div id="obsEventBox" class="obs-event-box">
+      <div id="obsEventTitle" class="obs-event-title"></div>
+      <div id="obsEventDetail" class="obs-event-detail"></div>
+    </div>
+
+    <div class="rotor-dial-wrap">
+      <svg id="rotorDialSvg" class="rotor-dial-svg" viewBox="0 0 120 120" aria-label="통합 스케일 로터 다이얼"></svg>
+      <div class="rotor-dial-meta">
+        <div id="obsStanceName" class="rotor-stance-name">교류·풍요 방향</div>
+        <div id="obsHorizonName" class="rotor-horizon-name">4단계 · 왕국·대륙</div>
+        <div id="obsDialDesc" class="rotor-dial-desc"></div>
       </div>
     </div>
 
-    <div class="card">
-      <h3>16개 평행우주 CUDA 전개 (Top 6)</h3>
-      <div id="branches-box"></div>
+    <div class="layer-coupling-list" aria-label="환경 로터 계층별 정체성 결합">
+      <div class="layer-coupling-head">환경 로터 = 정체성·충성·경험 결합 (이탈 ↔ 무관심 ↔ 충성)</div>
+      <div id="obsLayerRows"></div>
     </div>
 
-    <div class="card">
-      <h3>감각신경 주소망 · 하드웨어 계층 (복사 0)</h3>
-      <div id="hw-box" style="font-size:12px;color:var(--muted);line-height:1.6"></div>
-      <div id="mem-box" style="margin-top:6px;font-size:11px;color:var(--accent)"></div>
+    <div id="obsExperienceBox" class="obs-event-box" hidden>
+      <div id="obsExpTitle" class="obs-event-title">과정적 경험 · 진화 경로</div>
+      <div id="obsExpDetail" class="obs-event-detail"></div>
+      <button id="btnMatureExperience" class="ctrl-btn is-accent" type="button" style="margin-top:4px;">한 계절 경험 숙성 (경험으로 로터 스스로 진화)</button>
     </div>
 
-    <div class="card" id="recomb-card" style="display:none">
-      <h3>자기 재관측 · 자가수정 비교 (Pass 1 → Pass 2)</h3>
-      <img id="recomb-img" style="width:100%;border-radius:6px;border:1px solid var(--border);margin-bottom:6px" alt="Pass1 vs Pass2" />
-      <div id="recomb-info" style="font-size:11px;color:var(--muted);line-height:1.5"></div>
+    <div class="obs-btn-grid">
+      <button id="btnRotorLeft" class="ctrl-btn" type="button">◀ 고유 방향 회전</button>
+      <button id="btnRotorRight" class="ctrl-btn" type="button">고유 방향 회전 ▶</button>
+      <button id="btnHorizonDown" class="ctrl-btn" type="button">반경 축소</button>
+      <button id="btnHorizonUp" class="ctrl-btn is-accent" type="button">반경 확장</button>
     </div>
 
-    <div class="card" style="flex:1">
-      <h3>닫힌 인과 루프 로그 (t → t+Δt)</h3>
-      <div id="log-box"></div>
+    <div id="obsRegionActions" class="obs-actions">
+      <button id="btnObserveEnter" class="ctrl-btn is-primary" type="button">이 지역 관측하여 실사 세계 열기</button>
+      <button id="btnObserveRelease" class="ctrl-btn" type="button">관측 해제 (연산 0 정보 상태로)</button>
+    </div>
+  </aside>
+
+  <section id="dockShell" class="dock-shell" aria-label="엘리시아 세계 제어 도구">
+    <div class="dock-top-bar">
+      <button class="dock-tab is-active" type="button" data-tab="rotor">통합 로터·서사</button>
+      <button class="dock-tab" type="button" data-tab="create">세계 창조</button>
+      <button class="dock-tab" type="button" data-tab="explore">시점·스케일</button>
+      <button class="dock-tab" type="button" data-tab="memory">배운 원리 기억</button>
+      <button id="btnToggleDock" class="dock-toggle" type="button" aria-expanded="true">▾ 도구 숨기기</button>
+    </div>
+
+    <div class="dock-body">
+      <div class="elysia-whisper" aria-live="polite">
+        <div>
+          <span class="elysia-name">엘리시아</span>
+          <span id="elysiaSpeech">우주·기후·대륙·왕국·계층·고향·개인이 하나의 통합 인과 로터망으로 연결됐어요. 마을에서 [카시안(귀족)]이나 [다온]을 눌러 환경 로터 결합을 조절해 보세요.</span>
+        </div>
+      </div>
+
+      <!-- TAB 1: Unified Master Time Rotor + Live Continent Narratives + Citizen Focus -->
+      <div class="tab-pane" data-pane="rotor">
+        <div class="dock-row">
+          <div class="ctrl-group">
+            <button id="btnSeasonPlay" class="ctrl-btn is-active" type="button">시간 로터 멈춤</button>
+            <span class="group-label">회전 속도</span>
+            <button class="ctrl-btn" type="button" data-season-speed="0.010">천천히</button>
+            <button class="ctrl-btn is-active" type="button" data-season-speed="0.022">보통</button>
+            <button class="ctrl-btn" type="button" data-season-speed="0.058">빠르게</button>
+            <button id="btnCoupleDay" class="ctrl-btn is-active" type="button">낮·밤·행성 연동</button>
+          </div>
+          <div class="ctrl-group">
+            <span class="group-label">마을 인물</span>
+            <button class="ctrl-btn" type="button" data-citizen-id="cassian">카시안(귀족)</button>
+            <button class="ctrl-btn" type="button" data-citizen-id="daon">다온(고향)</button>
+            <button class="ctrl-btn" type="button" data-citizen-id="harin">하린(역할)</button>
+            <button class="ctrl-btn" type="button" data-citizen-id="minjae">민재(상단)</button>
+            <button class="ctrl-btn" type="button" data-citizen-id="seoyun">서윤(우주)</button>
+            <button class="ctrl-btn" type="button" data-citizen-id="elysia">엘리시아</button>
+          </div>
+        </div>
+
+        <div class="rotor-grid">
+          <div class="rotor-track">
+            <div class="rotor-track-head">
+              <span class="rotor-track-title">거시 1년 계절 로터 (기후·풍년·행성 공전)</span>
+              <span id="seasonReadout" class="rotor-track-value">초봄 · 벚꽃 피는 계절</span>
+            </div>
+            <input id="seasonRange" class="rotor-slider" type="range" min="0" max="1" step="0.002" value="0.06" aria-label="1년 계절 로터 위치" />
+            <div class="rotor-ticks">
+              <button class="rotor-tick-btn" type="button" data-jump-season="0.04">봄</button>
+              <button class="rotor-tick-btn" type="button" data-jump-season="0.30">여름</button>
+              <button class="rotor-tick-btn" type="button" data-jump-season="0.56">가을</button>
+              <button class="rotor-tick-btn" type="button" data-jump-season="0.82">겨울</button>
+              <button class="rotor-tick-btn" type="button" data-jump-season="0.99">다시 봄</button>
+            </div>
+          </div>
+
+          <div class="rotor-track">
+            <div class="rotor-track-head">
+              <span class="rotor-track-title">하루 빛·은하수 로터 (대륙 낮·밤·주민 이동)</span>
+              <span id="dayReadout" class="rotor-track-value">맑은 오전</span>
+            </div>
+            <input id="dayRange" class="rotor-slider" type="range" min="0" max="1" step="0.002" value="0.44" aria-label="하루 빛 로터 위치" />
+            <div class="rotor-ticks">
+              <button class="rotor-tick-btn" type="button" data-jump-day="0.04">은하수 별밤</button>
+              <button class="rotor-tick-btn" type="button" data-jump-day="0.24">새벽</button>
+              <button class="rotor-tick-btn" type="button" data-jump-day="0.50">한낮</button>
+              <button class="rotor-tick-btn" type="button" data-jump-day="0.74">노을</button>
+              <button class="rotor-tick-btn" type="button" data-jump-day="0.96">깊은 밤</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="chronicleStrip" class="chronicle-strip" aria-label="실시간 대륙 서사 흐름">
+          <span class="group-label">지금 대륙 서사</span>
+        </div>
+      </div>
+
+      <!-- TAB 2: Elysia's World-Building Capability -->
+      <div class="tab-pane" data-pane="create" hidden>
+        <div class="dock-row">
+          <form id="intentForm" class="intent-form">
+            <input
+              id="intentInput"
+              class="intent-input"
+              type="text"
+              placeholder="원하는 세계를 말로 적어 보세요 (예: 별이 쏟아지는 눈 덮인 항구, 고요한 정원)"
+              autocomplete="off"
+            />
+            <button id="btnCraftIntent" class="ctrl-btn is-primary" type="submit">직접 짓기</button>
+          </form>
+
+          <div class="ctrl-group">
+            <button id="btnProjectSeason" class="ctrl-btn is-accent" type="button">계절 로터 재투영</button>
+            <button id="btnSelfRevise" class="ctrl-btn is-accent" type="button">스스로 보고 고치기</button>
+            <button id="btnCombine" class="ctrl-btn is-accent" type="button">두 세계 원리 합치기</button>
+          </div>
+        </div>
+
+        <div class="dock-row">
+          <div class="ctrl-group" id="galleryButtons" role="group" aria-label="실제 사진으로 새 세계 짓기">
+            <span class="group-label">실사 사진 투영</span>
+            <button class="ctrl-btn" type="button" data-img-id="harbor_day">사계절 항구 왕국</button>
+            <button class="ctrl-btn" type="button" data-img-id="harbor_night">항구 별밤</button>
+            <button class="ctrl-btn" type="button" data-img-id="harbor_winter">겨울 설원 요새</button>
+            <button class="ctrl-btn" type="button" data-img-id="rainlight_sanctuary">빗빛 성소</button>
+            <button class="ctrl-btn" type="button" data-img-id="conservatory_garden">온실 정원</button>
+            <button class="ctrl-btn" type="button" data-img-id="goddess_horizon">황금 지평선</button>
+          </div>
+
+          <div class="ctrl-group">
+            <input id="photoUploadInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+            <button id="btnUploadPhoto" class="ctrl-btn" type="button">내 사진 넣기</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: Scale Navigation, Depth Parallax & Audio -->
+      <div class="tab-pane" data-pane="explore" hidden>
+        <div class="dock-row">
+          <div class="ctrl-group">
+            <span class="group-label">스케일 단계</span>
+            <button id="btnScaleContinent" class="ctrl-btn" type="button">대륙 오픈월드 (M)</button>
+            <button id="btnScaleCosmos" class="ctrl-btn" type="button">밤하늘·천체 시점</button>
+            <button id="btnScaleKingdom" class="ctrl-btn" type="button">지역 전경</button>
+            <button id="btnScaleVillage" class="ctrl-btn" type="button">항구 마을 거리</button>
+          </div>
+
+          <div class="ctrl-group">
+            <label class="slider-wrap" for="depthRange">
+              <span class="group-label">입체 깊이감</span>
+              <input id="depthRange" class="mini-slider" type="range" min="0.4" max="1.6" step="0.05" value="1.0" aria-label="3차원 입체 깊이감" />
+            </label>
+            <button id="btnAudio" class="ctrl-btn" type="button">소리 켜기</button>
+          </div>
+        </div>
+        <div class="dock-row">
+          <span class="group-label">조작 안내: 왼쪽 드래그로 360° 회전, 마우스 휠로 확대·축소, 오른쪽 드래그나 WASD로 지형 위를 자유롭게 이동하세요 (H: 도구 숨기기)</span>
+        </div>
+      </div>
+
+      <!-- TAB 4: Persistent SQLite World-Building Memory -->
+      <div class="tab-pane" data-pane="memory" hidden>
+        <div id="organStrip" class="organ-strip" aria-label="엘리시아가 기억한 세계 창조 원리 목록"></div>
+      </div>
+    </div>
+  </section>
+
+  <div id="webglFallback" hidden>
+    <div class="fallback-card">
+      <h2>3D 화면을 불러올 수 없습니다</h2>
+      <p style="font-size:14px;color:var(--text-secondary);line-height:1.6;">
+        현재 브라우저에서 그래픽 가속 기능이 꺼져 있습니다. 설정에서 그래픽 가속을 켜고 새로고침해 주세요.
+      </p>
     </div>
   </div>
 
-<script>
-const stage = document.getElementById('stage-wrap');
-const canvas = document.getElementById('hud-canvas');
-const ctx = canvas.getContext('2d');
-const imgDay = document.getElementById('img-day');
-const imgNight = document.getElementById('img-night');
-const imgStorm = document.getElementById('img-storm');
-let running = false;
-let timer = null;
-let latest = null;
+  <script type="module">
+    import { initElysiaWorldSynthesizer } from '/vr_scale_world.mjs';
 
-function resize() {
-  canvas.width = stage.clientWidth;
-  canvas.height = stage.clientHeight;
-  if (latest) render(latest);
-}
-window.addEventListener('resize', resize);
-resize();
+    const metaLayer = document.getElementById('metaLayer');
+    const metaSeason = document.getElementById('metaSeason');
+    const metaObserved = document.getElementById('metaObserved');
+    const metaPerf = document.getElementById('metaPerf');
+    const elysiaSpeech = document.getElementById('elysiaSpeech');
+    const chronicleStrip = document.getElementById('chronicleStrip');
 
-async function api(path, payload) {
-  const res = await fetch('/api/vr-rotor-world/' + path, {
-    method: payload ? 'POST' : 'GET',
-    headers: { 'Content-Type': 'application/json' },
-    body: payload ? JSON.stringify(payload) : undefined,
-  });
-  return res.json();
-}
+    const btnNavContinent = document.getElementById('btnNavContinent');
+    const btnNavCosmos = document.getElementById('btnNavCosmos');
+    const btnNavKingdom = document.getElementById('btnNavKingdom');
+    const btnNavVillage = document.getElementById('btnNavVillage');
 
-function render(data) {
-  latest = data;
-  if (!data || data.status !== 'ok') return;
-  const w4 = data.world_4k;
-  const cog = data.cognition;
-  const sw = data.sensory_web;
+    const observerCard = document.getElementById('observerCard');
+    const obsTitle = document.getElementById('obsTitle');
+    const obsSub = document.getElementById('obsSub');
+    const obsLine1 = document.getElementById('obsLine1');
+    const obsLine2 = document.getElementById('obsLine2');
+    const obsSelfView = document.getElementById('obsSelfView');
+    const obsEventBox = document.getElementById('obsEventBox');
+    const obsEventTitle = document.getElementById('obsEventTitle');
+    const obsEventDetail = document.getElementById('obsEventDetail');
+    const rotorDialSvg = document.getElementById('rotorDialSvg');
+    const obsStanceName = document.getElementById('obsStanceName');
+    const obsHorizonName = document.getElementById('obsHorizonName');
+    const obsDialDesc = document.getElementById('obsDialDesc');
+    const obsRegionActions = document.getElementById('obsRegionActions');
+    const btnObsClose = document.getElementById('btnObsClose');
+    const btnRotorLeft = document.getElementById('btnRotorLeft');
+    const btnRotorRight = document.getElementById('btnRotorRight');
+    const btnHorizonDown = document.getElementById('btnHorizonDown');
+    const btnHorizonUp = document.getElementById('btnHorizonUp');
+    const btnObserveEnter = document.getElementById('btnObserveEnter');
+    const btnObserveRelease = document.getElementById('btnObserveRelease');
 
-  // Smooth S4 Macro World Rotor blending
-  imgDay.style.opacity = w4.scene_weights.harbor_day;
-  imgNight.style.opacity = w4.scene_weights.harbor_night;
-  imgStorm.style.opacity = w4.scene_weights.harbor_winter_war;
-  const shiftX = Math.sin(w4.theta_s4_solar) * 14 + w4.camera_yaw * 20;
-  const shiftY = Math.cos(w4.theta_s4_solar) * 8 + w4.camera_pitch * 20;
-  [imgDay, imgNight, imgStorm].forEach(im => {
-    im.style.transform = `translate(${shiftX.toFixed(1)}px, ${shiftY.toFixed(1)}px)`;
-  });
+    const dockShell = document.getElementById('dockShell');
+    const btnToggleDock = document.getElementById('btnToggleDock');
+    const intentForm = document.getElementById('intentForm');
+    const intentInput = document.getElementById('intentInput');
+    const btnCraftIntent = document.getElementById('btnCraftIntent');
+    const btnSelfRevise = document.getElementById('btnSelfRevise');
+    const btnCombine = document.getElementById('btnCombine');
+    const btnProjectSeason = document.getElementById('btnProjectSeason');
+    const btnUploadPhoto = document.getElementById('btnUploadPhoto');
+    const photoUploadInput = document.getElementById('photoUploadInput');
+    const organStrip = document.getElementById('organStrip');
+    const btnAudio = document.getElementById('btnAudio');
+    const depthRange = document.getElementById('depthRange');
+    const btnSeasonPlay = document.getElementById('btnSeasonPlay');
+    const btnCoupleDay = document.getElementById('btnCoupleDay');
+    const seasonRange = document.getElementById('seasonRange');
+    const dayRange = document.getElementById('dayRange');
+    const seasonReadout = document.getElementById('seasonReadout');
+    const dayReadout = document.getElementById('dayReadout');
 
-  document.getElementById('b-device').textContent = (data.device || 'cpu').toUpperCase();
-  document.getElementById('b-tick').textContent = `t=${data.tick}`;
-  document.getElementById('b-ms').textContent = `${data.tick_ms} ms`;
-  document.getElementById('b-ice').textContent = `Static Ice ${w4.fovea.static_ice_saved_pct}%`;
-  document.getElementById('sl-solar').value = w4.theta_s4_solar;
+    const speedBtns = Array.from(document.querySelectorAll('[data-season-speed]'));
+    const jumpSeasonBtns = Array.from(document.querySelectorAll('[data-jump-season]'));
+    const jumpDayBtns = Array.from(document.querySelectorAll('[data-jump-day]'));
+    const citizenBtns = Array.from(document.querySelectorAll('[data-citizen-id]'));
+    const tabBtns = Array.from(document.querySelectorAll('[data-tab]'));
+    const tabPanes = Array.from(document.querySelectorAll('[data-pane]'));
+    const imgBtns = Array.from(document.querySelectorAll('[data-img-id]'));
 
-  document.getElementById('thought-text').textContent = cog.thought_ko;
-  document.getElementById('m-res').textContent = cog.prediction_residual;
-  document.getElementById('m-rev').textContent = cog.self_revisions_total;
-  document.getElementById('m-comm').textContent = cog.cross_universe_commutator;
+    let learnedOrgans = [];
+    let busy = false;
+    let isSeasonalPlaying = true;
+    let isCoupledDay = true;
+    let draggingSeason = false;
+    let draggingDay = false;
+    let latestState = null;
+    let manualHideRegionCard = false;
 
-  document.getElementById('branches-box').innerHTML = cog.parallel_branches.map(b => {
-    const pct = Math.max(8, Math.min(100, b.score * 75));
-    return `<div class="bar-row">
-      <div class="bar-label">U${b.universe} · ${b.action_id}</div>
-      <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
-      <div class="bar-val">${b.score.toFixed(2)}</div>
-    </div>`;
-  }).join('');
+    const STANCE_LABELS = ['생존', '질서', '교류', '탐구', '자각'];
+    const STANCE_COLORS = ['#e87954', '#6ea8e5', '#f2c977', '#b48ef5', '#7be0c3'];
 
-  const hl = sw.hardware_layers;
-  document.getElementById('hw-box').innerHTML =
-    `주소 노드: <b>${sw.address_nodes_total}</b> · 에피소드 기억: <b>${sw.episodic_memories}</b> · 물리 복사: <b>${sw.physical_copy_count}</b><br/>` +
-    `CPU_CACHE:${hl.CPU_CACHE} | GPU_SIMD:${hl.GPU_SIMD} | RAM:${hl.RAM} | SSD_ICE:${hl.SSD_ICE_DORMANT}`;
-  document.getElementById('mem-box').textContent =
-    cog.recalled_memories.length ? '공명 기억: ' + cog.recalled_memories.join(' / ') : '공명 기억 탐색 중';
+    const obsLayerRows = document.getElementById('obsLayerRows');
 
-  document.getElementById('log-box').innerHTML = (data.event_log || []).slice().reverse().map(e =>
-    `<div class="log-item"><b>t=${e.tick} [${e.action}]</b> (잔차 ${e.residual})<br/>${e.thought_ko}</div>`
-  ).join('');
+    function renderRotorDial(phase, horizonLevel, layerTelemetry) {
+      const cx = 60;
+      const cy = 60;
+      const maxR = 42;
+      const level = Math.max(1, Math.min(5, Math.round(horizonLevel || 3)));
+      let svg = '';
 
-  // Draw 1:1 4K Fovea Reticle + Dynamic Entities on Canvas
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  const fx = w4.fovea.x * canvas.width;
-  const fy = w4.fovea.y * canvas.height;
-  const fr = w4.fovea.radius * Math.min(canvas.width, canvas.height);
+      // 5 Nested Environmental Rotor Rings (자아 -> 고향 -> 계층 -> 왕국 -> 우주)
+      // Each ring visibly shows Loyal/Coupled (Mint/Gold), Detached (Dim), or Opposed (Crimson Dashed)!
+      for (let i = 1; i <= 5; i++) {
+        const r = (i / 5) * maxR;
+        const lt = Array.isArray(layerTelemetry) ? layerTelemetry[i - 1] : null;
+        const w = lt ? lt.weight : (i <= level ? 0.6 : 0.0);
+        let stroke = 'rgba(255,255,255,0.12)';
+        let dash = '';
+        let sw = '0.9';
+        if (w >= 0.55) {
+          stroke = 'rgba(123,224,195,0.78)';
+          sw = '1.8';
+        } else if (w >= 0.22) {
+          stroke = 'rgba(242,201,119,0.52)';
+          sw = '1.3';
+        } else if (w <= -0.15) {
+          stroke = 'rgba(242,132,115,0.88)';
+          dash = ' stroke-dasharray="3 2.5"';
+          sw = '1.7';
+        }
+        svg += `<circle cx="${cx}" cy="${cy}" r="${r.toFixed(1)}" fill="none" stroke="${stroke}" stroke-width="${sw}"${dash} />`;
+      }
 
-  // Subtle dim outside fovea to visualize Static Ice folded periphery
-  ctx.save();
-  ctx.fillStyle = 'rgba(2, 6, 18, 0.32)';
-  ctx.beginPath();
-  ctx.rect(0, 0, canvas.width, canvas.height);
-  ctx.arc(fx, fy, fr, 0, Math.PI * 2, true);
-  ctx.fill('evenodd');
-  ctx.restore();
+      // 5 Stance Anchors around the 360-deg Rotor Rim
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2 - Math.PI / 2;
+        const lx = cx + Math.cos(ang) * (maxR + 11);
+        const ly = cy + Math.sin(ang) * (maxR + 11) + 3.5;
+        const dx = cx + Math.cos(ang) * maxR;
+        const dy = cy + Math.sin(ang) * maxR;
+        svg += `<circle cx="${dx.toFixed(1)}" cy="${dy.toFixed(1)}" r="2.2" fill="${STANCE_COLORS[i]}" />`;
+        svg += `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" fill="rgba(226,234,246,0.86)" font-size="8.5" font-family="Noto Sans KR, sans-serif">${STANCE_LABELS[i]}</text>`;
+      }
 
-  // Fovea 1:1 Ring
-  ctx.strokeStyle = '#5eead4';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(fx, fy, fr, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.fillStyle = '#5eead4';
-  ctx.font = '12px monospace';
-  ctx.fillText(`1:1 4K FOVEA (${w4.fovea.active_area_pct}%)`, fx - 65, fy - fr - 8);
-
-  // Dynamic World Entities
-  w4.entities.forEach(ent => {
-    const ex = ent.x * canvas.width;
-    const ey = ent.y * canvas.height;
-    const isStim = ent.id.startsWith('stim_');
-    ctx.strokeStyle = isStim ? '#fb7185' : '#fbbf24';
-    ctx.fillStyle = isStim ? 'rgba(251, 113, 133, 0.25)' : 'rgba(251, 191, 36, 0.2)';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.arc(ex, ey, 10 + ent.salience * 12, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '11px sans-serif';
-    ctx.fillText(`${ent.label} (${ent.salience.toFixed(2)})`, ex + 14, ey + 4);
-  });
-}
-
-stage.addEventListener('click', async (ev) => {
-  if (ev.target.closest('#controls-bar') || ev.target.closest('#top-bar')) return;
-  const rect = stage.getBoundingClientRect();
-  const x = (ev.clientX - rect.left) / rect.width;
-  const y = (ev.clientY - rect.top) / rect.height;
-  render(await api('stimulate', { x, y, label: '사용자 클릭 외부 자극', intensity: 0.95 }));
-});
-
-document.getElementById('btn-step').onclick = async () => render(await api('tick', { dt: 1.0 }));
-document.getElementById('btn-recombine').onclick = async () => {
-  const btn = document.getElementById('btn-recombine');
-  btn.textContent = '⏳ 자가수정 실행 중...';
-  try {
-    const res = await api('self_recombine', {});
-    if (res && res.self_correction) {
-      const sc = res.self_correction;
-      document.getElementById('recomb-card').style.display = 'block';
-      document.getElementById('recomb-img').src = '/api/vr-rotor-world/self-corrected.png?t=' + Date.now();
-      document.getElementById('recomb-info').innerHTML =
-        `누출 감소: <b>${sc.pass1_max_bleed} → ${sc.pass2_max_bleed}</b> (${sc.bleed_reduced ? '개선됨' : '유지'})<br/>` +
-        `S3 물리반응: <b>${sc.pass1_s3_shift} → ${sc.pass2_s3_shift}</b> (S4→S3 공백 닫힘: <b>${sc.s4_s3_gap_closed}</b>)<br/>` +
-        `수행: ${(sc.actions_taken || []).join(', ')}`;
+      // Effective Unified Scale-Rotor Needle
+      const pAng = ((phase || 0) * Math.PI * 2) - Math.PI / 2;
+      const needleLen = (level / 5) * maxR;
+      const nx = cx + Math.cos(pAng) * needleLen;
+      const ny = cy + Math.sin(pAng) * needleLen;
+      svg += `<line x1="${cx}" y1="${cy}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="#f2c977" stroke-width="2.4" stroke-linecap="round" />`;
+      svg += `<circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="4" fill="#f2c977" />`;
+      svg += `<circle cx="${cx}" cy="${cy}" r="2.6" fill="#ffffff" />`;
+      rotorDialSvg.innerHTML = svg;
     }
-  } finally {
-    btn.textContent = '✦ 자기재조합·자가수정';
-  }
-};
-document.getElementById('btn-play').onclick = () => {
-  running = !running;
-  document.getElementById('btn-play').textContent = running ? '⏸ 일시정지' : '▶ 실시간 루프 시작';
-  if (running) {
-    timer = setInterval(async () => { render(await api('tick', { dt: 0.6 })); }, 450);
-  } else if (timer) {
-    clearInterval(timer);
-    timer = null;
-  }
-};
-document.getElementById('sl-solar').oninput = async (e) => {
-  render(await api('modulate', { solar: parseFloat(e.target.value) }));
-};
-document.getElementById('btn-send').onclick = async () => {
-  const inp = document.getElementById('inp-msg');
-  if (!inp.value.trim()) return;
-  const msg = inp.value.trim();
-  inp.value = '';
-  render(await api('dialogue', { message: msg }));
-};
 
-(async () => { render(await api('state')); })();
-</script>
+    function renderLayerCouplingControls(targetKind, targetId, layerTelemetry) {
+      if (!obsLayerRows) return;
+      const list = Array.isArray(layerTelemetry) ? layerTelemetry : [];
+      obsLayerRows.innerHTML = '';
+      for (const lt of list) {
+        const row = document.createElement('div');
+        row.className = 'layer-row';
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'layer-name';
+        nameEl.textContent = lt.name_ko;
+
+        const pct = Math.round(lt.weight * 100);
+        const stateEl = document.createElement('span');
+        stateEl.className = 'layer-state' + (lt.weight >= 0.55 ? ' is-loyal' : (lt.weight <= -0.15 ? ' is-opposed' : ''));
+        stateEl.textContent = `${lt.state_ko} (${pct >= 0 ? '+' : ''}${pct}%)`;
+
+        const btnMinus = document.createElement('button');
+        btnMinus.type = 'button';
+        btnMinus.className = 'layer-step-btn';
+        btnMinus.textContent = '−';
+        btnMinus.title = `${lt.name_ko} 결합 낮추기 (분리/이탈)`;
+        btnMinus.addEventListener('click', () => world && world.adjustLayerCoupling(targetKind, targetId, lt.id, -0.35));
+
+        const btnPlus = document.createElement('button');
+        btnPlus.type = 'button';
+        btnPlus.className = 'layer-step-btn';
+        btnPlus.textContent = '+';
+        btnPlus.title = `${lt.name_ko} 결합 높이기 (충성/공명)`;
+        btnPlus.addEventListener('click', () => world && world.adjustLayerCoupling(targetKind, targetId, lt.id, 0.35));
+
+        row.append(nameEl, stateEl, btnMinus, btnPlus);
+        obsLayerRows.appendChild(row);
+      }
+    }
+
+    const obsExperienceBox = document.getElementById('obsExperienceBox');
+    const obsExpTitle = document.getElementById('obsExpTitle');
+    const obsExpDetail = document.getElementById('obsExpDetail');
+    const btnMatureExperience = document.getElementById('btnMatureExperience');
+
+    function syncObserverCard(st) {
+      if (!st) return;
+
+      // Mode 1: Citizen Unified Scale-Rotor Inspection
+      if (st.selectedCitizen) {
+        const c = st.selectedCitizen;
+        observerCard.hidden = false;
+        obsTitle.textContent = `${c.name_ko} · ${c.role_ko}`;
+        obsSub.textContent = `${c.sovereigntyStateKo || c.class_ko} · 이웃 공명 ${c.bestPartner ? c.bestPartner.name_ko + ' (' + c.bestResonance + '%)' : '탐색 중'}`;
+        obsLine1.innerHTML = `<strong>정체성 논리</strong>${c.identitySummaryKo || c.personality_ko}`;
+        obsLine2.innerHTML = `<strong>지금 경험·행동</strong>${c.liveActionKo}`;
+        obsSelfView.innerHTML = `<strong>인지된 세계</strong>${c.perceivedWorldKo || c.self_view_ko}`;
+
+        obsEventBox.hidden = false;
+        obsEventTitle.className = 'obs-event-title' + ((c.supportFlowPct ?? 0) < 0 ? ' is-alert' : '');
+        obsEventTitle.textContent = `태도·감정·말투: ${c.attitudeToneKo || c.personality_ko}`;
+        obsEventDetail.textContent = c.liveVoiceKo || `“${c.self_view_ko}”`;
+
+        if (obsExperienceBox && c.experience) {
+          obsExperienceBox.hidden = false;
+          obsExpTitle.className = 'obs-event-title' + (c.experience.systemicReform ? ' is-alert' : '');
+          obsExpTitle.textContent = `과정적 경험 (${c.experience.seasonsLived}계절): ${c.experience.trajectoryKo}`;
+          obsExpDetail.textContent = c.experience.lastTurnKo;
+        }
+        obsRegionActions.hidden = true;
+
+        renderRotorDial(c.effectivePhase ?? c.rotorPhase, c.scaleHorizon, c.layerTelemetry);
+        renderLayerCouplingControls('citizen', c.id, c.layerTelemetry);
+        obsStanceName.textContent = `통합 위상: ${c.stanceInfo?.name_ko || '교류·풍요'}`;
+        obsHorizonName.textContent = `환경 지지 공명: ${(c.supportFlowPct ?? 0) >= 0 ? '+' : ''}${c.supportFlowPct ?? 0}%`;
+        obsDialDesc.textContent = '계층·왕국·자아 결합과 누적 경험이 주권·말투·혁신 의지를 함께 바꿉니다.';
+        return;
+      }
+
+      // Mode 2: Continent Quantum Region & Unified Narrative Inspection
+      if (st.viewMode === 'continent' && st.inspectedRegion && !manualHideRegionCard) {
+        const reg = st.inspectedRegion;
+        const isObs = Boolean(st.inspectedRegionObserved);
+        const isAct = st.activeRegion && st.activeRegion.key === reg.key;
+        observerCard.hidden = false;
+        if (obsExperienceBox) obsExperienceBox.hidden = true;
+        obsTitle.textContent = reg.name_ko;
+        obsSub.textContent = `${reg.kingdom_ko} · ${isObs ? '실사 전개됨' : '미관측 정보 상태 (연산 0)'}`;
+        obsLine1.innerHTML = `<strong>지형·사회</strong>${reg.terrain_ko} · ${reg.strata_ko}`;
+        obsLine2.innerHTML = `<strong>정체성 논리</strong>${reg.identitySummaryKo || reg.self_view_ko}`;
+        obsSelfView.innerHTML = `<strong>인지된 세계</strong>${reg.sovereigntyStateKo ? `[${reg.sovereigntyStateKo}] ` : ''}${reg.perceivedWorldKo || reg.self_view_ko}`;
+
+        if (reg.liveEvent) {
+          obsEventBox.hidden = false;
+          const isAlert = reg.liveEvent.kind === 'war' || reg.liveEvent.kind === 'monster' || reg.liveEvent.kind === 'typhoon' || reg.liveEvent.kind === 'drought';
+          obsEventTitle.className = 'obs-event-title' + (isAlert ? ' is-alert' : '');
+          obsEventTitle.textContent = reg.liveEvent.title_ko;
+          obsEventDetail.textContent = reg.liveEvent.detail_ko;
+        } else {
+          obsEventBox.hidden = false;
+          obsEventTitle.className = 'obs-event-title';
+          obsEventTitle.textContent = isObs ? '관측 전개 완료 · 안정 흐름' : '미관측 잠재 정보 상태';
+          obsEventDetail.textContent = isObs
+            ? '실사 세계로 펼쳐져 통합 시간·인과 로터망에 실시간 연동 중입니다.'
+            : '관측 전까지 그래픽 메모리와 물리 연산을 전혀 쓰지 않고 정보만 유지합니다.';
+        }
+
+        renderRotorDial(reg.effectivePhase ?? reg.rotorPhase, reg.scaleHorizon, reg.layerTelemetry);
+        renderLayerCouplingControls('region', reg.key, reg.layerTelemetry);
+        obsStanceName.textContent = `통합 위상: ${reg.stanceInfo?.name_ko || '교류·풍요'}`;
+        obsHorizonName.textContent = reg.horizonInfo?.name_ko || '3단계';
+        obsDialDesc.textContent = '지역의 계층·왕국·자연 로터 결합이 상행·전쟁·몬스터를 결정합니다.';
+
+        obsRegionActions.hidden = false;
+        btnObserveEnter.textContent = isObs ? '이 실사 세계로 들어가기' : '이 지역 관측하여 실사 세계 열기';
+        btnObserveRelease.hidden = !isObs || isAct;
+        return;
+      }
+
+      observerCard.hidden = true;
+    }
+
+    function syncChronicle(narr) {
+      if (!chronicleStrip || !narr) return;
+      chronicleStrip.innerHTML = '<span class="group-label">지금 대륙 서사</span>';
+      const evs = Array.isArray(narr.events) ? narr.events : [];
+      if (!evs.length) {
+        const sp = document.createElement('span');
+        sp.className = 'chronicle-item';
+        sp.textContent = '대륙 전체 로터 균형 · 평온한 상행 흐름';
+        chronicleStrip.appendChild(sp);
+        return;
+      }
+      evs.forEach((ev, idx) => {
+        if (idx > 0) {
+          const sep = document.createElement('span');
+          sep.className = 'meta-sep';
+          sep.textContent = '·';
+          chronicleStrip.appendChild(sep);
+        }
+        const sp = document.createElement('span');
+        const isAlert = ev.kind === 'war' || ev.kind === 'monster' || ev.kind === 'typhoon' || ev.kind === 'drought';
+        sp.className = 'chronicle-item' + (isAlert ? ' is-alert' : '');
+        sp.textContent = ev.title_ko;
+        sp.title = ev.detail_ko;
+        chronicleStrip.appendChild(sp);
+      });
+    }
+
+    const world = initElysiaWorldSynthesizer({
+      onElysiaSpeak(text) {
+        if (elysiaSpeech && text) elysiaSpeech.textContent = text;
+      },
+      onStateChange(st) {
+        latestState = st;
+        if (metaLayer) metaLayer.textContent = st.scaleLayerKo || st.titleKo;
+        if (metaSeason && st.seasonLabelKo) {
+          metaSeason.textContent = `${st.seasonLabelKo} · ${st.dayLabelKo || ''}`;
+        }
+        if (metaObserved) {
+          metaObserved.textContent = `대륙 관측 ${st.observedCount || 1}/${st.totalContinentCells || 112}`;
+        }
+        if (metaPerf && st.gpuName) {
+          metaPerf.textContent = st.fps > 0 ? `초당 ${st.fps}장 · ${st.gpuName}` : st.gpuName;
+        }
+
+        btnNavContinent.classList.toggle('is-active', st.viewMode === 'continent');
+        btnNavCosmos.classList.toggle('is-active', st.viewMode === 'cosmos');
+        btnNavKingdom.classList.toggle('is-active', st.viewMode === 'kingdom');
+        btnNavVillage.classList.toggle('is-active', st.viewMode === 'village');
+
+        if (depthRange && typeof st.depthRelief === 'number') {
+          depthRange.value = String(st.depthRelief.toFixed(2));
+        }
+
+        isSeasonalPlaying = Boolean(st.seasonalPlaying);
+        isCoupledDay = Boolean(st.coupleDayGear);
+        btnSeasonPlay.textContent = isSeasonalPlaying ? '시간 로터 멈춤' : '시간 로터 재생';
+        btnSeasonPlay.classList.toggle('is-active', isSeasonalPlaying);
+        btnCoupleDay.classList.toggle('is-active', isCoupledDay);
+
+        if (seasonReadout && st.seasonLabelKo) seasonReadout.textContent = st.seasonLabelKo;
+        if (dayReadout && st.dayLabelKo) dayReadout.textContent = st.dayLabelKo;
+        if (!draggingSeason && typeof st.seasonPhase === 'number') {
+          seasonRange.value = String(st.seasonPhase.toFixed(3));
+        }
+        if (!draggingDay && typeof st.dayPhase === 'number') {
+          dayRange.value = String(st.dayPhase.toFixed(3));
+        }
+        for (const sb of speedBtns) {
+          const sp = Number(sb.dataset.seasonSpeed);
+          sb.classList.toggle('is-active', Math.abs(sp - Number(st.seasonSpeed || 0.022)) < 0.004);
+        }
+        for (const cb of citizenBtns) {
+          cb.classList.toggle('is-active', st.selectedCitizenId === cb.dataset.citizenId);
+        }
+
+        syncChronicle(st.continentNarratives);
+        syncObserverCard(st);
+      },
+    });
+
+    function setBusy(flag) {
+      busy = flag;
+      btnCraftIntent.disabled = flag;
+      btnSelfRevise.disabled = flag;
+      btnCombine.disabled = flag;
+      btnUploadPhoto.disabled = flag;
+      btnProjectSeason.disabled = flag;
+      for (const b of imgBtns) b.disabled = flag;
+    }
+
+    function renderOrganMemoryList(organs, activeId) {
+      learnedOrgans = Array.isArray(organs) ? organs : [];
+      organStrip.innerHTML = '';
+      for (const org of learnedOrgans) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'organ-item' + (org.organ_id === activeId ? ' is-active' : '');
+        const titleEl = document.createElement('span');
+        titleEl.className = 'organ-item-title';
+        titleEl.textContent = org.title_ko;
+        const subEl = document.createElement('span');
+        subEl.className = 'organ-item-sub';
+        subEl.textContent = `${org.dna?.s3_terrain?.topology_ko || '맞춤 지형'} · 일치도 ${Math.round(org.observed_match_pct)}% · ${org.revision_count}회`;
+        btn.append(titleEl, subEl);
+        btn.addEventListener('click', () => loadSavedOrgan(org.organ_id));
+        organStrip.appendChild(btn);
+      }
+    }
+
+    async function callWorldCraft(payload) {
+      const resp = await fetch('/api/elysia/world-craft', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await resp.json();
+      if (!resp.ok || data.status !== 'ok') {
+        throw new Error(data.message || '세계 창조 처리 중 오류가 발생했습니다.');
+      }
+      return data;
+    }
+
+    async function runSelfObservationRevision(silentIntro = false) {
+      if (!world) return;
+      if (!silentIntro) {
+        elysiaSpeech.textContent = '현재 펼쳐진 화면의 빛과 지형을 직접 관측해 스스로 다듬고 있어요...';
+      }
+      const obs = world.captureLiveSelfObservation();
+      const res = await callWorldCraft({
+        action: 'self_revise',
+        organ_id: world.getCurrentOrganId(),
+        current_dna: world.getCurrentDNA(),
+        observed_render: obs,
+      });
+      if (res.organ) {
+        world.applyWorldOrgan(res.organ, false);
+        world.playRevisionSound();
+        renderOrganMemoryList(res.organs, res.organ.organ_id);
+      }
+      if (res.summary_ko) elysiaSpeech.textContent = res.summary_ko;
+    }
+
+    async function craftFromImage(imageId) {
+      if (!world || busy) return;
+      setBusy(true);
+      elysiaSpeech.textContent = '선택하신 실사 사진의 하늘·빛·지형 결을 읽어 새 세계로 투영하고 있어요...';
+      try {
+        const res = await callWorldCraft({ action: 'from_image', image_id: imageId });
+        if (res.organ) {
+          world.applyWorldOrgan(res.organ, false);
+          world.setScaleView('kingdom');
+          renderOrganMemoryList(res.organs, res.organ.organ_id);
+        }
+        if (res.summary_ko) elysiaSpeech.textContent = res.summary_ko;
+      } catch (err) {
+        elysiaSpeech.textContent = err.message || '사진을 읽지 못했어요.';
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    async function craftFromIntent(promptKo) {
+      if (!world || busy) return;
+      const text = promptKo.trim();
+      if (!text) return;
+      setBusy(true);
+      elysiaSpeech.textContent = `'${text}'에 맞는 하늘·지형·계절 로터 원리를 조합하고 있어요...`;
+      try {
+        const res = await callWorldCraft({ action: 'from_intent', prompt_ko: text });
+        if (res.organ) {
+          world.applyWorldOrgan(res.organ, false);
+          world.setScaleView('kingdom');
+          renderOrganMemoryList(res.organs, res.organ.organ_id);
+        }
+        if (res.summary_ko) elysiaSpeech.textContent = res.summary_ko;
+        intentInput.value = '';
+      } catch (err) {
+        elysiaSpeech.textContent = err.message || '새 세계를 짓지 못했어요.';
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    async function combineTwoWorlds() {
+      if (!world || busy) return;
+      setBusy(true);
+      elysiaSpeech.textContent = '기억해 둔 서로 다른 두 세계의 원리를 포개어 새로운 세계를 만들고 있어요...';
+      try {
+        const activeId = world.getCurrentOrganId();
+        const others = learnedOrgans.filter((o) => o.organ_id !== activeId);
+        const partner = others.length ? others[Math.floor(Math.random() * others.length)].organ_id : '';
+        const res = await callWorldCraft({
+          action: 'combine',
+          organ_id_a: activeId,
+          organ_id_b: partner,
+        });
+        if (res.organ) {
+          world.applyWorldOrgan(res.organ, false);
+          world.setScaleView('kingdom');
+          renderOrganMemoryList(res.organs, res.organ.organ_id);
+        }
+        if (res.summary_ko) elysiaSpeech.textContent = res.summary_ko;
+      } catch (err) {
+        elysiaSpeech.textContent = err.message || '두 세계 원리를 합치지 못했어요.';
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    async function loadSavedOrgan(organId) {
+      if (!world || busy) return;
+      setBusy(true);
+      try {
+        const res = await callWorldCraft({ action: 'load_organ', organ_id: organId });
+        if (res.organ) {
+          world.applyWorldOrgan(res.organ, false);
+          world.setScaleView('kingdom');
+          renderOrganMemoryList(res.organs, res.organ.organ_id);
+        }
+        if (res.summary_ko) elysiaSpeech.textContent = res.summary_ko;
+      } catch (err) {
+        elysiaSpeech.textContent = err.message || '저장된 원리를 불러오지 못했어요.';
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    async function projectElysiaSeasonalRotor() {
+      if (!world || busy) return;
+      setBusy(true);
+      try {
+        const res = await callWorldCraft({
+          action: 'project_seasonal_rotor',
+          organ_id: world.getCurrentOrganId(),
+          current_dna: world.getCurrentDNA(),
+        });
+        if (res.organ) {
+          world.applyWorldOrgan(res.organ, false);
+          world.setSeasonalPlayback(true);
+          renderOrganMemoryList(res.organs, res.organ.organ_id);
+        }
+        if (res.summary_ko) elysiaSpeech.textContent = res.summary_ko;
+      } catch (err) {
+        elysiaSpeech.textContent = err.message || '계절 로터를 투영하지 못했어요.';
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    // Wire World Creation & Persistence Controls
+    intentForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      craftFromIntent(intentInput.value);
+    });
+    for (const b of imgBtns) b.addEventListener('click', () => craftFromImage(b.dataset.imgId));
+    btnSelfRevise.addEventListener('click', async () => {
+      if (busy) return;
+      setBusy(true);
+      try { await runSelfObservationRevision(false); } catch (err) { elysiaSpeech.textContent = err.message || '자가 점검 중 오류가 났어요.'; } finally { setBusy(false); }
+    });
+    btnCombine.addEventListener('click', combineTwoWorlds);
+    btnProjectSeason.addEventListener('click', projectElysiaSeasonalRotor);
+    btnUploadPhoto.addEventListener('click', () => photoUploadInput.click());
+    photoUploadInput.addEventListener('change', () => {
+      const file = photoUploadInput.files && photoUploadInput.files[0];
+      if (!file || !world || busy) return;
+      const reader = new FileReader();
+      reader.onload = async () => {
+        setBusy(true);
+        elysiaSpeech.textContent = `'${file.name}' 사진의 빛과 지형 결을 분석해 새 세계를 짓고 있어요...`;
+        try {
+          const res = await callWorldCraft({
+            action: 'from_uploaded_image',
+            image_data_url: String(reader.result || ''),
+            title_ko: file.name.replace(/\.[^.]+$/, ''),
+          });
+          if (res.organ) {
+            world.applyWorldOrgan(res.organ, false);
+            world.setScaleView('kingdom');
+            renderOrganMemoryList(res.organs, res.organ.organ_id);
+          }
+          if (res.summary_ko) elysiaSpeech.textContent = res.summary_ko;
+        } catch (err) {
+          elysiaSpeech.textContent = err.message || '올린 사진을 분석하지 못했어요.';
+        } finally {
+          photoUploadInput.value = '';
+          setBusy(false);
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+
+    // Wire 4-Scale Navigation & Observer Card Controls
+    if (world) {
+      const goScale = (mode) => {
+        manualHideRegionCard = false;
+        world.setScaleView(mode);
+      };
+      btnNavContinent.addEventListener('click', () => goScale('continent'));
+      btnNavCosmos.addEventListener('click', () => goScale('cosmos'));
+      btnNavKingdom.addEventListener('click', () => goScale('kingdom'));
+      btnNavVillage.addEventListener('click', () => goScale('village'));
+
+      document.getElementById('btnScaleContinent').addEventListener('click', () => goScale('continent'));
+      document.getElementById('btnScaleCosmos').addEventListener('click', () => goScale('cosmos'));
+      document.getElementById('btnScaleKingdom').addEventListener('click', () => goScale('kingdom'));
+      document.getElementById('btnScaleVillage').addEventListener('click', () => goScale('village'));
+
+      btnObsClose.addEventListener('click', () => {
+        if (latestState?.selectedCitizenId) {
+          world.selectCitizen(null);
+        } else {
+          manualHideRegionCard = true;
+          observerCard.hidden = true;
+        }
+      });
+
+      btnRotorLeft.addEventListener('click', () => {
+        if (latestState?.selectedCitizenId) world.rotateCitizenRotor(latestState.selectedCitizenId, -0.10);
+        else if (latestState?.inspectedRegion) world.rotateRegionRotor(latestState.inspectedRegion.key, -0.10);
+      });
+      btnRotorRight.addEventListener('click', () => {
+        if (latestState?.selectedCitizenId) world.rotateCitizenRotor(latestState.selectedCitizenId, 0.10);
+        else if (latestState?.inspectedRegion) world.rotateRegionRotor(latestState.inspectedRegion.key, 0.10);
+      });
+      btnHorizonDown.addEventListener('click', () => {
+        if (latestState?.selectedCitizenId) world.shiftCitizenHorizon(latestState.selectedCitizenId, -1);
+        else if (latestState?.inspectedRegion) world.shiftRegionHorizon(latestState.inspectedRegion.key, -1);
+      });
+      btnHorizonUp.addEventListener('click', () => {
+        if (latestState?.selectedCitizenId) world.shiftCitizenHorizon(latestState.selectedCitizenId, 1);
+        else if (latestState?.inspectedRegion) world.shiftRegionHorizon(latestState.inspectedRegion.key, 1);
+      });
+
+      btnObserveEnter.addEventListener('click', () => {
+        if (latestState?.inspectedRegion) world.observeRegion(latestState.inspectedRegion.key);
+      });
+      btnObserveRelease.addEventListener('click', () => {
+        if (latestState?.inspectedRegion) world.releaseRegion(latestState.inspectedRegion.key);
+      });
+      if (btnMatureExperience) {
+        btnMatureExperience.addEventListener('click', () => {
+          if (latestState?.selectedCitizenId) world.matureExperience(latestState.selectedCitizenId, 1.0);
+        });
+      }
+
+      for (const cb of citizenBtns) {
+        cb.addEventListener('click', () => world.selectCitizen(cb.dataset.citizenId));
+      }
+
+      if (depthRange) depthRange.addEventListener('input', () => world.setDepthRelief(depthRange.value));
+      btnAudio.addEventListener('click', () => {
+        const on = world.toggleAudio();
+        btnAudio.textContent = on ? '소리 끄기' : '소리 켜기';
+        btnAudio.classList.toggle('is-active', on);
+      });
+
+      btnSeasonPlay.addEventListener('click', () => world.setSeasonalPlayback(!isSeasonalPlaying));
+      btnCoupleDay.addEventListener('click', () => world.setCoupledDayGear(!isCoupledDay));
+      for (const sb of speedBtns) sb.addEventListener('click', () => world.setSeasonSpeed(Number(sb.dataset.seasonSpeed)));
+
+      seasonRange.addEventListener('pointerdown', () => { draggingSeason = true; });
+      seasonRange.addEventListener('pointerup', () => { draggingSeason = false; });
+      seasonRange.addEventListener('change', () => { draggingSeason = false; });
+      seasonRange.addEventListener('input', () => {
+        world.setSeasonalPlayback(false);
+        world.setSeasonPhase(Number(seasonRange.value));
+      });
+
+      dayRange.addEventListener('pointerdown', () => { draggingDay = true; });
+      dayRange.addEventListener('pointerup', () => { draggingDay = false; });
+      dayRange.addEventListener('change', () => { draggingDay = false; });
+      dayRange.addEventListener('input', () => world.setDayPhase(Number(dayRange.value)));
+
+      for (const jb of jumpSeasonBtns) jb.addEventListener('click', () => world.setSeasonPhase(Number(jb.dataset.jumpSeason)));
+      for (const jb of jumpDayBtns) jb.addEventListener('click', () => world.setDayPhase(Number(jb.dataset.jumpDay)));
+    }
+
+    // Tabs & Dock Collapse
+    for (const tb of tabBtns) {
+      tb.addEventListener('click', () => {
+        const target = tb.dataset.tab;
+        for (const b of tabBtns) b.classList.toggle('is-active', b.dataset.tab === target);
+        for (const p of tabPanes) p.hidden = p.dataset.pane !== target;
+        if (dockShell.classList.contains('is-collapsed')) toggleDock();
+      });
+    }
+
+    function toggleDock() {
+      const collapsed = dockShell.classList.toggle('is-collapsed');
+      btnToggleDock.setAttribute('aria-expanded', String(!collapsed));
+      btnToggleDock.textContent = collapsed ? '▴ 도구 열기' : '▾ 도구 숨기기';
+    }
+    btnToggleDock.addEventListener('click', toggleDock);
+    window.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      if (e.code === 'KeyH') toggleDock();
+    });
+
+    // Bootstrap Persistent World Memory
+    (async () => {
+      try {
+        const res = await callWorldCraft({ action: 'bootstrap' });
+        if (world && res.active_organ) {
+          world.applyWorldOrgan(res.active_organ, true);
+        }
+        renderOrganMemoryList(res.organs || [], res.active_organ?.organ_id || '');
+        if (res.summary_ko) elysiaSpeech.textContent = res.summary_ko;
+      } catch {
+        elysiaSpeech.textContent = '초기 세계를 열었어요. [대륙 지도]에서 원하는 지역을 관측해 펼쳐 보세요.';
+      }
+    })();
+  </script>
 </body>
 </html>
