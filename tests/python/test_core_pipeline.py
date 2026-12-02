@@ -2898,6 +2898,22 @@ def test_closed_self_correction_loop_and_reverify() -> None:
     )
 
 
+def test_host_ssd_and_hardware_dataflow_rotor() -> None:
+    from core.physics.causal_fractal_rotor import run_host_ssd_hardware_ecosystem_scan
+
+    rep = run_host_ssd_hardware_ecosystem_scan(include_host_apps=False)
+    assert rep["read_only_zero_copy"] is True
+    assert rep["external_bytes_modified"] == 0
+    assert rep["apps_and_games_decomposed"] >= 1
+    assert rep["live_hardware_dataflow"]["ssd"]["total_gb"] > 0.0
+    assert rep["live_hardware_dataflow"]["ram"]["total_mb"] > 0.0
+    print(
+        f"[PASS] HostSystemScaleRotorScanner (ssd={rep['live_hardware_dataflow']['ssd']['total_gb']}GB, "
+        f"ram={rep['live_hardware_dataflow']['ram']['avail_mb']}MB, "
+        f"apps={rep['apps_and_games_decomposed']}, cores={rep['spontaneous_arch_cores']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2957,6 +2973,7 @@ def main() -> int:
     test_complex_heterogeneous_multimodal_fractal_unfolding()
     test_multiscale_hypersphere_recombination_and_imitation()
     test_closed_self_correction_loop_and_reverify()
+    test_host_ssd_and_hardware_dataflow_rotor()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 

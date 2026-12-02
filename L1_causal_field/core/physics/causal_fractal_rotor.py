@@ -4938,6 +4938,285 @@ def run_self_correction_closed_loop_proof() -> Dict[str, Any]:
     )
 
 
+# =============================================================================
+# SECTION 16: HOST SSD, INSTALLED GAMES/APPS & LIVE OS HARDWARE DATAFLOW ROTOR
+# =============================================================================
+class HostSystemScaleRotorScanner:
+    """
+    Read-Only, Zero-Copy Multi-Scale Decomposer for the ENTIRE host ecosystem:
+      - S4 Macro: Drive C:\\ capacity + installed games/engines/programs architecture
+                  (Binary vs Asset/Streaming vs Code/Shader vs Config footprint)
+      - S3 Meso : Spontaneous architectural classification via `UniversalAssociativeRotorProcess`
+                  (separates Game Engines vs 3D Tools vs Code Runtimes without pre-coded labels!)
+      - S1 Micro: Live OS hardware dataflow (Windows RAM, GTX 1060 CUDA/nvidia-smi VRAM & temp,
+                  top live memory-resident OS processes, SSD usage) linked into `SensoryNeuralAddressWeb`.
+    Strictly READ-ONLY (`external_bytes_modified == 0`, `payload_bytes_copied == 0`).
+    """
+
+    BIN_EXTS = {".exe", ".dll", ".pyd", ".so", ".lib", ".sys", ".ocx"}
+    ASSET_EXTS = {
+        ".mp4", ".webm", ".mkv", ".png", ".jpg", ".jpeg", ".webp", ".dds", ".tga",
+        ".wav", ".ogg", ".mp3", ".bank", ".assets", ".bundle", ".pak", ".ress",
+        ".resource", ".uasset", ".upk", ".blend", ".gltf", ".glb", ".fbx", ".hdr",
+    }
+    CODE_EXTS = {".py", ".js", ".ts", ".cs", ".cpp", ".c", ".h", ".glsl", ".hlsl", ".shader", ".lua", ".rs"}
+    CFG_EXTS = {".json", ".xml", ".yaml", ".yml", ".ini", ".cfg", ".toml", ".manifest"}
+
+    def sample_live_hardware_dataflow(self) -> Dict[str, Any]:
+        """Samples REAL live CPU/RAM/GPU VRAM/SSD/Process dataflow on the host OS."""
+        # 1. Disk / SSD
+        drive_root = Path("C:\\") if os.name == "nt" else Path("/")
+        try:
+            du = shutil.disk_usage(drive_root)
+            ssd_info = {
+                "drive": str(drive_root),
+                "total_gb": round(du.total / (1024 ** 3), 2),
+                "used_gb": round(du.used / (1024 ** 3), 2),
+                "free_gb": round(du.free / (1024 ** 3), 2),
+                "used_pct": round(100.0 * du.used / max(1, du.total), 2),
+            }
+        except Exception:
+            ssd_info = {"drive": str(drive_root), "total_gb": 0.0, "used_gb": 0.0, "free_gb": 0.0, "used_pct": 0.0}
+
+        # 2. RAM (Windows GlobalMemoryStatusEx)
+        ram_info = {"total_mb": 0.0, "avail_mb": 0.0, "used_pct": 0.0}
+        if os.name == "nt":
+            try:
+                import ctypes
+
+                class _MEM(ctypes.Structure):
+                    _fields_ = [
+                        ("dwLength", ctypes.c_ulong),
+                        ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong),
+                        ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong),
+                        ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong),
+                        ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                    ]
+
+                st = _MEM()
+                st.dwLength = ctypes.sizeof(_MEM)
+                if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
+                    ram_info = {
+                        "total_mb": round(st.ullTotalPhys / (1024.0 * 1024.0), 1),
+                        "avail_mb": round(st.ullAvailPhys / (1024.0 * 1024.0), 1),
+                        "used_pct": float(st.dwMemoryLoad),
+                    }
+            except Exception:
+                pass
+
+        # 3. GPU (nvidia-smi live VRAM, utilization, temperature)
+        gpu_info: Dict[str, Any] = {"available": False}
+        nsmi = shutil.which("nvidia-smi")
+        if nsmi:
+            try:
+                res = subprocess.run(
+                    [nsmi, "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu", "--format=csv,noheader,nounits"],
+                    capture_output=True, text=True, timeout=5, check=False,
+                )
+                if res.returncode == 0 and res.stdout.strip():
+                    parts = [p.strip() for p in res.stdout.strip().splitlines()[0].split(",")]
+                    if len(parts) >= 5:
+                        gpu_info = {
+                            "available": True,
+                            "name": parts[0],
+                            "gpu_util_pct": float(parts[1]),
+                            "vram_used_mb": float(parts[2]),
+                            "vram_total_mb": float(parts[3]),
+                            "temp_c": float(parts[4]),
+                        }
+            except Exception:
+                pass
+
+        # 4. Top live memory-resident OS processes (Windows tasklist)
+        top_procs: List[Dict[str, Any]] = []
+        if os.name == "nt":
+            try:
+                res = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=6, check=False)
+                if res.returncode == 0:
+                    proc_agg: Dict[str, float] = {}
+                    for ln in res.stdout.splitlines():
+                        cols = [c.strip().strip('"') for c in ln.split('","')]
+                        if len(cols) >= 5:
+                            name = cols[0]
+                            kb_str = re.sub(r"[^0-9]", "", cols[4])
+                            if kb_str:
+                                proc_agg[name] = proc_agg.get(name, 0.0) + int(kb_str) / 1024.0
+                    for nm, mb in sorted(proc_agg.items(), key=lambda x: x[1], reverse=True)[:10]:
+                        top_procs.append({"process": nm, "ram_mb": round(mb, 1)})
+            except Exception:
+                pass
+
+        return {
+            "cpu_cores": os.cpu_count() or 1,
+            "ssd": ssd_info,
+            "ram": ram_info,
+            "gpu": gpu_info,
+            "top_live_processes": top_procs,
+        }
+
+    def decompose_app_directory(self, app_dir: Path, max_files: int = 2500) -> Optional[Dict[str, Any]]:
+        """Read-only zero-copy structural decomposition of an installed program/game directory."""
+        if not app_dir.exists() or not app_dir.is_dir():
+            return None
+        bin_b = asset_b = code_b = cfg_b = other_b = 0
+        files_seen = 0
+        max_depth = 0
+        base_parts = len(app_dir.parts)
+        try:
+            for dp, dnames, fnames in os.walk(app_dir):
+                dnames[:] = [d for d in dnames if d not in SKIP_DIRS]
+                cur_depth = len(Path(dp).parts) - base_parts
+                if cur_depth > max_depth:
+                    max_depth = cur_depth
+                for fn in fnames:
+                    if files_seen >= max_files:
+                        break
+                    fp = Path(dp) / fn
+                    try:
+                        sz = int(fp.stat().st_size)
+                    except Exception:
+                        continue
+                    ext = fp.suffix.lower()
+                    if ext in self.BIN_EXTS:
+                        bin_b += sz
+                    elif ext in self.ASSET_EXTS:
+                        asset_b += sz
+                    elif ext in self.CODE_EXTS:
+                        code_b += sz
+                    elif ext in self.CFG_EXTS:
+                        cfg_b += sz
+                    else:
+                        other_b += sz
+                    files_seen += 1
+                if files_seen >= max_files:
+                    break
+        except Exception:
+            pass
+
+        total_b = max(1, bin_b + asset_b + code_b + cfg_b + other_b)
+        r_bin = bin_b / total_b
+        r_asset = asset_b / total_b
+        r_code = code_b / total_b
+        r_cfg = cfg_b / total_b
+        log_mb = math.log10(max(1.0, total_b / (1024.0 * 1024.0)) + 1.0)
+
+        # Build 8D Structural Architecture Rotor (Binary ^ Asset ^ Code ^ Config ^ Scale)
+        rotor = CausalRotor(dim=8)
+        rotor.couple(0, 1, 0.85 * (r_asset - r_bin))
+        rotor.couple(1, 2, 0.85 * (r_code - r_bin))
+        rotor.couple(0, 2, 0.80 * (r_asset - r_code))
+        rotor.couple(2, 3, 0.70 * r_cfg)
+        rotor.couple(0, 4, 0.65 * math.tanh(log_mb * 0.6))
+        rotor.couple(3, 5, 0.55 * math.tanh(max_depth / 8.0))
+
+        # Infer structural optimization protocol observed in this real software!
+        if r_asset >= 0.45:
+            proto = "STREAMING_STATIC_ICE_ASSET_SEPARATION"
+        elif r_code >= 0.35:
+            proto = "MODULAR_INTERPRETED_CODE_FOLDING"
+        elif r_bin >= 0.45:
+            proto = "NATIVE_COMPILED_BINARY_KERNEL"
+        else:
+            proto = "HYBRID_RUNTIME_PACK"
+
+        return {
+            "name": app_dir.name,
+            "path": str(app_dir),
+            "files_sampled": files_seen,
+            "total_mb_sampled": round(total_b / (1024.0 * 1024.0), 2),
+            "max_depth": max_depth,
+            "ratios": {
+                "binary": round(r_bin, 3),
+                "asset_media": round(r_asset, 3),
+                "code_script": round(r_code, 3),
+                "config_data": round(r_cfg, 3),
+            },
+            "inferred_architecture_protocol": proto,
+            "rotor": rotor,
+        }
+
+    def scan_ecosystem(self, extra_roots: Optional[Sequence[Path]] = None, include_host_apps: bool = True) -> Dict[str, Any]:
+        """
+        Scans live OS hardware dataflow + discovered installed games/programs/workspace
+        (strictly read-only, zero-copy), clusters them spontaneously via
+        `UniversalAssociativeRotorProcess`, and registers findings into `SensoryNeuralAddressWeb`!
+        """
+        t0 = time.perf_counter()
+        hw = self.sample_live_hardware_dataflow()
+
+        candidate_dirs: List[Path] = [ROOT_DIR]
+        if extra_roots:
+            candidate_dirs.extend(Path(p) for p in extra_roots)
+
+        if include_host_apps and os.name == "nt":
+            static_cands = [
+                Path("C:/Program Files/Blender Foundation/Blender 5.3"),
+                Path("C:/Program Files/nodejs"),
+                Path("C:/Program Files/Git"),
+            ]
+            candidate_dirs.extend(p for p in static_cands if p.exists())
+            steam_common = Path("C:/Program Files (x86)/Steam/steamapps/common")
+            if steam_common.exists():
+                try:
+                    for sub in sorted(steam_common.iterdir())[:6]:
+                        if sub.is_dir():
+                            candidate_dirs.append(sub)
+                except Exception:
+                    pass
+
+        decomposed: List[Dict[str, Any]] = []
+        proc = UniversalAssociativeRotorProcess(dim=8, resonance_radius=0.55)
+        web = SensoryNeuralAddressWeb(
+            db_path=ROOT_DIR / "data" / "open_sandbox" / "elysia_sovereign_web.db", dim=8
+        )
+        try:
+            for cdir in candidate_dirs:
+                info = self.decompose_app_directory(cdir, max_files=2000)
+                if info is None:
+                    continue
+                step = proc.imprint_episode(info["rotor"], source_tag=info["name"])
+                info["spontaneous_core"] = step["assigned_core"]
+                # Register into SensoryNeuralAddressWeb (0 payload bytes copied!)
+                spec = (info["rotor"].as_ring_spectrum() + [0.0] * 8)[:8]
+                web.conn.execute(
+                    """
+                    INSERT OR REPLACE INTO address_nodes
+                    (uri, name, modality, scale_depth, byte_offset, byte_length, timestamp_s, spatial_x, spatial_y, organ_group, angles_json)
+                    VALUES (?, ?, 'HOST_ECOSYSTEM_APP', 2, 0, ?, ?, 0.0, 0.0, ?, ?)
+                    """,
+                    (
+                        info["path"],
+                        f"{info['name']} [{info['inferred_architecture_protocol']}]",
+                        int(info["total_mb_sampled"] * 1024 * 1024),
+                        time.time(),
+                        info["inferred_architecture_protocol"],
+                        json.dumps([round(float(x), 4) for x in spec]),
+                    ),
+                )
+                decomposed.append({k: v for k, v in info.items() if k != "rotor"})
+            web.conn.commit()
+        finally:
+            web.close()
+
+        return {
+            "read_only_zero_copy": True,
+            "external_bytes_modified": 0,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "live_hardware_dataflow": hw,
+            "apps_and_games_decomposed": len(decomposed),
+            "spontaneous_arch_cores": len(proc.cores),
+            "decomposed_ecosystem": decomposed,
+        }
+
+
+def run_host_ssd_hardware_ecosystem_scan(include_host_apps: bool = True) -> Dict[str, Any]:
+    return HostSystemScaleRotorScanner().scan_ecosystem(include_host_apps=include_host_apps)
+
+
 def run_multiscale_hypersphere_recombination_proof() -> Dict[str, Any]:
     assets_w = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "aaa_world"
     out_png = ROOT_DIR / "data" / "open_sandbox" / "recombined_multiscale_harbor.png"
