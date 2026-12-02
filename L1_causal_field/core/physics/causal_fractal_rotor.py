@@ -3699,6 +3699,9 @@ class ElysiaSovereignCore:
                 set_solar=float(cmd["solar"]) if "solar" in cmd else None,
                 camera_delta=(float(cmd.get("dyaw", 0.0)), float(cmd.get("dpitch", 0.0))),
             )
+        if op == "self_recombine":
+            rep = run_self_correction_closed_loop_proof()
+            return {"status": "ok", "op": "self_recombine", "self_correction": rep}
         return self.step_tick(dt=float(cmd.get("dt", 1.0)))
 
 
@@ -4830,6 +4833,109 @@ class MultiScaleHypersphereRecombiner:
             "self_generated_next_inquiries": next_inquiries,
             "persisted_to_sensory_web": stored_in_web,
         }
+
+    def self_correct_and_reverify(
+        self,
+        path_a: Path,
+        path_b: Path,
+        out_compare_png: Path,
+        s4_mix: float = 0.90,
+        s3_mix: float = 0.08,
+        s1_mix: float = 0.10,
+    ) -> Dict[str, Any]:
+        """
+        COMPLETE CLOSED SELF-CORRECTION LOOP (Observe -> Recombine -> Self-Reobserve ->
+        Self-Correct -> Re-Verify):
+          1. Pass 1: Naive multi-scale recombination + Elysia self-reobservation.
+          2. Autonomous Self-Correction driven ONLY by Pass 1's own detected gaps:
+             - Suppresses localized S4 chromatic spillover via continuous anomaly clamping
+               toward the coherent global S4 atmospheric shift.
+             - Couples S4 storm load into S3 meso water/surface displacement (real spatial
+               wave-shear warp on the lower harbor band + S3 dynamic contrast boost) so
+               S3 physically responds to the S4 storm environment!
+          3. Pass 2 Re-Observation: Verifies bleed drop & S4->S3 causal gap closure,
+             and saves a side-by-side Pass 1 vs Pass 2 real-pixel comparison PNG!
+        """
+        ffmpeg = shutil.which("ffmpeg") or "ffmpeg"
+        rgb_a = self.decode_rgb_image(ffmpeg, path_a, w=480, h=270)
+        rgb_b = self.decode_rgb_image(ffmpeg, path_b, w=480, h=270)
+        s4_a, s3_a, s1_a = self.decompose_real_pixels_3scale(rgb_a)
+        s4_b, s3_b, s1_b = self.decompose_real_pixels_3scale(rgb_b)
+
+        delta_s4 = s4_b - s4_a
+        delta_s3 = s3_b - s3_a
+        delta_s1 = s1_b - s1_a
+
+        # --- PASS 1 ---
+        rec_pass1 = np.clip((s4_a + s4_mix * delta_s4) + (s3_a + s3_mix * delta_s3) + (s1_a + s1_mix * delta_s1), 0.0, 1.0)
+        reobs_1 = self.self_reobserve_recombination(rgb_a, rgb_b, rec_pass1, path_a.name, path_b.name, out_compare_png)
+
+        # --- AUTONOMOUS SELF-CORRECTION (driven by reobs_1's own detected causal gaps!) ---
+        corrected_delta_s4 = delta_s4.copy()
+        corrected_s3 = s3_a + s3_mix * delta_s3
+        actions_taken: List[str] = []
+
+        if "LOCALIZED_S4_CHROMATIC_SPILLOVER_DETECTED" in reobs_1["detected_causal_gaps"]:
+            # Clamp localized R-B chromatic outlier shift back to global coherent atmospheric median!
+            global_med_rgb = np.median(corrected_delta_s4, axis=(0, 1), keepdims=True)
+            warm_diff = (corrected_delta_s4[:, :, 0] - corrected_delta_s4[:, :, 2])
+            med_warm = float(np.median(warm_diff))
+            anomaly = np.abs(warm_diff - med_warm)
+            # Smooth attenuation mask where localized bleed exceeds 0.06
+            blend_to_global = np.clip((anomaly - 0.04) / 0.14, 0.0, 0.92)[:, :, None]
+            corrected_delta_s4 = (1.0 - blend_to_global) * corrected_delta_s4 + blend_to_global * global_med_rgb
+            actions_taken.append("clamped_localized_s4_chromatic_bleed_to_global_atmosphere")
+
+        if "S4_MACRO_ENV_SHIFTED_WITHOUT_S3_OBJECT_PHYSICAL_RESPONSE" in reobs_1["detected_causal_gaps"]:
+            # Couple S4 storm energy into real S3 meso wave displacement & surface agitation (lower 55% harbor water/shore!)
+            h, w, _ = corrected_s3.shape
+            storm_strength = min(1.0, float(reobs_1["s4_env_shift"]) * 4.0)
+            ys = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
+            xs = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
+            water_weight = np.clip((ys - 0.38) / 0.25, 0.0, 1.0)  # smooth ramp over harbor/water region
+            # Wave-shear horizontal displacement driven by S4 storm load
+            shift_px = np.round(water_weight * storm_strength * 3.5 * np.sin(ys * 28.0 + xs * 12.0)).astype(np.int32)
+            col_idx = np.clip(np.arange(w)[None, :] + shift_px, 0, w - 1)
+            row_idx = np.arange(h)[:, None]
+            warped_s3 = corrected_s3[row_idx, col_idx]
+            # Blend S3 wave displacement + heightened storm contrast along water edges
+            corrected_s3 = (1.0 - 0.65 * water_weight[:, :, None]) * corrected_s3 + (0.65 * water_weight[:, :, None]) * (warped_s3 * 1.45 + 0.35 * delta_s3)
+            actions_taken.append("coupled_s4_storm_load_into_s3_wave_displacement_and_agitation")
+
+        rec_pass2 = np.clip((s4_a + s4_mix * corrected_delta_s4) + corrected_s3 + (s1_a + s1_mix * delta_s1), 0.0, 1.0)
+        self.save_rgb_png(ffmpeg, np.concatenate([rec_pass1, rec_pass2], axis=1), out_compare_png)
+
+        # --- PASS 2 RE-VERIFICATION ---
+        reobs_2 = self.self_reobserve_recombination(rgb_a, rgb_b, rec_pass2, path_a.name, path_b.name, out_compare_png)
+
+        max_bleed_1 = reobs_1["unintended_bleed_regions"][0]["anomaly_mag"] if reobs_1["unintended_bleed_regions"] else 0.0
+        max_bleed_2 = reobs_2["unintended_bleed_regions"][0]["anomaly_mag"] if reobs_2["unintended_bleed_regions"] else 0.0
+
+        return {
+            "compare_png": str(out_compare_png),
+            "actions_taken": actions_taken,
+            "pass1_gaps": reobs_1["detected_causal_gaps"],
+            "pass2_gaps": reobs_2["detected_causal_gaps"],
+            "pass1_max_bleed": max_bleed_1,
+            "pass2_max_bleed": max_bleed_2,
+            "bleed_reduced": max_bleed_2 < max_bleed_1,
+            "pass1_s3_shift": reobs_1["s3_form_shift"],
+            "pass2_s3_shift": reobs_2["s3_form_shift"],
+            "s4_s3_gap_closed": "S4_MACRO_ENV_SHIFTED_WITHOUT_S3_OBJECT_PHYSICAL_RESPONSE" not in reobs_2["detected_causal_gaps"],
+            "pass1_reobs": reobs_1,
+            "pass2_reobs": reobs_2,
+        }
+
+
+def run_self_correction_closed_loop_proof() -> Dict[str, Any]:
+    assets_w = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "aaa_world"
+    out_png = ROOT_DIR / "data" / "open_sandbox" / "self_corrected_multiscale_harbor.png"
+    recomb = MultiScaleHypersphereRecombiner()
+    return recomb.self_correct_and_reverify(
+        path_a=assets_w / "harbor_day.jpg",
+        path_b=assets_w / "harbor_winter_war.jpg",
+        out_compare_png=out_png,
+    )
 
 
 def run_multiscale_hypersphere_recombination_proof() -> Dict[str, Any]:

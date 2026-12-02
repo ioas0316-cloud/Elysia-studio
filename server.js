@@ -6329,6 +6329,15 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { status: 'error', message: 'vr_rotor_world.html not found' });
     }
 
+    if (method === 'GET' && pathname === '/api/vr-rotor-world/self-corrected.png') {
+      const p = path.join(ROOT_DIR, 'data', 'open_sandbox', 'self_corrected_multiscale_harbor.png');
+      if (fs.existsSync(p)) {
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+        return res.end(fs.readFileSync(p));
+      }
+      return sendJson(res, 404, { status: 'error', message: 'self_corrected_multiscale_harbor.png not generated yet' });
+    }
+
     if (pathname.startsWith('/api/vr-rotor-world/')) {
       const action = pathname.slice('/api/vr-rotor-world/'.length);
       try {

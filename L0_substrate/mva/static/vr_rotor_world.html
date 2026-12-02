@@ -110,6 +110,7 @@
     <div id="controls-bar">
       <button id="btn-play">▶ 실시간 루프 시작</button>
       <button id="btn-step">1틱 전개</button>
+      <button id="btn-recombine" style="border-color:var(--warn);color:var(--warn)">✦ 자기재조합·자가수정</button>
       <label style="font-size:12px;color:var(--muted)">S4 로터
         <input id="sl-solar" type="range" min="0" max="6.28" step="0.05" value="0.25" />
       </label>
@@ -138,6 +139,12 @@
       <h3>감각신경 주소망 · 하드웨어 계층 (복사 0)</h3>
       <div id="hw-box" style="font-size:12px;color:var(--muted);line-height:1.6"></div>
       <div id="mem-box" style="margin-top:6px;font-size:11px;color:var(--accent)"></div>
+    </div>
+
+    <div class="card" id="recomb-card" style="display:none">
+      <h3>자기 재관측 · 자가수정 비교 (Pass 1 → Pass 2)</h3>
+      <img id="recomb-img" style="width:100%;border-radius:6px;border:1px solid var(--border);margin-bottom:6px" alt="Pass1 vs Pass2" />
+      <div id="recomb-info" style="font-size:11px;color:var(--muted);line-height:1.5"></div>
     </div>
 
     <div class="card" style="flex:1">
@@ -274,6 +281,24 @@ stage.addEventListener('click', async (ev) => {
 });
 
 document.getElementById('btn-step').onclick = async () => render(await api('tick', { dt: 1.0 }));
+document.getElementById('btn-recombine').onclick = async () => {
+  const btn = document.getElementById('btn-recombine');
+  btn.textContent = '⏳ 자가수정 실행 중...';
+  try {
+    const res = await api('self_recombine', {});
+    if (res && res.self_correction) {
+      const sc = res.self_correction;
+      document.getElementById('recomb-card').style.display = 'block';
+      document.getElementById('recomb-img').src = '/api/vr-rotor-world/self-corrected.png?t=' + Date.now();
+      document.getElementById('recomb-info').innerHTML =
+        `누출 감소: <b>${sc.pass1_max_bleed} → ${sc.pass2_max_bleed}</b> (${sc.bleed_reduced ? '개선됨' : '유지'})<br/>` +
+        `S3 물리반응: <b>${sc.pass1_s3_shift} → ${sc.pass2_s3_shift}</b> (S4→S3 공백 닫힘: <b>${sc.s4_s3_gap_closed}</b>)<br/>` +
+        `수행: ${(sc.actions_taken || []).join(', ')}`;
+    }
+  } finally {
+    btn.textContent = '✦ 자기재조합·자가수정';
+  }
+};
 document.getElementById('btn-play').onclick = () => {
   running = !running;
   document.getElementById('btn-play').textContent = running ? '⏸ 일시정지' : '▶ 실시간 루프 시작';

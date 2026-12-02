@@ -2880,6 +2880,24 @@ def test_multiscale_hypersphere_recombination_and_imitation() -> None:
     )
 
 
+def test_closed_self_correction_loop_and_reverify() -> None:
+    from pathlib import Path
+    from core.physics.causal_fractal_rotor import run_self_correction_closed_loop_proof
+
+    rep = run_self_correction_closed_loop_proof()
+    assert Path(rep["compare_png"]).exists() and Path(rep["compare_png"]).stat().st_size > 20_000
+    assert rep["bleed_reduced"] is True
+    assert rep["pass2_max_bleed"] < rep["pass1_max_bleed"]
+    assert "LOCALIZED_S4_CHROMATIC_SPILLOVER_DETECTED" in rep["pass1_gaps"]
+    assert "LOCALIZED_S4_CHROMATIC_SPILLOVER_DETECTED" not in rep["pass2_gaps"]
+    assert rep["pass2_s3_shift"] > rep["pass1_s3_shift"]
+    print(
+        f"[PASS] SelfCorrectionClosedLoop (bleed={rep['pass1_max_bleed']}->{rep['pass2_max_bleed']}, "
+        f"s3_shift={rep['pass1_s3_shift']}->{rep['pass2_s3_shift']}, "
+        f"gaps={len(rep['pass1_gaps'])}->{len(rep['pass2_gaps'])})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2938,6 +2956,7 @@ def main() -> int:
     test_universal_bottom_up_associative_rotor_process()
     test_complex_heterogeneous_multimodal_fractal_unfolding()
     test_multiscale_hypersphere_recombination_and_imitation()
+    test_closed_self_correction_loop_and_reverify()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 

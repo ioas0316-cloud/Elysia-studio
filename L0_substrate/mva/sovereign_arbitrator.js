@@ -368,6 +368,14 @@ function createSovereignArbitrator({ rootDir, pythonBin, l1ScaleRotor }) {
     'orchestration',
     'scale_rotor_video_flow_engine.py'
   );
+  // Canonical unified Scale-Fractal Causal Rotor core (AGENTS.md §8)
+  const canonicalUnifiedCoreScript = path.join(
+    rootDir,
+    'L1_causal_field',
+    'core',
+    'physics',
+    'causal_fractal_rotor.py'
+  );
   const gameWorldVideoRotorScript = path.join(
     rootDir,
     'L1_causal_field',
@@ -2225,6 +2233,7 @@ function createSovereignArbitrator({ rootDir, pythonBin, l1ScaleRotor }) {
   return {
     getSnapshot,
     executeTurn,
+    canonicalUnifiedCoreScript,
   };
 }
 
