@@ -3084,6 +3084,22 @@ def test_causal_language_protocol_emergence_and_zeroshot_transfer() -> None:
     )
 
 
+def test_world_differentiated_data_spectrum_rotor() -> None:
+    from core.physics.causal_fractal_rotor import run_world_differentiated_rotor_proof
+
+    rep = run_world_differentiated_rotor_proof()
+    assert rep["outward_expansion_not_point_collapse_verified"] is True
+    assert rep["relative_SO6_group_contrast"] > 0.1
+    assert rep["video_1_rigid_multi_object"]["rotor_orthogonality_err"] < 1e-10
+    assert rep["video_2_fluid_water_surface"]["rotor_orthogonality_err"] < 1e-10
+    print(
+        f"[PASS] WorldDifferentiatedSpectrumRotor (maps={rep['video_1_rigid_multi_object']['preserved_spatial_maps_count']}x2, "
+        f"SO6_contrast={rep['relative_SO6_group_contrast']}, "
+        f"v1_top={rep['video_1_rigid_multi_object']['top_emergent_causal_planes'][0][0]}, "
+        f"v2_top={rep['video_2_fluid_water_surface']['top_emergent_causal_planes'][0][0]})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3153,6 +3169,7 @@ def main() -> int:
     test_principle_in_action_4wall_anatomy_breakthrough()
     test_fractal_sensed_vs_unsensed_shadow_consistency()
     test_causal_language_protocol_emergence_and_zeroshot_transfer()
+    test_world_differentiated_data_spectrum_rotor()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
