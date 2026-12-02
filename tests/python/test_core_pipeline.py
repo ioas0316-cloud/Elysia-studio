@@ -3012,6 +3012,24 @@ def test_autopoietic_meta_learning_how_to_learn() -> None:
     )
 
 
+def test_fractal_world_scale_lightning_network() -> None:
+    from core.physics.causal_fractal_rotor import run_fractal_world_scale_network_proof
+
+    rep = run_fractal_world_scale_network_proof()
+    assert rep["initial_scales"] == 6
+    assert rep["final_scales"] == 7
+    assert rep["upward_S0_to_S5_ignition"]["S5_world_shift_from_S0_hw"] > 0.1
+    assert rep["downward_S5_to_S0_ignition"]["S0_hw_modulated_by_S5_science"] > 0.1
+    assert rep["dynamic_scale_expansion"]["expanded"] is True
+    assert rep["upward_S0_to_S5_ignition"]["elapsed_us"] < 5000.0
+    print(
+        f"[PASS] FractalWorldScaleLightning (scales={rep['initial_scales']}->{rep['final_scales']}, "
+        f"up_S0->S5={rep['upward_S0_to_S5_ignition']['elapsed_us']}us, "
+        f"down_S5->S0={rep['downward_S5_to_S0_ignition']['elapsed_us']}us, "
+        f"wiki={rep['live_wikipedia_grounded']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3077,6 +3095,7 @@ def main() -> int:
     test_unified_vmem_blueprint_protocol()
     test_lightning_neural_protocol_simultaneous_ignition()
     test_autopoietic_meta_learning_how_to_learn()
+    test_fractal_world_scale_lightning_network()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
