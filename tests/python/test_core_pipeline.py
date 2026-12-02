@@ -2914,6 +2914,28 @@ def test_host_ssd_and_hardware_dataflow_rotor() -> None:
     )
 
 
+def test_recursive_cross_info_cascade_depth3() -> None:
+    from core.physics.causal_fractal_rotor import run_cross_info_cascade_proof
+
+    rep = run_cross_info_cascade_proof(include_host_apps=False)
+    assert rep["max_cascade_depth"] == 3
+    assert rep["total_cascade_nodes"] == 9
+    assert rep["cross_reify_synapses_persisted"] == 8
+    lin = rep["cascade_lineage"]
+    assert lin["D1_VRAM_STREAMING_LAW"]["commutator_interference"] > 0.05
+    assert lin["D2_UNIFIED_HOST_PROTOCOL"]["commutator_interference"] > 0.05
+    assert lin["D2_UNIFIED_HOST_PROTOCOL"]["rotor_invertibility_err"] < 1e-12
+    assert lin["D3_ELYSIA_SELF_EVOLUTION"]["commutator_interference"] > 0.05
+    assert lin["D3_ELYSIA_SELF_EVOLUTION"]["rotor_invertibility_err"] < 1e-12
+    print(
+        f"[PASS] CrossInfoCascadeDepth3 (nodes={rep['total_cascade_nodes']}, "
+        f"syn={rep['cross_reify_synapses_persisted']}, "
+        f"comm=[D1:{lin['D1_VRAM_STREAMING_LAW']['commutator_interference']}, "
+        f"D2:{lin['D2_UNIFIED_HOST_PROTOCOL']['commutator_interference']}, "
+        f"D3:{lin['D3_ELYSIA_SELF_EVOLUTION']['commutator_interference']}])"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -2974,6 +2996,7 @@ def main() -> int:
     test_multiscale_hypersphere_recombination_and_imitation()
     test_closed_self_correction_loop_and_reverify()
     test_host_ssd_and_hardware_dataflow_rotor()
+    test_recursive_cross_info_cascade_depth3()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 

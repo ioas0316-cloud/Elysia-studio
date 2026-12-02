@@ -5243,6 +5243,210 @@ def run_host_ssd_hardware_ecosystem_scan(include_host_apps: bool = True) -> Dict
     return HostSystemScaleRotorScanner().scan_ecosystem(include_host_apps=include_host_apps)
 
 
+# =============================================================================
+# SECTION 17: RECURSIVE CROSS-INFORMATION CASCADE (A (x) B -> C, C (x) D -> E)
+# =============================================================================
+class CrossInfoCascadeEngine:
+    """
+    Unrestricted Read-Only SSD Macro Discovery + Recursive Cross-Information
+    Generation (`Depth 0 -> Depth 1 -> Depth 2 -> Depth 3+`):
+      - Discovers accessible domains across the ENTIRE host drive (no hardcoded 7-folder cap).
+      - Composes 1st-order cross-domain rotors (`A (x) B -> C`) via `CausalFractalAtlas`
+        non-commutative group composition (`R_b @ R_a`) + commutator interference.
+      - Feeds newly created Depth-1 Cross-Information Nodes BACK into another
+        cross-reification (`C (x) D -> E`, `E (x) Self -> F`) so cross-information
+        continuously breeds higher-order cross-information persisted in `SensoryNeuralAddressWeb`!
+    """
+
+    PROTECTED_OS_DIRS = {"$recycle.bin", "system volume information", "recovery", "documents and settings", "perflogs"}
+
+    def discover_drive_macro_domains(self, drive_root: Optional[Path] = None) -> Dict[str, Any]:
+        """Scans ALL accessible top-level domains across the host drive (read-only, 0 bytes modified)."""
+        root = Path(drive_root) if drive_root else (Path("C:\\") if os.name == "nt" else Path("/"))
+        domains: List[Dict[str, Any]] = []
+        try:
+            for entry in sorted(os.scandir(root), key=lambda e: e.name.lower()):
+                if not entry.is_dir(follow_symlinks=False):
+                    continue
+                if entry.name.lower() in self.PROTECTED_OS_DIRS:
+                    continue
+                sub_count = 0
+                file_count = 0
+                try:
+                    for sub in os.scandir(entry.path):
+                        if sub.is_dir(follow_symlinks=False):
+                            sub_count += 1
+                        else:
+                            file_count += 1
+                except Exception:
+                    pass
+                domains.append(
+                    {
+                        "domain": entry.name,
+                        "path": entry.path,
+                        "immediate_subdirs": sub_count,
+                        "immediate_files": file_count,
+                    }
+                )
+        except Exception:
+            pass
+        return {"drive": str(root), "accessible_top_domains": len(domains), "domains": domains}
+
+    def run_recursive_cascade(self, include_host_apps: bool = True) -> Dict[str, Any]:
+        """
+        Executes a live Depth 0 -> Depth 1 -> Depth 2 -> Depth 3 Cross-Information Cascade
+        from real host SSD, live hardware telemetry, real visual self-reobservation, and
+        Elysia's own workspace!
+        """
+        t0 = time.perf_counter()
+        scanner = HostSystemScaleRotorScanner()
+        drive_macro = self.discover_drive_macro_domains() if include_host_apps else {"drive": str(ROOT_DIR), "accessible_top_domains": 1, "domains": [{"domain": ROOT_DIR.name}]}
+        hw = scanner.sample_live_hardware_dataflow()
+
+        # Gather real Depth-0 primary rotors (no arbitrary cap when host apps enabled)
+        eco = scanner.scan_ecosystem(include_host_apps=include_host_apps)
+        apps = eco["decomposed_ecosystem"]
+
+        # Build Depth-0 real domain rotors in ONE shared CausalFractalAtlas (8D)
+        atlas = CausalFractalAtlas(initial_dim=8)
+
+        # D0_1: Massive Streaming World Rotor (from real scanned games/large media)
+        streaming_apps = [a for a in apps if a["digital_twin_tier_model"]["static_ice_foldable_pct"] >= 80.0]
+        mean_fold = float(np.mean([a["digital_twin_tier_model"]["static_ice_foldable_pct"] for a in streaming_apps])) / 100.0 if streaming_apps else 0.90
+        total_world_gb = sum(float(a["total_gb"]) for a in streaming_apps)
+        n_stream = atlas.add_node("D0_STREAMING_WORLD", f"StreamingWorld({len(streaming_apps)} apps, {total_world_gb:.1f}GB)", state=[mean_fold, 1.0 - mean_fold, 0.2, 0.1, 0.0, 0.0, 0.0, 0.0], dim=8)
+        n_stream.rotor.couple(0, 1, 0.75 * mean_fold).couple(1, 4, 0.45)
+
+        # D0_2: Live Hardware Bottleneck Rotor (VRAM / RAM / SSD real ratios)
+        vram_gb = (hw["gpu"].get("vram_total_mb", 3072.0) if hw["gpu"].get("available") else 3072.0) / 1024.0
+        ram_gb = max(1.0, hw["ram"].get("total_mb", 16384.0) / 1024.0)
+        ssd_gb = max(1.0, hw["ssd"].get("total_gb", 446.0))
+        vram_to_ssd = min(1.0, vram_gb / ssd_gb)
+        ram_to_ssd = min(1.0, ram_gb / ssd_gb)
+        n_hw = atlas.add_node("D0_HW_CEILING", f"HostHW(VRAM={vram_gb:.1f}GB, RAM={ram_gb:.1f}GB, SSD={ssd_gb:.0f}GB)", state=[vram_to_ssd, ram_to_ssd, 1.0 - ram_to_ssd, 0.5, 0.0, 0.0, 0.0, 0.0], dim=8)
+        n_hw.rotor.couple(1, 2, 0.70 * (1.0 - vram_to_ssd)).couple(2, 5, 0.50)
+
+        # D0_3: Native Compiled Engine Rotor (Blender/Git/nodejs)
+        native_apps = [a for a in apps if a["ratios"]["binary"] >= 0.45]
+        mean_bin = float(np.mean([a["ratios"]["binary"] for a in native_apps])) if native_apps else 0.75
+        n_eng = atlas.add_node("D0_NATIVE_ENGINES", f"NativeEngines({len(native_apps)} engines, bin={mean_bin:.2f})", state=[0.0, mean_bin, 0.0, 1.0 - mean_bin, 0.4, 0.0, 0.0, 0.0], dim=8)
+        n_eng.rotor.couple(2, 3, 0.65 * mean_bin).couple(3, 6, 0.40)
+
+        # D0_4: Visual Self-Reobservation Rotor (from real Pass1->Pass2 harbor self-correction)
+        sc_rep = run_self_correction_closed_loop_proof()
+        n_vis = atlas.add_node("D0_VISUAL_SELF_REOBS", f"VisualSelfReobs(bleed={sc_rep['pass1_max_bleed']}->{sc_rep['pass2_max_bleed']})", state=[0.0, 0.0, sc_rep["pass2_s3_shift"] * 10.0, 0.8, 0.3, 0.2, 0.0, 0.0], dim=8)
+        n_vis.rotor.couple(3, 4, 0.60).couple(4, 7, 0.55)
+
+        # D0_5: Elysia Self Workspace Rotor
+        elysia_app = next((a for a in apps if a["name"] == ROOT_DIR.name), apps[0])
+        n_self = atlas.add_node("D0_ELYSIA_SELF", f"ElysiaSelf({elysia_app['total_gb']}GB, fold={elysia_app['digital_twin_tier_model']['static_ice_foldable_pct']}%)", state=[0.5, 0.5, 0.3, 0.2, 0.2, 0.1, 0.1, 0.1], dim=8)
+        n_self.rotor.couple(0, 7, 0.50).couple(5, 6, 0.45)
+
+        # --- DEPTH 1: Cross-Information A (x) B -> C ---
+        d1_vram_law = atlas.reify_relation_as_node(
+            "D0_STREAMING_WORLD", "D0_HW_CEILING", "D1_VRAM_STREAMING_LAW",
+            "CrossInfo[D1]: StreamingWorld (x) HostHW -> Adaptive VRAM Slab & Fold Law",
+        )
+        comm_d1_a = n_stream.rotor.commutator_norm(n_hw.rotor)
+        recommended_vram_slab_mb = round(min(vram_gb * 1024.0 * 0.12, 256.0), 1)
+        required_fold_floor_pct = round(max(90.0, 100.0 * (1.0 - vram_gb / max(vram_gb + 1.0, total_world_gb))), 2)
+
+        d1_vis_eng = atlas.reify_relation_as_node(
+            "D0_NATIVE_ENGINES", "D0_VISUAL_SELF_REOBS", "D1_COMPILED_VISUAL_PROTOCOL",
+            "CrossInfo[D1]: NativeEngines (x) VisualSelfReobs -> Compiled Hot-S3 + Cold-S4 Protocol",
+        )
+        comm_d1_b = n_eng.rotor.commutator_norm(n_vis.rotor)
+
+        # --- DEPTH 2: Cross-Information C (x) D -> E (Cross-Info breeding NEW Cross-Info!) ---
+        d2_unified = atlas.reify_relation_as_node(
+            "D1_VRAM_STREAMING_LAW", "D1_COMPILED_VISUAL_PROTOCOL", "D2_UNIFIED_HOST_PROTOCOL",
+            "CrossInfo[D2]: VRAMStreamingLaw (x) CompiledVisualProtocol -> Unified Host-Scale Rotor OS Law",
+        )
+        comm_d2 = d1_vram_law.rotor.commutator_norm(d1_vis_eng.rotor)
+
+        # --- DEPTH 3: Meta-Cross-Reification E (x) ElysiaSelf -> F (Self-Evolution Blueprint!) ---
+        d3_self_evo = atlas.reify_relation_as_node(
+            "D2_UNIFIED_HOST_PROTOCOL", "D0_ELYSIA_SELF", "D3_ELYSIA_SELF_EVOLUTION",
+            "CrossInfo[D3]: UnifiedHostLaw (x) ElysiaSelf -> Next-Gen Self-Architecture Synthesis",
+        )
+        comm_d3 = d2_unified.rotor.commutator_norm(n_self.rotor)
+
+        # Persist entire Depth 0->3 Cross-Information Cascade into SensoryNeuralAddressWeb!
+        web = SensoryNeuralAddressWeb(
+            db_path=ROOT_DIR / "data" / "open_sandbox" / "elysia_sovereign_web.db", dim=8
+        )
+        try:
+            node_id_map: Dict[str, int] = {}
+            for nid, nd in atlas.nodes.items():
+                spec = (nd.rotor.as_ring_spectrum() + [0.0] * 8)[:8]
+                uri = f"cross_cascade://depth_{nd.depth}/{nid}"
+                web.conn.execute(
+                    """
+                    INSERT OR REPLACE INTO address_nodes
+                    (uri, name, modality, scale_depth, byte_offset, byte_length, timestamp_s, spatial_x, spatial_y, organ_group, angles_json)
+                    VALUES (?, ?, 'CROSS_INFO_CASCADE', ?, 0, ?, ?, ?, 0.0, 'meta_cascade', ?)
+                    """,
+                    (uri, nd.concept, nd.depth, len(nd.concept), time.time(), float(nd.depth), json.dumps([round(float(x), 4) for x in spec])),
+                )
+                node_id_map[nid] = int(web.conn.execute("SELECT addr_id FROM address_nodes WHERE uri = ?", (uri,)).fetchone()[0])
+
+            syn_count = 0
+            for nid, nd in atlas.nodes.items():
+                if nd.reified_from_edge:
+                    src_a, src_b = nd.reified_from_edge
+                    for child in (src_a, src_b):
+                        web.conn.execute(
+                            "INSERT OR IGNORE INTO address_synapses (src_addr_id, dst_addr_id, relation_type, weight, delta_t) VALUES (?, ?, 'CROSS_REIFY', 1.0, 0.0)",
+                            (node_id_map[child], node_id_map[nid]),
+                        )
+                        syn_count += 1
+            web.conn.commit()
+        finally:
+            web.close()
+
+        return {
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "drive_macro_discovery": {
+                "drive": drive_macro["drive"],
+                "accessible_top_domains": drive_macro["accessible_top_domains"],
+                "domain_names": [d["domain"] for d in drive_macro["domains"]],
+            },
+            "max_cascade_depth": d3_self_evo.depth,
+            "total_cascade_nodes": len(atlas.nodes),
+            "cross_reify_synapses_persisted": syn_count,
+            "cascade_lineage": {
+                "D1_VRAM_STREAMING_LAW": {
+                    "parents": list(d1_vram_law.reified_from_edge or ()),
+                    "commutator_interference": round(comm_d1_a, 5),
+                    "emergent_synthesis": {
+                        "total_streaming_world_gb": round(total_world_gb, 2),
+                        "host_vram_gb": round(vram_gb, 2),
+                        "recommended_vram_slab_mb": recommended_vram_slab_mb,
+                        "required_static_ice_fold_floor_pct": required_fold_floor_pct,
+                    },
+                },
+                "D1_COMPILED_VISUAL_PROTOCOL": {
+                    "parents": list(d1_vis_eng.reified_from_edge or ()),
+                    "commutator_interference": round(comm_d1_b, 5),
+                },
+                "D2_UNIFIED_HOST_PROTOCOL": {
+                    "parents": list(d2_unified.reified_from_edge or ()),
+                    "commutator_interference": round(comm_d2, 5),
+                    "rotor_invertibility_err": d2_unified.rotor.invertibility_error(),
+                },
+                "D3_ELYSIA_SELF_EVOLUTION": {
+                    "parents": list(d3_self_evo.reified_from_edge or ()),
+                    "commutator_interference": round(comm_d3, 5),
+                    "rotor_invertibility_err": d3_self_evo.rotor.invertibility_error(),
+                },
+            },
+        }
+
+
+def run_cross_info_cascade_proof(include_host_apps: bool = False) -> Dict[str, Any]:
+    return CrossInfoCascadeEngine().run_recursive_cascade(include_host_apps=include_host_apps)
+
+
 def run_multiscale_hypersphere_recombination_proof() -> Dict[str, Any]:
     assets_w = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "aaa_world"
     out_png = ROOT_DIR / "data" / "open_sandbox" / "recombined_multiscale_harbor.png"
