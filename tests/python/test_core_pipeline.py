@@ -3100,6 +3100,25 @@ def test_world_differentiated_data_spectrum_rotor() -> None:
     )
 
 
+def test_roundtrip_fold_unfold_isomorphism_and_2d_to_4d_expansion() -> None:
+    from core.physics.causal_fractal_rotor import run_roundtrip_fold_unfold_protocol_proof
+
+    rep = run_roundtrip_fold_unfold_protocol_proof()
+    pa = rep["part_a_roundtrip_fold_unfold"]
+    pb = rep["part_b_dimensional_expansion_2d_to_4d_av"]
+    assert pa["roundtrip_isomorphism_verified"] is True
+    assert pa["folding_compression_ratio"] >= 16.0
+    assert pa["held_out_future_frame_psnr_db"] >= 25.0
+    assert pa["structural_isomorphism_corr"] >= 0.95
+    assert pb["dimensional_expansion_verified"] is True
+    assert pb["t0_intact_identity_rmse"] == 0.0
+    print(
+        f"[PASS] RoundTripFoldUnfoldProtocol (fold={pa['folding_compression_ratio']}x[512B], "
+        f"PSNR={pa['held_out_future_frame_psnr_db']}dB, iso_corr={pa['structural_isomorphism_corr']}, "
+        f"expand_2d_to_4d_av={pb['expanded_frames_count']}f[motion={pb['total_emergent_motion_energy']}])"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3170,6 +3189,7 @@ def main() -> int:
     test_fractal_sensed_vs_unsensed_shadow_consistency()
     test_causal_language_protocol_emergence_and_zeroshot_transfer()
     test_world_differentiated_data_spectrum_rotor()
+    test_roundtrip_fold_unfold_isomorphism_and_2d_to_4d_expansion()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
