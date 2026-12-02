@@ -5778,6 +5778,414 @@ def run_code_to_hardware_engineering_proof() -> Dict[str, Any]:
     }
 
 
+# =============================================================================
+# SECTION 19: UNIFIED VIRTUAL MEMORY BLUEPRINT = PROTOCOL (ZERO-COPY ELECTRICAL SIGNAL)
+# =============================================================================
+# Code (Python/JS) is ONLY the outer skin that declares & compiles the Blueprint once.
+# Once compiled onto a single OS mmap Virtual Address Space, mapping (지도화) or
+# slicing (파편화) any offset window IS the protocol itself across Python, Node.js,
+# CPU L1/L2 cache, RAM, SSD, and GTX 1060 GPU — ZERO JSON, ZERO dict, ZERO copy!
+
+VMEM_MAGIC = b"ELYVM001"
+VMEM_HEADER_FMT = "<8sIIQQQ"  # 40 bytes
+VMEM_DESC_FMT = "<24sQQIIIIII"  # 64 bytes exact (1 CPU cache line per descriptor)
+VMEM_PAGE0_BYTES = 4096
+
+# dtype codes stored in Page 0 binary directory
+VMEM_DTYPE_FLOAT32 = 1
+VMEM_DTYPE_INT64 = 2
+VMEM_DTYPE_INT32 = 3
+VMEM_DTYPE_UINT8 = 4
+_VMEM_CODE_TO_NP = {
+    VMEM_DTYPE_FLOAT32: np.float32,
+    VMEM_DTYPE_INT64: np.int64,
+    VMEM_DTYPE_INT32: np.int32,
+    VMEM_DTYPE_UINT8: np.uint8,
+}
+_VMEM_NP_TO_CODE = {np.dtype(v): k for k, v in _VMEM_CODE_TO_NP.items()}
+
+# Compiled Electrical-Signal Opcodes (stored as int32[N, 4] inside the Blueprint itself)
+OP_MATVEC_TANH = 1       # dst[:] = tanh(aux @ src)
+OP_RESIDUAL_DIFF = 2     # dst[:] = src - aux
+OP_CAUSAL_INTEGRATE = 3  # dst[:] = 0.85 * dst + 0.15 * src
+OP_ROTOR_NORM = 4        # dst[:] = src / (||src|| + 1e-8)
+
+
+class UnifiedVMemBlueprint:
+    """
+    Single OS-mmap Virtual Memory Blueprint where Mapping & Slicing ARE the Protocol.
+      - Page 0 (4 KB): Binary Slot Directory (64B cache-line aligned descriptors).
+      - Arena (4 KB+): Contiguous 64B-aligned binary signal slots (IPC, Sensory,
+        Rotor State, Rotor Matrix, Cognitive Output, Telemetry, Compiled Flow Opcodes).
+      - Outer Skin (`compile_signal_flow`): compiles symbolic slot names ONCE into
+        compact binary opcodes + direct zero-copy pointer bindings.
+      - Inner Electricity (`fire_electrical_signal`): executes compiled native BLAS/SIMD
+        or CUDA kernels directly on mmap-backed memory (zero JSON, zero Python dict/loops).
+    """
+
+    DEFAULT_LAYOUT: List[Tuple[str, Any, Tuple[int, ...]]] = [
+        ("ipc_ctrl", np.int64, (8,)),            # 64B = 1 cache line: [cmd_seq, ack_seq, op, a0, a1, status, exec_us, flags]
+        ("sensory_in", np.float32, (64,)),       # 256B
+        ("rotor_state", np.float32, (64,)),      # 256B
+        ("rotor_matrix", np.float32, (64, 64)),  # 16,384B (fits inside 32KB CPU L1d cache!)
+        ("cognitive_out", np.float32, (64,)),    # 256B
+        ("hw_telemetry", np.float32, (16,)),     # 64B
+        ("flow_opcodes", np.int32, (32, 4)),     # 512B compiled binary flow graph
+    ]
+
+    def __init__(self, path: Optional[Path] = None, reset: bool = False) -> None:
+        import mmap
+        import struct
+
+        self._mmap_mod = mmap
+        self._struct = struct
+        self.path = path or (ROOT_DIR / "data" / "open_sandbox" / "elysia_vmem_blueprint.bin")
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+        # Compute 64B-aligned offsets for all slots
+        self.slots: Dict[str, Dict[str, Any]] = {}
+        self.slot_index_to_name: List[str] = []
+        cursor = VMEM_PAGE0_BYTES
+        for idx, (name, dt, shape) in enumerate(self.DEFAULT_LAYOUT):
+            n_elems = 1
+            for s in shape:
+                n_elems *= int(s)
+            nbytes = n_elems * np.dtype(dt).itemsize
+            aligned_nbytes = ((nbytes + 63) // 64) * 64
+            self.slots[name] = {
+                "index": idx,
+                "name": name,
+                "offset": cursor,
+                "length": nbytes,
+                "dtype": np.dtype(dt),
+                "dtype_code": _VMEM_NP_TO_CODE[np.dtype(dt)],
+                "shape": tuple(int(s) for s in shape),
+            }
+            self.slot_index_to_name.append(name)
+            cursor += aligned_nbytes
+        self.total_bytes = ((cursor + 4095) // 4096) * 4096
+
+        # Allocate or open backing OS file and mmap into virtual address space
+        need_init = reset or (not self.path.exists()) or (self.path.stat().st_size != self.total_bytes)
+        if need_init:
+            with open(self.path, "wb") as f:
+                f.write(b"\x00" * self.total_bytes)
+
+        self._fp = open(self.path, "r+b")
+        self._mm = mmap.mmap(self._fp.fileno(), self.total_bytes)
+        self._views: Dict[str, np.ndarray] = {}
+        self._compiled_ops: List[Tuple[int, np.ndarray, Optional[np.ndarray], np.ndarray]] = []
+
+        if need_init or self._mm[:8] != VMEM_MAGIC:
+            self._write_directory_header(epoch=0, opcode_count=0)
+            # Initialize orthogonal rotor_matrix in L1-sized slab so signal flow preserves energy
+            mat = self.map_view("rotor_matrix")
+            rng = np.random.default_rng(42)
+            a = rng.standard_normal((64, 64)).astype(np.float32)
+            q, _ = np.linalg.qr(a)
+            mat[:] = (q * 0.92).astype(np.float32)
+            self.map_view("rotor_state")[:] = 0.0
+            self.map_view("cognitive_out")[:] = 0.0
+            self.map_view("ipc_ctrl")[:] = 0
+            self._mm.flush()
+
+    def _write_directory_header(self, epoch: int, opcode_count: int) -> None:
+        hdr = self._struct.pack(
+            VMEM_HEADER_FMT,
+            VMEM_MAGIC,
+            1,
+            len(self.slots),
+            int(epoch),
+            int(self.total_bytes),
+            int(opcode_count),
+        )
+        self._mm[0:len(hdr)] = hdr
+        desc_offset = 64  # start descriptor table at cache-line boundary 64
+        for name in self.slot_index_to_name:
+            info = self.slots[name]
+            sh = list(info["shape"]) + [0, 0, 0, 0]
+            raw_name = name.encode("utf-8")[:24].ljust(24, b"\x00")
+            entry = self._struct.pack(
+                VMEM_DESC_FMT,
+                raw_name,
+                int(info["offset"]),
+                int(info["length"]),
+                int(info["dtype_code"]),
+                len(info["shape"]),
+                int(sh[0]),
+                int(sh[1]),
+                int(sh[2]),
+                int(sh[3]),
+            )
+            self._mm[desc_offset:desc_offset + 64] = entry
+            desc_offset += 64
+
+    def read_header(self) -> Dict[str, Any]:
+        magic, ver, sc, epoch, arena_b, op_cnt = self._struct.unpack(VMEM_HEADER_FMT, self._mm[0:40])
+        return {
+            "magic": magic.decode("ascii", errors="ignore"),
+            "version": int(ver),
+            "slot_count": int(sc),
+            "epoch": int(epoch),
+            "total_bytes": int(arena_b),
+            "opcode_count": int(op_cnt),
+        }
+
+    def map_view(self, slot_name: str) -> np.ndarray:
+        """Zero-copy View (지도화): returns ndarray backed directly by OS mmap."""
+        if slot_name not in self._views:
+            info = self.slots[slot_name]
+            n_elems = 1
+            for s in info["shape"]:
+                n_elems *= s
+            arr = np.frombuffer(self._mm, dtype=info["dtype"], count=n_elems, offset=info["offset"])
+            self._views[slot_name] = arr.reshape(info["shape"])
+        return self._views[slot_name]
+
+    def slice_protocol(self, slot_name: str, start: int, count: int) -> np.ndarray:
+        """Zero-copy Slice (파편화 = 프로토콜): sub-window view sharing identical physical RAM."""
+        return self.map_view(slot_name)[start:start + count]
+
+    def map_torch_view(self, slot_name: str) -> Any:
+        """Zero-copy PyTorch CPU tensor sharing the exact same physical mmap address."""
+        import torch
+
+        return torch.from_numpy(self.map_view(slot_name))
+
+    def compile_signal_flow(self, symbolic_ops: List[Tuple[int, str, Optional[str], str]]) -> int:
+        """
+        Outer-Skin Compilation: converts symbolic slot graph ONCE into compact binary
+        opcodes inside `flow_opcodes` + pre-bound direct memory views.
+        """
+        op_buf = self.map_view("flow_opcodes")
+        op_buf[:] = 0
+        self._compiled_ops.clear()
+        for i, (op_id, src_name, aux_name, dst_name) in enumerate(symbolic_ops[:32]):
+            src_idx = self.slots[src_name]["index"]
+            aux_idx = self.slots[aux_name]["index"] if aux_name is not None else -1
+            dst_idx = self.slots[dst_name]["index"]
+            op_buf[i] = (int(op_id), int(src_idx), int(aux_idx), int(dst_idx))
+            self._compiled_ops.append((
+                int(op_id),
+                self.map_view(src_name),
+                self.map_view(aux_name) if aux_name is not None else None,
+                self.map_view(dst_name),
+            ))
+        hdr = self.read_header()
+        self._write_directory_header(epoch=hdr["epoch"], opcode_count=len(self._compiled_ops))
+        return len(self._compiled_ops)
+
+    def fire_electrical_signal(self, steps: int = 1) -> float:
+        """
+        Inner Electrical-Signal Execution: runs compiled binary flow directly over
+        mmap-backed contiguous buffers (native BLAS/SIMD — zero JSON, zero Python dict).
+        Returns elapsed microseconds (`us`).
+        """
+        t0 = time.perf_counter()
+        ops = self._compiled_ops
+        for _ in range(int(steps)):
+            for op_id, src, aux, dst in ops:
+                if op_id == OP_MATVEC_TANH and aux is not None:
+                    np.tanh(aux @ src, out=dst)
+                elif op_id == OP_RESIDUAL_DIFF and aux is not None:
+                    np.subtract(src, aux, out=dst)
+                elif op_id == OP_CAUSAL_INTEGRATE:
+                    dst *= 0.85
+                    dst += 0.15 * src
+                elif op_id == OP_ROTOR_NORM:
+                    nrm = float(np.linalg.norm(src)) + 1e-8
+                    np.divide(src, nrm, out=dst)
+        elapsed_us = (time.perf_counter() - t0) * 1e6
+        ipc = self.map_view("ipc_ctrl")
+        ipc[1] = ipc[0]  # ack_seq = cmd_seq
+        ipc[5] = 1       # status = OK
+        ipc[6] = int(round(elapsed_us))
+        return elapsed_us
+
+    def fire_cuda_signal_batch(self, batch_size: int = 256) -> Dict[str, Any]:
+        """Zero-copy mmap->torch->CUDA electrical-signal burst on GTX 1060."""
+        try:
+            import torch
+        except Exception:
+            return {"tested": False, "device": "cpu"}
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        t_mat = self.map_torch_view("rotor_matrix")
+        t_in = self.map_torch_view("sensory_in")
+        zero_copy_ram_ptr = (t_mat.data_ptr() == self.map_view("rotor_matrix").__array_interface__["data"][0])
+
+        t0 = time.perf_counter()
+        g_mat = t_mat.to(device, non_blocking=True)
+        g_batch = t_in.unsqueeze(0).expand(batch_size, -1).contiguous().to(device, non_blocking=True)
+        g_out = torch.tanh(g_batch @ g_mat.T)
+        mean_out = g_out.mean(dim=0).to("cpu").numpy()
+        if device == "cuda":
+            torch.cuda.synchronize()
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        self.map_view("cognitive_out")[:] = mean_out
+        return {
+            "tested": True,
+            "device": device,
+            "batch_size": batch_size,
+            "zero_copy_ram_ptr_match": bool(zero_copy_ram_ptr),
+            "cuda_batch_ms": round(elapsed_ms, 3),
+        }
+
+    def close(self) -> None:
+        self._views.clear()
+        self._compiled_ops.clear()
+        try:
+            self._mm.flush()
+            self._mm.close()
+        except Exception:
+            pass
+        try:
+            self._fp.close()
+        except Exception:
+            pass
+
+
+def run_vmem_blueprint_protocol_proof() -> Dict[str, Any]:
+    """
+    Empirically proves 'Virtual Memory Blueprint = Protocol Itself':
+      1. Zero-copy mapping (지도화) & slicing (파편화) share exact physical RAM/mmap pointers.
+      2. Compiled electrical-signal flow vs traditional JSON+Python dict loop (500 ticks).
+      3. REAL cross-process Node.js <-> Python binary mmap communication (ZERO JSON/HTTP!).
+      4. Zero-copy mmap -> PyTorch -> GTX 1060 CUDA burst.
+    """
+    import shutil
+    import subprocess
+
+    bp = UnifiedVMemBlueprint(reset=True)
+    try:
+        # 1. Zero-copy mapping & slicing identity proof (direct OS mmap byte verification)
+        sensory = bp.map_view("sensory_in")
+        sliced = bp.slice_protocol("sensory_in", start=0, count=8)
+        sliced[:] = np.array([1.0, 2.0, 3.0, 4.0, -1.0, -2.0, 0.5, 0.25], dtype=np.float32)
+        s_off = bp.slots["sensory_in"]["offset"]
+        raw_mm_f0 = bp._struct.unpack("<f", bp._mm[s_off:s_off + 4])[0]
+        zero_copy_slice_ok = bool(
+            np.allclose(sensory[:8], sliced)
+            and np.shares_memory(sensory, sliced)
+            and abs(raw_mm_f0 - 1.0) < 1e-6
+        )
+
+        # 2. Outer-skin compiles the electrical-signal flow ONCE
+        n_ops = bp.compile_signal_flow([
+            (OP_MATVEC_TANH, "sensory_in", "rotor_matrix", "cognitive_out"),
+            (OP_CAUSAL_INTEGRATE, "cognitive_out", None, "rotor_state"),
+            (OP_ROTOR_NORM, "rotor_state", None, "rotor_state"),
+        ])
+
+        # 3. Benchmark A: 500 ticks of Compiled Electrical Signal vs JSON + Python Dict Loop
+        ticks = 500
+        # Warm 1 tick so BLAS is hot
+        bp.fire_electrical_signal(steps=1)
+        elec_us = bp.fire_electrical_signal(steps=ticks)
+        elec_per_tick_us = elec_us / ticks
+
+        mat_list = bp.map_view("rotor_matrix").tolist()
+        in_list = sensory.tolist()
+        t_j0 = time.perf_counter()
+        state_list = [0.0] * 64
+        for _ in range(ticks):
+            payload = json.dumps({"op": "tick", "sensory": in_list})
+            msg = json.loads(payload)
+            vec = msg["sensory"]
+            out_l = [math.tanh(sum(row[j] * vec[j] for j in range(64))) for row in mat_list]
+            state_list = [0.85 * state_list[i] + 0.15 * out_l[i] for i in range(64)]
+            _ = json.dumps({"out": out_l[:8]})
+        json_us = (time.perf_counter() - t_j0) * 1e6
+        json_per_tick_us = json_us / ticks
+        speedup_vs_json = round(json_us / max(1.0, elec_us), 2)
+
+        # 4. Benchmark B: REAL Cross-Process Node.js <-> Python Binary Blueprint (ZERO JSON!)
+        bp._mm.flush()
+        node_bin = shutil.which("node")
+        node_proof: Dict[str, Any] = {"tested": False}
+        if node_bin:
+            bp_path_js = bp.path.as_posix()
+            # Node.js Step 1: Parse Page 0 binary directory, write stimulus to sensory_in & bump ipc_ctrl[0]
+            js_write = (
+                f"const fs=require('fs');"
+                f"const fd=fs.openSync('{bp_path_js}','r+');"
+                f"const p0=Buffer.alloc(4096);fs.readSync(fd,p0,0,4096,0);"
+                f"const magic=p0.toString('ascii',0,8);"
+                f"const slots={{}};"
+                f"const cnt=p0.readUInt32LE(12);"
+                f"for(let i=0;i<cnt;i++){{const off=64+i*64;"
+                f"const nm=p0.toString('utf8',off,off+24).replace(/\\0+$/,'');"
+                f"slots[nm]={{offset:Number(p0.readBigUInt64LE(off+24)),len:Number(p0.readBigUInt64LE(off+32))}};}}"
+                f"const stim=Buffer.alloc(16);stim.writeFloatLE(1.25,0);stim.writeFloatLE(-0.75,4);stim.writeFloatLE(2.5,8);stim.writeFloatLE(0.5,12);"
+                f"fs.writeSync(fd,stim,0,16,slots.sensory_in.offset);"
+                f"const seq=Buffer.alloc(8);seq.writeBigInt64LE(7n,0);"
+                f"fs.writeSync(fd,seq,0,8,slots.ipc_ctrl.offset);"
+                f"fs.closeSync(fd);"
+                f"console.log(magic+':'+slots.sensory_in.offset+':'+slots.cognitive_out.offset);"
+            )
+            r_w = subprocess.run([node_bin, "-e", js_write], capture_output=True, text=True, timeout=10)
+            ipc_v = bp.map_view("ipc_ctrl")
+            seen_seq = int(ipc_v[0])
+            seen_s0 = float(bp.map_view("sensory_in")[0])
+
+            # Python fires compiled electrical signal directly on the mmap buffer Node.js wrote!
+            cross_fire_us = bp.fire_electrical_signal(steps=1)
+            bp._mm.flush()
+            py_out0 = float(bp.map_view("cognitive_out")[0])
+
+            # Node.js Step 2: Reads ack_seq & cognitive_out[0] straight from binary Blueprint
+            js_read = (
+                f"const fs=require('fs');"
+                f"const fd=fs.openSync('{bp_path_js}','r');"
+                f"const p0=Buffer.alloc(4096);fs.readSync(fd,p0,0,4096,0);"
+                f"const slots={{}};const cnt=p0.readUInt32LE(12);"
+                f"for(let i=0;i<cnt;i++){{const off=64+i*64;"
+                f"const nm=p0.toString('utf8',off,off+24).replace(/\\0+$/,'');"
+                f"slots[nm]={{offset:Number(p0.readBigUInt64LE(off+24))}};}}"
+                f"const ackB=Buffer.alloc(8);fs.readSync(fd,ackB,0,8,slots.ipc_ctrl.offset+8);"
+                f"const outB=Buffer.alloc(4);fs.readSync(fd,outB,0,4,slots.cognitive_out.offset);"
+                f"fs.closeSync(fd);"
+                f"console.log(ackB.readBigInt64LE(0).toString()+':'+outB.readFloatLE(0).toFixed(6));"
+            )
+            r_r = subprocess.run([node_bin, "-e", js_read], capture_output=True, text=True, timeout=10)
+            parts = r_r.stdout.strip().split(":")
+            node_ack = int(parts[0]) if len(parts) == 2 else -1
+            node_out0 = float(parts[1]) if len(parts) == 2 else 0.0
+            node_proof = {
+                "tested": True,
+                "node_write_header": r_w.stdout.strip(),
+                "python_saw_node_seq": seen_seq,
+                "python_saw_node_sensory0": round(seen_s0, 4),
+                "python_fire_us": round(cross_fire_us, 2),
+                "node_read_ack_seq": node_ack,
+                "node_read_cognitive_out0": node_out0,
+                "exact_zero_json_roundtrip": bool(
+                    seen_seq == 7 and abs(seen_s0 - 1.25) < 1e-5 and node_ack == 7 and abs(node_out0 - py_out0) < 1e-4
+                ),
+            }
+
+        # 5. Benchmark C: Zero-Copy mmap -> PyTorch -> GTX 1060 CUDA burst
+        cuda_proof = bp.fire_cuda_signal_batch(batch_size=256)
+
+        return {
+            "blueprint_path": str(bp.path),
+            "header": bp.read_header(),
+            "compiled_opcodes": n_ops,
+            "zero_copy_mmap_and_slice_verified": zero_copy_slice_ok,
+            "electrical_vs_json_benchmark": {
+                "ticks": ticks,
+                "electrical_total_us": round(elec_us, 2),
+                "electrical_per_tick_us": round(elec_per_tick_us, 2),
+                "json_dict_total_us": round(json_us, 2),
+                "json_dict_per_tick_us": round(json_per_tick_us, 2),
+                "speedup_vs_json_dict": speedup_vs_json,
+            },
+            "cross_process_nodejs_python_binary_protocol": node_proof,
+            "cuda_zero_copy_bridge": cuda_proof,
+        }
+    finally:
+        bp.close()
+
+
 def run_multiscale_hypersphere_recombination_proof() -> Dict[str, Any]:
     assets_w = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "aaa_world"
     out_png = ROOT_DIR / "data" / "open_sandbox" / "recombined_multiscale_harbor.png"

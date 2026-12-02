@@ -6329,6 +6329,64 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { status: 'error', message: 'vr_rotor_world.html not found' });
     }
 
+    if (method === 'GET' && pathname === '/api/vmem-blueprint/status') {
+      const bpPath = path.join(ROOT_DIR, 'data', 'open_sandbox', 'elysia_vmem_blueprint.bin');
+      if (!fs.existsSync(bpPath)) {
+        return sendJson(res, 404, { status: 'missing', path: bpPath });
+      }
+      try {
+        const fd = fs.openSync(bpPath, 'r');
+        try {
+          const p0 = Buffer.alloc(4096);
+          fs.readSync(fd, p0, 0, 4096, 0);
+          const magic = p0.toString('ascii', 0, 8);
+          const version = p0.readUInt32LE(8);
+          const slotCount = p0.readUInt32LE(12);
+          const epoch = Number(p0.readBigUInt64LE(16));
+          const totalBytes = Number(p0.readBigUInt64LE(24));
+          const opcodeCount = Number(p0.readBigUInt64LE(32));
+          const slots = {};
+          for (let i = 0; i < slotCount && i < 60; i++) {
+            const off = 64 + i * 64;
+            const nm = p0.toString('utf8', off, off + 24).replace(/\0+$/, '');
+            slots[nm] = {
+              offset: Number(p0.readBigUInt64LE(off + 24)),
+              length: Number(p0.readBigUInt64LE(off + 32)),
+              dtype_code: p0.readUInt32LE(off + 40),
+            };
+          }
+          const ipcBuf = Buffer.alloc(64);
+          if (slots.ipc_ctrl) fs.readSync(fd, ipcBuf, 0, 64, slots.ipc_ctrl.offset);
+          const outBuf = Buffer.alloc(32);
+          if (slots.cognitive_out) fs.readSync(fd, outBuf, 0, 32, slots.cognitive_out.offset);
+          const cognitiveSample = [];
+          for (let i = 0; i < 8; i++) cognitiveSample.push(Number(outBuf.readFloatLE(i * 4).toFixed(6)));
+          return sendJson(res, 200, {
+            status: 'ok',
+            protocol: 'ELYVM001_ZERO_JSON_BINARY_MMAP',
+            magic,
+            version,
+            slot_count: slotCount,
+            epoch,
+            total_bytes: totalBytes,
+            opcode_count: opcodeCount,
+            ipc_ctrl: {
+              cmd_seq: Number(ipcBuf.readBigInt64LE(0)),
+              ack_seq: Number(ipcBuf.readBigInt64LE(8)),
+              status: Number(ipcBuf.readBigInt64LE(40)),
+              exec_us: Number(ipcBuf.readBigInt64LE(48)),
+            },
+            cognitive_out_head8: cognitiveSample,
+            slots,
+          });
+        } finally {
+          fs.closeSync(fd);
+        }
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
+    }
+
     if (method === 'GET' && pathname === '/api/vr-rotor-world/self-corrected.png') {
       const p = path.join(ROOT_DIR, 'data', 'open_sandbox', 'self_corrected_multiscale_harbor.png');
       if (fs.existsSync(p)) {

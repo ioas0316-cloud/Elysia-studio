@@ -2956,6 +2956,30 @@ def test_code_to_hardware_engineering_knowledge_and_proof() -> None:
     )
 
 
+def test_unified_vmem_blueprint_protocol() -> None:
+    from core.physics.causal_fractal_rotor import run_vmem_blueprint_protocol_proof
+
+    rep = run_vmem_blueprint_protocol_proof()
+    assert rep["header"]["magic"] == "ELYVM001"
+    assert rep["compiled_opcodes"] == 3
+    assert rep["zero_copy_mmap_and_slice_verified"] is True
+    bench = rep["electrical_vs_json_benchmark"]
+    assert bench["speedup_vs_json_dict"] >= 5.0
+    assert bench["electrical_per_tick_us"] < bench["json_dict_per_tick_us"]
+    np_ipc = rep["cross_process_nodejs_python_binary_protocol"]
+    if np_ipc.get("tested"):
+        assert np_ipc["exact_zero_json_roundtrip"] is True
+    cuda_b = rep["cuda_zero_copy_bridge"]
+    if cuda_b.get("tested"):
+        assert cuda_b["zero_copy_ram_ptr_match"] is True
+    print(
+        f"[PASS] UnifiedVMemBlueprintProtocol (elec={bench['electrical_per_tick_us']}us/tick vs "
+        f"json={bench['json_dict_per_tick_us']}us [{bench['speedup_vs_json_dict']}x], "
+        f"node_py_zero_json={np_ipc.get('exact_zero_json_roundtrip')}, "
+        f"cuda_ptr_match={cuda_b.get('zero_copy_ram_ptr_match')})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3018,6 +3042,7 @@ def main() -> int:
     test_host_ssd_and_hardware_dataflow_rotor()
     test_recursive_cross_info_cascade_depth3()
     test_code_to_hardware_engineering_knowledge_and_proof()
+    test_unified_vmem_blueprint_protocol()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
