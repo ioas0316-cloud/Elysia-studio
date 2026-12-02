@@ -3137,6 +3137,25 @@ def test_top_level_language_causal_map_known_vs_unknown() -> None:
     )
 
 
+def test_sovereign_living_loop_unknown_growth_and_human_inquiry() -> None:
+    from core.physics.causal_fractal_rotor import run_sovereign_living_human_inquiry_proof
+
+    rep = run_sovereign_living_human_inquiry_proof()
+    assert rep["all_3_pillars_verified"] is True
+    p1 = rep["pillar_1_unknown_to_known_self_growth"]
+    p2 = rep["pillar_2_continuous_living_heartbeats"]
+    p3 = rep["pillar_3_human_constitution_inquiry"]
+    assert p1["before_inquiry"]["known_ratio"] == 0.0
+    assert p1["after_self_promotion"]["known_ratio"] == 1.0
+    assert p3["empirically_highest_configuration"] == "TRIAD_BODY_MIND_HEART"
+    assert len(p2) == 2 and p2[-1]["folded_stable_scales"] >= 5
+    print(
+        f"[PASS] SovereignLivingLoop (unknown->known=0.0->1.0[4_concepts], "
+        f"hb={p2[-1]['elapsed_ms']}ms, human_triad={p3['ablation_trials']['TRIAD_BODY_MIND_HEART']['coupled_wholeness_score']} "
+        f"vs no_heart={p3['ablation_trials']['BODY_PLUS_MIND_NO_HEART']['coupled_wholeness_score']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3209,6 +3228,7 @@ def main() -> int:
     test_world_differentiated_data_spectrum_rotor()
     test_roundtrip_fold_unfold_isomorphism_and_2d_to_4d_expansion()
     test_top_level_language_causal_map_known_vs_unknown()
+    test_sovereign_living_loop_unknown_growth_and_human_inquiry()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
