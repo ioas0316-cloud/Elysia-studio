@@ -3702,6 +3702,82 @@ class ElysiaSovereignCore:
         if op == "self_recombine":
             rep = run_self_correction_closed_loop_proof()
             return {"status": "ok", "op": "self_recombine", "self_correction": rep}
+        if op == "code_hw_audit":
+            rep = run_code_to_hardware_engineering_proof()
+            return {"status": "ok", "op": "code_hw_audit", "report": rep}
+        if op == "eval_tests":
+            import contextlib
+            import importlib
+            import importlib.util
+            import io
+            import traceback
+
+            t_all = time.perf_counter()
+            test_file = Path(str(cmd.get("test_file") or (ROOT_DIR / "tests" / "python" / "test_core_pipeline.py")))
+            test_names = list(cmd.get("test_names") or [])
+            reload_mods = list(cmd.get("reload_modules") or [])
+            reloaded: List[str] = []
+            captured_out = io.StringIO()
+            with contextlib.redirect_stdout(captured_out):
+                for mod_name in reload_mods:
+                    if mod_name in sys.modules:
+                        try:
+                            importlib.reload(sys.modules[mod_name])
+                            reloaded.append(mod_name)
+                        except Exception:
+                            pass
+
+                # Load or reuse the test module directly inside the warm RAM/CUDA process
+                mod_key = "_elysia_resident_test_mod"
+                mtime = test_file.stat().st_mtime if test_file.exists() else 0.0
+                cached_mtime = getattr(self, "_resident_test_mtime", -1.0)
+                if mod_key not in sys.modules or mtime != cached_mtime or reloaded:
+                    spec = importlib.util.spec_from_file_location(mod_key, str(test_file))
+                    if spec is None or spec.loader is None:
+                        return {"status": "error", "error": f"Cannot load test module: {test_file}"}
+                    tmod = importlib.util.module_from_spec(spec)
+                    sys.modules[mod_key] = tmod
+                    spec.loader.exec_module(tmod)
+                    self._resident_test_mtime = mtime
+                else:
+                    tmod = sys.modules[mod_key]
+
+                results: List[Dict[str, Any]] = []
+                failed = 0
+                for tname in test_names:
+                    fn = getattr(tmod, tname, None)
+                    t0 = time.perf_counter()
+                    if not callable(fn):
+                        failed += 1
+                        results.append({"name": tname, "passed": False, "elapsed_ms": 0.0, "error": "not_found"})
+                        continue
+                    try:
+                        fn()
+                        results.append({
+                            "name": tname,
+                            "passed": True,
+                            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                        })
+                    except Exception as exc:
+                        failed += 1
+                        results.append({
+                            "name": tname,
+                            "passed": False,
+                            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                            "error": f"{type(exc).__name__}: {exc}",
+                            "traceback": traceback.format_exc()[-600:],
+                        })
+            return {
+                "status": "ok" if failed == 0 else "failed",
+                "op": "eval_tests",
+                "exit_code": 0 if failed == 0 else 1,
+                "device": self.parallel_tensor.device,
+                "reloaded_modules": reloaded,
+                "executed": len(results),
+                "failed": failed,
+                "total_elapsed_ms": round((time.perf_counter() - t_all) * 1000.0, 2),
+                "results": results,
+            }
         return self.step_tick(dt=float(cmd.get("dt", 1.0)))
 
 
