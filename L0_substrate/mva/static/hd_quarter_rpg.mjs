@@ -12,12 +12,20 @@
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d', { alpha: false });
+// Logical scale-invariant coordinate space (always 1376x768) while backing buffer scales HD -> FHD -> 4K UHD!
 const W = 1376;
 const H = 768;
-canvas.width = W;
-canvas.height = H;
+let renderScaleTier = 'hd';
+let backingW = 1376;
+let backingH = 768;
+canvas.width = backingW;
+canvas.height = backingH;
 
 const selStage = document.getElementById('selStage');
+const selScale = document.getElementById('selScale');
+const inputWorldIntent = document.getElementById('inputWorldIntent');
+const btnElysiaGenWorld = document.getElementById('btnElysiaGenWorld');
+const resBadge = document.getElementById('resBadge');
 const sliderSolar = document.getElementById('sliderSolar');
 const valSolar = document.getElementById('valSolar');
 const btnAutoDay = document.getElementById('btnAutoDay');
@@ -682,8 +690,27 @@ function stepPhysics(dt) {
 // ---------------------------------------------------------------------------
 // 5. Native HD 1376x768 Renderer + S4 Spectral Optical Atmosphere & Dynamic Torch
 // ---------------------------------------------------------------------------
+function applyGraphicsScaleTier(tier) {
+  const map = {
+    hd: { w: 1376, h: 768, label: 'Native HD 1376×768' },
+    fhd: { w: 1920, h: 1080, label: 'FHD 1920×1080 (Scale-Rotor)' },
+    '4k': { w: 3840, h: 2160, label: '4K UHD 3840×2160 (Scale-Rotor)' },
+  };
+  const cfg = map[tier] || map.hd;
+  renderScaleTier = tier;
+  backingW = cfg.w;
+  backingH = cfg.h;
+  canvas.width = backingW;
+  canvas.height = backingH;
+  if (resBadge) resBadge.textContent = `${cfg.label} · 자율 에셋 탐색/생성`;
+  const firstResLine = document.querySelector('#telemetryBox div');
+  if (firstResLine) firstResLine.textContent = `RES: ${backingW}×${backingH} (${tier.toUpperCase()})`;
+  wakeTemporal(600, 60);
+}
+
 function renderScene() {
   ctx.save();
+  ctx.setTransform(backingW / W, 0, 0, backingH / H, 0, 0);
   if (screenShake > 0.4) {
     ctx.translate((Math.random() - 0.5) * screenShake * 2, (Math.random() - 0.5) * screenShake * 2);
   }
@@ -932,6 +959,54 @@ selStage.addEventListener('change', () => {
   const opt = selStage.options[selStage.selectedIndex];
   loadStageByUrl(selStage.value, opt ? opt.textContent : 'stage');
 });
+if (selScale) {
+  selScale.addEventListener('change', () => {
+    applyGraphicsScaleTier(selScale.value);
+    txtElysiaLine.textContent = `그래픽 스케일 전환: ${backingW}×${backingH} (${renderScaleTier.toUpperCase()})`;
+  });
+}
+if (btnElysiaGenWorld) {
+  btnElysiaGenWorld.addEventListener('click', async () => {
+    const intent = inputWorldIntent ? inputWorldIntent.value.trim() : '';
+    btnElysiaGenWorld.disabled = true;
+    btnElysiaGenWorld.textContent = `엘리시아 ${renderScaleTier.toUpperCase()} 생성 중…`;
+    txtElysiaLine.textContent = `엘리시아가 인지 스케일로터로 새 ${renderScaleTier.toUpperCase()} 월드를 스스로 생성 중…`;
+    showBanner(`ELYSIA GENERATING ${renderScaleTier.toUpperCase()} WORLD…`, 3500);
+    try {
+      const r = await fetch('/api/hd-rpg/elysia-generate-world', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target_scale: renderScaleTier, intent }),
+      });
+      const d = await r.json();
+      const rep = d && d.report;
+      if (rep && rep.url) {
+        const opt = document.createElement('option');
+        opt.value = rep.url;
+        opt.textContent = `${rep.stage_title} (${rep.resolution}, ${rep.file_kb}KB)`;
+        selStage.insertBefore(opt, selStage.firstChild);
+        selStage.value = rep.url;
+        if (typeof rep.derived_solar_elev === 'number') {
+          solarElev = rep.derived_solar_elev;
+          sliderSolar.value = solarElev;
+          valSolar.textContent = `${solarElev}°`;
+          updateSolarAudio(solarElev);
+        }
+        loadStageByUrl(rep.url, rep.stage_title);
+        setPortraitMood('warm_smile');
+        showBanner(`새 ${rep.scale_tier} 월드 생성 완료 (${rep.generation_ms}ms)`, 1800);
+        txtElysiaLine.textContent = `엘리시아 자율 생성: ${rep.structure_donor} × ${rep.atmosphere_donor} (${rep.resolution}, 태양 ${rep.derived_solar_elev}°)`;
+      } else {
+        txtElysiaLine.textContent = '월드 생성 응답 오류';
+      }
+    } catch (_) {
+      txtElysiaLine.textContent = '엘리시아 월드 생성 호출 실패';
+    } finally {
+      btnElysiaGenWorld.disabled = false;
+      btnElysiaGenWorld.textContent = '엘리시아 자율 월드 생성';
+    }
+  });
+}
 sliderSolar.addEventListener('input', () => {
   solarElev = Number(sliderSolar.value);
   valSolar.textContent = `${solarElev}°`;

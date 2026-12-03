@@ -221,7 +221,14 @@
         <span id="resBadge">Native HD 1376×768 · 자율 에셋 탐색</span>
       </div>
       <div class="controls">
-        <select id="selStage" class="ctrl" title="엘리시아가 자율 탐색한 HD 스테이지"></select>
+        <select id="selStage" class="ctrl" title="엘리시아가 자율 탐색·생성한 HD/4K 스테이지"></select>
+        <select id="selScale" class="ctrl" title="스케일로터 그래픽 해상도 (HD 기본 ~ 4K UHD)">
+          <option value="hd" selected>그래픽: HD (1376×768 기본)</option>
+          <option value="fhd">그래픽: FHD (1920×1080)</option>
+          <option value="4k">그래픽: 4K UHD (3840×2160)</option>
+        </select>
+        <input id="inputWorldIntent" class="ctrl" type="text" placeholder="월드 구상(예: 겨울 항구, 야간 사막) — 비우면 자율" style="width:185px;cursor:text;" />
+        <button id="btnElysiaGenWorld" class="ctrl active" type="button" style="border-color:#fbbf24;color:#fde047;">엘리시아 자율 월드 생성</button>
         <label class="slider-wrap">
           태양고도
           <input id="sliderSolar" type="range" min="-5" max="70" step="1" value="58" style="width:76px;accent-color:#fbbf24;" />
