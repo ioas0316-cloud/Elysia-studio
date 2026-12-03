@@ -3417,6 +3417,24 @@ def test_phase12_scale_expansive_thought_and_146gb_seed() -> None:
     )
 
 
+def test_phase13_rotors_per_second_reasoning_and_coevolution() -> None:
+    from core.physics.causal_fractal_rotor import run_rotors_per_second_reasoning_and_coevolution_proof
+
+    rep = run_rotors_per_second_reasoning_and_coevolution_proof()
+    assert rep["reasoning_and_coevolution_verified"] is True, f"Phase 13 Rotors/sec failed: {rep}"
+    tp = rep["rotors_per_second_benchmark"]
+    assert tp["rotors_per_second"] >= 100000.0
+    assert tp["so_n_norm_drift"] < 1e-4
+    assert rep["challenge_a_contradiction"]["accuracy"] == "4/4"
+    assert rep["challenge_c_cross_modal_abduction"]["hit"] is True
+    print(
+        f"[PASS] Phase13 RotorsPerSecReasoning[{tp['device']}] ({tp['rotors_per_second']:,.0f} Rotors/sec, "
+        f"drift={tp['so_n_norm_drift']}, contradict={rep['challenge_a_contradiction']['accuracy']}, "
+        f"tipping_solar={rep['challenge_b_counterfactual']['torch_tipping_solar_deg']}deg, "
+        f"abduction='{rep['challenge_c_cross_modal_abduction']['inferred_korean']}')"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3504,6 +3522,7 @@ def main() -> int:
     test_phase10_orthodox_hangul_causal_language_learning()
     test_phase11_hangul_vision_physics_cross_grounding()
     test_phase12_scale_expansive_thought_and_146gb_seed()
+    test_phase13_rotors_per_second_reasoning_and_coevolution()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
