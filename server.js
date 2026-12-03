@@ -6442,6 +6442,15 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { status: 'error', message: 'self_corrected_multiscale_harbor.png not generated yet' });
     }
 
+    if (method === 'GET' && pathname === '/api/vr-rotor-world/fov-reprojection.png') {
+      const p = path.join(ROOT_DIR, 'data', 'open_sandbox', 'phase4_fov_scale_law_reprojection.png');
+      if (fs.existsSync(p)) {
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+        return res.end(fs.readFileSync(p));
+      }
+      return sendJson(res, 404, { status: 'error', message: 'phase4_fov_scale_law_reprojection.png not generated yet' });
+    }
+
     if (method === 'POST' && (pathname === '/api/spacetime-rotor/evaluate' || pathname === '/api/scale-rotor/observe-continuity')) {
       try {
         const body = await readJsonBody(req);

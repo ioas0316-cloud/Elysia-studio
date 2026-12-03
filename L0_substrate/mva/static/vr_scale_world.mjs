@@ -498,6 +498,72 @@ btnSaveBrain.addEventListener('click', () => {
   saveBrainState(false);
 });
 
+const btnPhase2Rotor = document.getElementById('btnPhase2Rotor');
+const btnPhase3SelfObs = document.getElementById('btnPhase3SelfObs');
+const btnPhase4Fov4D = document.getElementById('btnPhase4Fov4D');
+
+if (btnPhase2Rotor) {
+  btnPhase2Rotor.addEventListener('click', async () => {
+    setNotice('L1 Phase 2 제약 궤적 간섭 로터(패링·빗맞음·보행/비행) 실측 중…', 4000);
+    try {
+      const r = await fetch('/api/vr-rotor-world/trajectory_interference', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const d = await r.json();
+      const rep = d && d.report;
+      if (rep && rep.phase2_triadic_verified) {
+        const ta = rep.track_a_wuthering_combat_interference;
+        const cal = rep.track_b_azur_locomotion_and_flight.real_video_visual_calibration;
+        setNotice(
+          `P2 실증 완료 · 패링 감속 ${ta.clean_parry.hitstop_time_dilation}x · 빗맞음 cos=${ta.off_axis_glancing_deflection.incidence_cos} · 실영상 보정 ${cal.initial_rmse}→${cal.calibrated_rmse}`,
+          6000
+        );
+      }
+    } catch (_) {
+      setNotice('P2 간섭 로터 호출 실패', 3500, true);
+    }
+  });
+}
+
+if (btnPhase3SelfObs) {
+  btnPhase3SelfObs.addEventListener('click', async () => {
+    setNotice('L1 Phase 3 자기관측(M0→M3) · 선제 예측 · LLM 정류기 실측 중…', 4000);
+    try {
+      const r = await fetch('/api/vr-rotor-world/self_observe_rectify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const d = await r.json();
+      const rep = d && d.report;
+      if (rep && rep.phase3_verified) {
+        const lr = rep.llm_phase_rectifier;
+        const pr = rep.embodied_time_phase_anticipation.step3_preemptive;
+        setNotice(
+          `P3 실증 완료 · 애니100m=Merge / 현실100m=Isolate · 선제예측 ${pr.predicted_next_friction}[${pr.triggered_phase_op}] · LLM정류 ${lr.merged_accepted_count}통과/${lr.isolated_rejected_count}차단`,
+          6000
+        );
+      }
+    } catch (_) {
+      setNotice('P3 자기관측 호출 실패', 3500, true);
+    }
+  });
+}
+
+if (btnPhase4Fov4D) {
+  btnPhase4Fov4D.addEventListener('click', async () => {
+    setNotice('L1 Phase 4 광각110°↔게임70°↔망원35° 4D 시야각 투영 실측 중…', 4000);
+    try {
+      const r = await fetch('/api/vr-rotor-world/fov_scale_project', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const d = await r.json();
+      const rep = d && d.report;
+      if (rep && rep.phase4_fov_scale_law_verified) {
+        const p = rep.parallax_shift_110deg;
+        setNotice(
+          `P4 실증 완료 · 근경시차 ${p.near_parallax_px}px > 원경 ${p.far_parallax_px}px · 왕복 ${rep.roundtrip_70_85_70_psnr_db}dB · ${rep.reprojection_frame_ms}ms/f (/api/vr-rotor-world/fov-reprojection.png)`,
+          6500
+        );
+      }
+    } catch (_) {
+      setNotice('P4 4D 시야각 투영 호출 실패', 3500, true);
+    }
+  });
+}
+
 // Main Live Loop
 let lastStepAt = 0;
 let lastUiAt = 0;
