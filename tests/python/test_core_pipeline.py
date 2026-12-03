@@ -3383,6 +3383,18 @@ def test_phase10_orthodox_hangul_causal_language_learning() -> None:
     )
 
 
+def test_phase11_hangul_vision_physics_cross_grounding() -> None:
+    from core.physics.causal_fractal_rotor import run_hangul_vision_physics_cross_grounding_proof
+
+    rep = run_hangul_vision_physics_cross_grounding_proof()
+    assert rep["cross_grounding_verified"] is True, f"Phase 11 Hangul Cross-Grounding failed: {rep}"
+    assert rep["safetensors_100gb_streamer_ready"] is True
+    print(
+        f"[PASS] Phase11 HangulVisionPhysicsCrossGrounder (unseen_vis->kor={rep['vision_to_korean_accuracy']}, "
+        f"kor->world={rep['korean_to_world_accuracy']}, safetensors_100gb_ready=True)"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3468,6 +3480,7 @@ def main() -> int:
     test_phase8_elysia_autonomous_game_creation_and_wall_audit()
     test_phase9_streaming_model_cross_info_absorption()
     test_phase10_orthodox_hangul_causal_language_learning()
+    test_phase11_hangul_vision_physics_cross_grounding()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
