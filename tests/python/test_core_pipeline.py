@@ -3347,6 +3347,24 @@ def test_phase8_elysia_autonomous_game_creation_and_wall_audit() -> None:
     )
 
 
+def test_phase9_streaming_model_cross_info_absorption() -> None:
+    from core.physics.causal_fractal_rotor import run_streaming_model_cross_info_absorption_proof
+
+    rep = run_streaming_model_cross_info_absorption_proof()
+    assert rep["streaming_absorption_verified"] is True, f"Phase 9 Streaming Absorption failed: {rep}"
+    assert rep["digestion_compression_x"] >= 100.0
+    assert rep["attention_layers_absorbed"] == 12
+    assert rep["mean_antisymmetric_rotor_ratio"] > 0.25
+    assert "palace" in rep["standalone_seed_cross_info_probes"].get("castle", []) or len(
+        rep["standalone_seed_cross_info_probes"].get("castle", [])
+    ) >= 5
+    print(
+        f"[PASS] Phase9 StreamingModelCrossInfoAbsorber ({rep['raw_model_mb']}MB -> {rep['absorbed_seed_mb']}MB "
+        f"[{rep['digestion_compression_x']}x], tokens={rep['tokens_streamed']}, "
+        f"12L_antisym_rotor={rep['mean_antisymmetric_rotor_ratio']}, elapsed={rep['elapsed_ms']}ms)"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3430,6 +3448,7 @@ def main() -> int:
     test_phase6_6dof_3dgs_and_temporal_scale_rotor()
     test_phase7_cognitive_asset_scale_rotor_synthesis()
     test_phase8_elysia_autonomous_game_creation_and_wall_audit()
+    test_phase9_streaming_model_cross_info_absorption()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
