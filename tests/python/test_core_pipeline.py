@@ -3365,6 +3365,24 @@ def test_phase9_streaming_model_cross_info_absorption() -> None:
     )
 
 
+def test_phase10_orthodox_hangul_causal_language_learning() -> None:
+    from core.physics.causal_fractal_rotor import run_orthodox_hangul_causal_learning_proof
+
+    rep = run_orthodox_hangul_causal_learning_proof()
+    assert rep["orthodox_korean_verified"] is True, f"Phase 10 Orthodox Korean failed: {rep}"
+    s01 = rep["s0_s1_phonetic_contrast"]
+    s2 = rep["s2_corpus_reading"]
+    assert s01["contrast_detected"] is True
+    assert s01["josa_harmony_check"] == ["빛은", "바다는"]
+    assert s2["unique_korean_stems"] >= 80
+    assert s2["causal_triples_extracted"] >= 20
+    print(
+        f"[PASS] Phase10 OrthodoxHangulLearner (반짝={s01['반짝반짝_yang_yin']}/번쩍={s01['번쩍번쩍_yang_yin']}, "
+        f"josa={s01['josa_harmony_check']}, stems={s2['unique_korean_stems']}, "
+        f"triples={s2['causal_triples_extracted']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3449,6 +3467,7 @@ def main() -> int:
     test_phase7_cognitive_asset_scale_rotor_synthesis()
     test_phase8_elysia_autonomous_game_creation_and_wall_audit()
     test_phase9_streaming_model_cross_info_absorption()
+    test_phase10_orthodox_hangul_causal_language_learning()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
