@@ -3285,7 +3285,10 @@ def test_scale_world_object_and_map_separator() -> None:
 
 
 def test_phase6_6dof_3dgs_and_temporal_scale_rotor() -> None:
-    from core.physics.causal_fractal_rotor import run_6dof_3dgs_and_temporal_scale_rotor_proof
+    from core.physics.causal_fractal_rotor import (
+        run_6dof_3dgs_and_temporal_scale_rotor_proof,
+        run_anisotropic_vs_scale_rotor_3dgs_benchmark,
+    )
 
     rep = run_6dof_3dgs_and_temporal_scale_rotor_proof()
     assert rep["phase6_6dof_and_temporal_verified"] is True, f"Phase 6 6-DoF/Temporal failed: {rep}"
@@ -3296,11 +3299,20 @@ def test_phase6_6dof_3dgs_and_temporal_scale_rotor() -> None:
     assert views["aerial_45deg"]["geometry_coverage_pct"] >= 50.0
     assert temp["gpu_compute_saved_pct_vs_fixed_60fps"] >= 70.0
     assert temp["collision_roi_reexpanded_hz"] >= 240.0
+
+    bench = run_anisotropic_vs_scale_rotor_3dgs_benchmark()
+    assert bench["benchmark_verified"] is True, f"Phase 6 3DGS efficiency benchmark failed: {bench}"
+    ma = bench["method_a_fixed_3x3_point"]
+    mb = bench["method_b_uniform_anisotropic_3dgs"]
+    mc = bench["method_c_scale_rotor_folded_3dgs"]
+    assert mb["interior_hole_rate_pct"] < ma["interior_hole_rate_pct"] * 0.1
+    assert mc["primitives"] < mb["primitives"]
     print(
         f"[PASS] Phase6 MultiView3DGSCityAndTemporalRotor (pts={rep['total_3d_gaussians']}, "
         f"back180={views['back_180deg']['geometry_coverage_pct']}%/{views['back_180deg']['render_ms']}ms, "
         f"temporal_saved={temp['gpu_compute_saved_pct_vs_fixed_60fps']}%, "
-        f"impact_roi={temp['collision_roi_reexpanded_hz']}Hz)"
+        f"aniso_holes={ma['interior_hole_rate_pct']}%->{mb['interior_hole_rate_pct']}%/{mb['render_ms']}ms, "
+        f"folded={mc['primitives']}pts/{mc['render_ms']}ms)"
     )
 
 
