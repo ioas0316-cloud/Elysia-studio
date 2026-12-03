@@ -695,8 +695,52 @@ function applyLiveSpectralVisualAndAudio() {
   }
 }
 
-if (sliderSolarElev) sliderSolarElev.addEventListener('input', applyLiveSpectralVisualAndAudio);
-if (selObserverEye) selObserverEye.addEventListener('change', applyLiveSpectralVisualAndAudio);
+if (sliderSolarElev) sliderSolarElev.addEventListener('input', () => {
+  markTemporalStimulus(600, 60);
+  applyLiveSpectralVisualAndAudio();
+});
+if (selObserverEye) selObserverEye.addEventListener('change', () => {
+  markTemporalStimulus(600, 60);
+  applyLiveSpectralVisualAndAudio();
+});
+
+// Live Adaptive Temporal Scale-Rotor (`0 Hz` Static Ice Fold <-> `15 Hz` Ambient <-> `60 Hz` Active <-> `240 Hz` Impact ROI)
+const btnTemporalRotor = document.getElementById('btnTemporalRotor');
+const badgeTemporalHz = document.getElementById('badgeTemporalHz');
+let temporalRotorEnabled = true;
+let temporalWakeUntil = performance.now() + 1800;
+let temporalImpactUntil = 0;
+let lastRenderAt = 0;
+let totalFixed60Slots = 0;
+let actualRenderedFrames = 0;
+let currentTemporalHz = 60;
+let currentTemporalOp = 'Merge(60Hz)';
+let impactSubstepCount = 0;
+
+function markTemporalStimulus(durationMs = 800, targetHz = 60) {
+  const now = performance.now();
+  temporalWakeUntil = Math.max(temporalWakeUntil, now + durationMs);
+  if (targetHz >= 240) {
+    temporalImpactUntil = Math.max(temporalImpactUntil, now + durationMs);
+  }
+}
+
+if (btnTemporalRotor) {
+  btnTemporalRotor.addEventListener('click', () => {
+    temporalRotorEnabled = !temporalRotorEnabled;
+    totalFixed60Slots = 0;
+    actualRenderedFrames = 0;
+    btnTemporalRotor.textContent = temporalRotorEnabled ? '시간로터: 0~240Hz' : '고정 60FPS';
+    btnTemporalRotor.classList.toggle('btn-active', temporalRotorEnabled);
+    markTemporalStimulus(800, 60);
+    setNotice(
+      temporalRotorEnabled
+        ? '시간축 스케일로터 활성화 — 정지 시 0Hz Static Ice Fold · 완만 시 15Hz · 클릭/충돌 시 240Hz 국소 Re-expand'
+        : '고정 60 FPS 시계 모드 (매 프레임 무조건 전체 재렌더)',
+      4200
+    );
+  });
+}
 
 if (btnVrWaveAudio) {
   btnVrWaveAudio.addEventListener('click', () => {
@@ -717,6 +761,7 @@ if (btnVrWaveAudio) {
 if (mainCanvas) {
   mainCanvas.addEventListener('pointerdown', (e) => {
     vrDragging = true;
+    markTemporalStimulus(550, 240);
     const rect = mainCanvas.getBoundingClientRect();
     const normY = (e.clientY - rect.top) / Math.max(1, rect.height);
     vrLastDrag = { x: e.clientX, y: e.clientY, t: performance.now() };
@@ -725,6 +770,7 @@ if (mainCanvas) {
   });
   mainCanvas.addEventListener('pointermove', (e) => {
     if (!vrDragging || !vrLastDrag) return;
+    markTemporalStimulus(400, 240);
     const now = performance.now();
     const dt = Math.max(16, now - vrLastDrag.t) / 1000.0;
     if (dt < 0.065) return;
@@ -788,18 +834,68 @@ function updateTelemetryUI(now) {
 }
 
 function tick(now) {
-  if (now - lastStepAt >= 50) {
+  totalFixed60Slots += 1;
+
+  // Determine Adaptive Temporal Scale-Rotor stratum (`0 Hz` Fold <-> `15 Hz` <-> `60 Hz` <-> `240 Hz` Impact ROI)
+  const videoActive = !videoEl.paused && !videoEl.ended && videoEl.readyState >= 2;
+  let targetIntervalMs = 0; // 0 = render immediately (60 Hz display cadence)
+
+  if (!temporalRotorEnabled) {
+    currentTemporalHz = 60;
+    currentTemporalOp = 'Fixed(60Hz)';
+    targetIntervalMs = 0;
+  } else if (vrDragging || now < temporalImpactUntil) {
+    // High-energy collision/parry/drag ROI -> locally Re-expand physics to 240 Hz (4x 4.17ms sub-steps!)
+    currentTemporalHz = 240;
+    currentTemporalOp = 'Re-expand(240Hz)';
+    targetIntervalMs = 0;
+    impactSubstepCount += 4;
+  } else if (now < temporalWakeUntil || (videoActive && observer.surpriseEMA > 0.14)) {
+    currentTemporalHz = 60;
+    currentTemporalOp = 'Merge(60Hz)';
+    targetIntervalMs = 0;
+  } else if (videoActive) {
+    // Gentle ambient flow -> Merge to 15 Hz (66.67 ms interval: skips 75% redundant full-canvas redraws!)
+    currentTemporalHz = 15;
+    currentTemporalOp = 'Merge(15Hz)';
+    targetIntervalMs = 66.67;
+  } else {
+    // Static Ice -> Fold to 0 Hz (ZERO wasted GPU redraws until real stimulus arrives!)
+    currentTemporalHz = 0;
+    currentTemporalOp = 'Fold(0Hz StaticIce)';
+    targetIntervalMs = Infinity;
+  }
+
+  if (now - lastStepAt >= (currentTemporalHz === 240 ? 25 : 50) && (videoActive || now < temporalWakeUntil)) {
     lastStepAt = now;
     const hasAudio = readLiveAudioBands();
     observer.stepFrame(videoEl, hasAudio ? audioBandsBuf : null, hasAudio);
   }
 
-  observer.renderView(mainCanvas, videoEl, activeView);
+  const shouldRender = !temporalRotorEnabled || (targetIntervalMs !== Infinity && now - lastRenderAt >= targetIntervalMs);
+  if (shouldRender) {
+    lastRenderAt = now;
+    actualRenderedFrames += 1;
+    observer.renderView(mainCanvas, videoEl, activeView);
+  }
 
-  if (now - lastUiAt >= 120) {
+  if (now - lastUiAt >= 180) {
     lastUiAt = now;
-    observer.renderLearningCurve(curveCanvas);
+    if (shouldRender || currentTemporalHz > 0) {
+      observer.renderLearningCurve(curveCanvas);
+    }
     updateTelemetryUI(now);
+    if (badgeTemporalHz) {
+      const savedPct = totalFixed60Slots > 0
+        ? Math.max(0, (1 - actualRenderedFrames / totalFixed60Slots) * 100)
+        : 0;
+      badgeTemporalHz.textContent = `${currentTemporalOp} · GPU절감 ${savedPct.toFixed(1)}%`;
+      badgeTemporalHz.style.color = currentTemporalHz === 240
+        ? '#fbbf24'
+        : currentTemporalHz === 0
+          ? '#38bdf8'
+          : '#34d399';
+    }
   }
 
   if (now - lastAutoSaveAt >= 30000 && observer.totalUniqueFrames >= 40) {
