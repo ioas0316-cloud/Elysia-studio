@@ -3215,6 +3215,22 @@ def test_phase3_recursive_self_observation_and_llm_rectifier() -> None:
     )
 
 
+def test_phase4_camera_fov_scale_law_4d_reprojection() -> None:
+    from core.physics.causal_fractal_rotor import run_phase4_fov_scale_law_4d_proof
+
+    rep = run_phase4_fov_scale_law_4d_proof()
+    assert rep["phase4_fov_scale_law_verified"] is True
+    assert rep["within_60fps_budget"] is True
+    assert rep["roundtrip_70_85_70_psnr_db"] >= 24.0
+    ms = rep["parallax_shift_110deg"]
+    assert ms["near_parallax_px"] > ms["far_parallax_px"] * 1.5
+    print(
+        f"[PASS] Phase4CameraFOVScaleLaw4D (near={ms['near_parallax_px']}px > far={ms['far_parallax_px']}px, "
+        f"zoom110->35={rep['wide110_to_tele35']['focal_magnification_ratio']}x, "
+        f"rt_PSNR={rep['roundtrip_70_85_70_psnr_db']}dB, frame={rep['reprojection_frame_ms']}ms[<16.67ms])"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3291,6 +3307,7 @@ def main() -> int:
     test_l0_l1_unified_observation_protocol_bridge()
     test_phase2_constrained_trajectory_interference_rotor()
     test_phase3_recursive_self_observation_and_llm_rectifier()
+    test_phase4_camera_fov_scale_law_4d_reprojection()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
