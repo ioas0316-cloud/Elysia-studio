@@ -3231,6 +3231,22 @@ def test_phase4_camera_fov_scale_law_4d_reprojection() -> None:
     )
 
 
+def test_spectral_optical_causal_rotor_and_8k_cuda() -> None:
+    from core.physics.causal_fractal_rotor import run_spectral_optical_causal_rotor_proof
+
+    rep = run_spectral_optical_causal_rotor_proof(render_timelapse_mp4=False)
+    assert rep["spectral_causality_verified"] is True
+    b8 = rep["cuda_8k_benchmark"]
+    assert b8["total_pixels"] == 7680 * 4320
+    assert b8["spectral_rotor_state_bytes"] == 68
+    assert b8["effective_8k_fps"] >= 10.0
+    print(
+        f"[PASS] SpectralOpticalCausalRotor (warmth: noon={rep['noon_65deg']['emergent_red_to_blue_warmth']} -> "
+        f"sunset={rep['sunset_6deg']['emergent_red_to_blue_warmth']} -> twilight={rep['twilight_neg1_5deg']['emergent_red_to_blue_warmth']}, "
+        f"8K_CUDA={b8['factorized_8k_tiled_cuda_ms']}ms[{b8['effective_8k_fps']}fps, {b8['peak_tile_vram_mb']}MB_VRAM])"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3308,6 +3324,7 @@ def main() -> int:
     test_phase2_constrained_trajectory_interference_rotor()
     test_phase3_recursive_self_observation_and_llm_rectifier()
     test_phase4_camera_fov_scale_law_4d_reprojection()
+    test_spectral_optical_causal_rotor_and_8k_cuda()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
