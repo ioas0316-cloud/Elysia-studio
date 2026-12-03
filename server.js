@@ -6414,6 +6414,25 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (method === 'POST' && pathname === '/api/observation-protocol/sync') {
+      try {
+        const packet = await readJsonBody(req);
+        const result = await vrRotorDaemon.send({ op: 'observe_packet', packet, persist_db: true });
+        globalThis.__latestObservationProtocolState = result;
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
+    }
+
+    if (method === 'GET' && pathname === '/api/observation-protocol/state') {
+      return sendJson(res, 200, {
+        status: 'ok',
+        protocol: 'UNIFIED_OBSERVATION_PACKET_V1',
+        latest: globalThis.__latestObservationProtocolState || null,
+      });
+    }
+
     if (method === 'GET' && pathname === '/api/vr-rotor-world/self-corrected.png') {
       const p = path.join(ROOT_DIR, 'data', 'open_sandbox', 'self_corrected_multiscale_harbor.png');
       if (fs.existsSync(p)) {

@@ -329,6 +329,50 @@ async function loadSavedBrain() {
   } catch (_) {}
 }
 
+async function syncObservationProtocolToL1(brainPayload) {
+  try {
+    const profiles = (brainPayload && brainPayload.scene_profiles) || [];
+    const principles = (observer && observer.universalPrinciples) || [];
+    const splits = (observer && observer.contextSplits) || [];
+    const total = Math.max(1, profiles.length + principles.length + splits.length);
+    const packet = {
+      viewport_scale: {
+        mode: activeView || 'observe',
+        scale_depth: activeView === 'observe' ? 2 : 3,
+        focus_uv: [0.5, 0.5],
+        depth_relief: 0.65,
+        inspect_mode: activeView === 'observe' ? 0 : 2,
+      },
+      media_source: {
+        kind: 'live_web_observer',
+        label: (profiles[profiles.length - 1] && profiles[profiles.length - 1].label) || 'vr_scale_world',
+        resolution: `${mainCanvas ? mainCanvas.width : 0}x${mainCanvas ? mainCanvas.height : 0}`,
+        temporal_live: true,
+      },
+      phase_topology: {
+        fold_pct: Number(((profiles.length / total) * 100).toFixed(2)),
+        merge_pct: Number(((principles.length / total) * 100).toFixed(2)),
+        isolate_pct: Number(((splits.length / total) * 100).toFixed(2)),
+        reexpand_pct: Number((Math.max(0, 100 - ((profiles.length + principles.length + splits.length) / total) * 100)).toFixed(2)),
+        dominant_deg: Number(((principles.length * 17.5) % 180).toFixed(2)),
+      },
+      causal_context: {
+        season_phase: 0.5,
+        day_phase: 0.5,
+        layer_couplings: [0.85, 0.75, 0.65, 0.55, 0.45],
+        friction_events: splits.length,
+      },
+    };
+    const r = await fetch('/api/observation-protocol/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(packet),
+    });
+    if (r.ok) return await r.json();
+  } catch (_) {}
+  return null;
+}
+
 async function saveBrainState(silent = false) {
   try {
     const payload = observer.exportBrainState();
@@ -337,9 +381,13 @@ async function saveBrainState(silent = false) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
+    const l1Sync = await syncObservationProtocolToL1(payload);
     if (res.ok && !silent) {
+      const l1Tag = l1Sync && l1Sync.vmem_blueprint
+        ? ` · L1(${l1Sync.vmem_blueprint.magic} ${l1Sync.dominant_phase_op} ${l1Sync.vmem_blueprint.sync_elapsed_us}μs)`
+        : '';
       setNotice(
-        `이해 기억 저장 완료 (${payload.scene_profiles.length}개 환경 · 보편 원리 ${observer.universalPrinciples.length}건 보존)`,
+        `이해 기억 저장 완료 (${payload.scene_profiles.length}개 환경 · 보편 원리 ${observer.universalPrinciples.length}건 보존${l1Tag})`,
         3500
       );
     }

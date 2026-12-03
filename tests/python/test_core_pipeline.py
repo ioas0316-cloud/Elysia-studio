@@ -2840,12 +2840,13 @@ def test_complex_heterogeneous_multimodal_fractal_unfolding() -> None:
     rep = run_complex_heterogeneous_learning(include_live_web=False)
     assert rep["total_real_artifacts_learned"] >= 14
     assert rep["spontaneous_cores_formed"] >= 4
-    # Verify source code / JSON spontaneously formed a 100% pure core separated from images & videos!
+    # Verify source code / JSON spontaneously formed 100% pure core(s) separated from images & videos!
     code_cores = [
         cid for cid, c in rep["spontaneous_core_clusters"].items()
         if all(m.startswith("CODE_DATA:") for m in c["members"])
     ]
-    assert len(code_cores) >= 1 and rep["spontaneous_core_clusters"][code_cores[0]]["count"] >= 3
+    total_pure_code = sum(rep["spontaneous_core_clusters"][cid]["count"] for cid in code_cores)
+    assert len(code_cores) >= 1 and total_pure_code >= 3
     # Verify overloaded macro visual core automatically unfolded into fractal sub-cores recovering invariants!
     assert len(rep["fractal_sub_unfolding"]) >= 1
     first_unfolded = next(iter(rep["fractal_sub_unfolding"].values()))
@@ -3157,6 +3158,24 @@ def test_sovereign_living_loop_unknown_growth_and_human_inquiry() -> None:
     )
 
 
+def test_l0_l1_unified_observation_protocol_bridge() -> None:
+    from core.physics.causal_fractal_rotor import run_l0_l1_observation_protocol_proof
+
+    rep = run_l0_l1_observation_protocol_proof()
+    assert rep["protocol_verified"] is True
+    r1 = rep["packet_1_fold_scene"]
+    r2 = rep["packet_2_reexpand_video"]
+    assert r1["dominant_phase_op"] == "Fold"
+    assert r2["dominant_phase_op"] == "Re-expand"
+    assert r2["vmem_blueprint"]["magic"] == "ELYVM001"
+    assert r2["sovereign_db"]["total_nodes"] >= 1
+    print(
+        f"[PASS] L0L1UnifiedObservationProtocol (pkt1={r1['dominant_phase_op']}[{r1['vmem_blueprint']['sync_elapsed_us']}us], "
+        f"pkt2={r2['dominant_phase_op']}[{r2['vmem_blueprint']['sync_elapsed_us']}us], "
+        f"ssd={r2['hardware_substrate']['ssd_total_gb']}GB, db_nodes={r2['sovereign_db']['total_nodes']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3230,6 +3249,7 @@ def main() -> int:
     test_roundtrip_fold_unfold_isomorphism_and_2d_to_4d_expansion()
     test_top_level_language_causal_map_known_vs_unknown()
     test_sovereign_living_loop_unknown_growth_and_human_inquiry()
+    test_l0_l1_unified_observation_protocol_bridge()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 

@@ -5148,6 +5148,13 @@ class ElysiaSovereignCore:
         if op == "living_heartbeat":
             rep = run_sovereign_living_human_inquiry_proof()
             return {"status": "ok", "op": "living_heartbeat", "report": rep}
+        if op == "observe_packet":
+            bridge = getattr(self, "_obs_bridge", None)
+            if bridge is None:
+                bridge = UnifiedObservationProtocolBridge()
+                self._obs_bridge = bridge
+            pkt = cmd.get("packet") if isinstance(cmd.get("packet"), dict) else cmd
+            return bridge.sync_observation_packet(pkt, persist_db=bool(cmd.get("persist_db", True)))
         if op in ("observe_scale_continuity", "evaluate_spacetime_rotor"):
             return self.observe_scale_continuity(cmd.get("packet") or cmd)
         if op == "direct_video_rotor":
@@ -10378,6 +10385,274 @@ def run_sovereign_living_human_inquiry_proof() -> Dict[str, Any]:
         }
     finally:
         bp.close()
+
+
+# =============================================================================
+# SECTION 28: L0 WEBGL <-> L1 PYTHON UNIFIED OBSERVATION PROTOCOL BRIDGE
+# =============================================================================
+class UnifiedObservationProtocolBridge:
+    """
+    Phase 1 Bidirectional Bridge (`docs/02` ObservationPacket <-> `ELYVM001` OS mmap + SQLite):
+      Connects L0 WebGL real-media pixel topology (`Fold/Merge/Isolate/Re-expand`,
+      `dominant_deg`, `viewport_scale`, `media_source`, `causal_context`) directly into
+      L1's bottom-up hardware/fractal substrate (`UnifiedVMemBlueprint` +
+      `FractalScaleLightningNetwork` + `elysia_sovereign_web.db`), returning real
+      hardware substrate telemetry, scale tensions, and ecosystem state back to L0.
+    """
+
+    def __init__(self, blueprint_path: Optional[Path] = None) -> None:
+        self.bp = UnifiedVMemBlueprint(path=blueprint_path, reset=False)
+        self.net = FractalScaleLightningNetwork(blueprint=self.bp, dim=64, lr=0.28, bu_weight=0.72)
+        self.packet_seq: int = 0
+        self.last_response: Optional[Dict[str, Any]] = None
+
+    @staticmethod
+    def _live_host_hardware_snapshot() -> Dict[str, Any]:
+        du = shutil.disk_usage(str(ROOT_DIR))
+        ram_free_mb = 0.0
+        ram_total_mb = 0.0
+        try:
+            if sys.platform == "win32":
+                import ctypes
+
+                class _MEMSTAT(ctypes.Structure):
+                    _fields_ = [
+                        ("dwLength", ctypes.c_ulong),
+                        ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong),
+                        ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong),
+                        ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong),
+                        ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
+                    ]
+
+                st = _MEMSTAT()
+                st.dwLength = ctypes.sizeof(_MEMSTAT)
+                ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st))
+                ram_total_mb = round(st.ullTotalPhys / (1024 * 1024), 1)
+                ram_free_mb = round(st.ullAvailPhys / (1024 * 1024), 1)
+        except Exception:
+            pass
+        return {
+            "cpu_cores": int(os.cpu_count() or 4),
+            "ram_total_mb": ram_total_mb,
+            "ram_free_mb": ram_free_mb,
+            "ssd_total_gb": round(du.total / (1024 ** 3), 2),
+            "ssd_free_gb": round(du.free / (1024 ** 3), 2),
+        }
+
+    def sync_observation_packet(self, packet: Dict[str, Any], persist_db: bool = True) -> Dict[str, Any]:
+        """
+        Ingests a real `ObservationPacket` from L0 WebGL / Node.js, updates `ELYVM001`
+        OS mmap slots (`sensory_in`, `hw_telemetry`, `ipc_ctrl`), ignites the 6-scale
+        Fractal Lightning Network (`S0_HARDWARE`..`S5_WORLD_SCIENCE_ERA`), persists
+        the shared snapshot in `elysia_sovereign_web.db`, and returns L1 feedback.
+        """
+        t0 = time.perf_counter()
+        self.packet_seq += 1
+
+        vp = packet.get("viewport_scale") or {}
+        ms = packet.get("media_source") or {}
+        pt = packet.get("phase_topology") or {}
+        cc = packet.get("causal_context") or {}
+
+        fold_pct = float(pt.get("fold_pct", 0.0))
+        merge_pct = float(pt.get("merge_pct", 0.0))
+        isolate_pct = float(pt.get("isolate_pct", 0.0))
+        reexpand_pct = float(pt.get("reexpand_pct", 0.0))
+        dom_deg = float(pt.get("dominant_deg", 0.0))
+        dom_rad = math.radians(dom_deg)
+
+        scale_depth = float(vp.get("scale_depth", 2.0))
+        depth_relief = float(vp.get("depth_relief", 0.5))
+        inspect_mode = int(vp.get("inspect_mode", 0))
+        focus_uv = vp.get("focus_uv") or [0.5, 0.5]
+        fx = float(focus_uv[0]) if len(focus_uv) >= 1 else 0.5
+        fy = float(focus_uv[1]) if len(focus_uv) >= 2 else 0.5
+
+        season_phase = float(cc.get("season_phase", 0.0))
+        day_phase = float(cc.get("day_phase", 0.5))
+
+        # 1. Determine dominant phase operator directly from measured L0 pixel topology
+        op_scores = {
+            "Fold": fold_pct,
+            "Merge": merge_pct,
+            "Isolate": isolate_pct,
+            "Re-expand": reexpand_pct,
+        }
+        dominant_op = max(op_scores.items(), key=lambda kv: kv[1])[0]
+
+        # 2. Construct 64-dim L0 observation potential (scale-invariant cos 2θ / sin 2θ + 4-op ratios)
+        vec = np.zeros(64, dtype=np.float32)
+        base_feats = [
+            fold_pct / 100.0,
+            merge_pct / 100.0,
+            isolate_pct / 100.0,
+            reexpand_pct / 100.0,
+            math.cos(2.0 * dom_rad),
+            math.sin(2.0 * dom_rad),
+            scale_depth / 5.0,
+            depth_relief,
+            fx,
+            fy,
+            math.cos(2.0 * math.pi * season_phase),
+            math.sin(2.0 * math.pi * day_phase),
+            float(inspect_mode) / 4.0,
+            1.0 if ms.get("temporal_live") else 0.0,
+        ]
+        for i in range(64):
+            b = base_feats[i % len(base_feats)]
+            vec[i] = float(b * math.cos((i + 1) * 0.25 + dom_rad) + 0.25 * math.sin((i + 1) * 0.15 + season_phase))
+        vec = FractalScaleLightningNetwork._norm(vec)
+
+        # 3. Measure real host hardware substrate & write directly into ELYVM001 OS mmap
+        hw = self._live_host_hardware_snapshot()
+        hw_slot = self.bp.map_view("hw_telemetry")
+        hw_slot[0] = float(hw["cpu_cores"])
+        hw_slot[1] = float(hw["ram_free_mb"])
+        hw_slot[2] = float(hw["ram_total_mb"])
+        hw_slot[3] = float(hw["ssd_free_gb"])
+        hw_slot[4] = float(hw["ssd_total_gb"])
+        hw_slot[5] = float(fold_pct)
+        hw_slot[6] = float(merge_pct)
+        hw_slot[7] = float(isolate_pct)
+        hw_slot[8] = float(reexpand_pct)
+        hw_slot[9] = float(dom_deg)
+
+        # 4. Ignite Fractal Scale Lightning Network from entry scale matching viewport depth
+        entry_idx = int(np.clip(round(scale_depth), 0, len(self.net.scale_names) - 1))
+        ign = self.net.ignite_at_scale(entry_idx, vec, sweeps=2, plastic=True)
+
+        # Update ELYVM001 IPC control cache line
+        elapsed_us = round((time.perf_counter() - t0) * 1e6, 2)
+        ipc = self.bp.map_view("ipc_ctrl")
+        ipc[0] = int(self.packet_seq)
+        ipc[1] = int(self.packet_seq)
+        ipc[2] = int(inspect_mode)
+        ipc[5] = 1
+        ipc[6] = int(round(elapsed_us))
+        self.bp._mm.flush()
+
+        # 5. Persist synchronized L0<->L1 ObservationPacket into shared Sovereign SQLite DB
+        db_total_nodes = 0
+        ecosystem_count = 0
+        if persist_db:
+            web = SensoryNeuralAddressWeb(
+                db_path=ROOT_DIR / "data" / "open_sandbox" / "elysia_sovereign_web.db", dim=8
+            )
+            try:
+                media_label = str(ms.get("label") or ms.get("kind") or "live_viewport")
+                web.conn.execute(
+                    """
+                    INSERT OR REPLACE INTO address_nodes
+                    (uri, name, modality, scale_depth, byte_offset, byte_length, timestamp_s, spatial_x, spatial_y, organ_group, angles_json)
+                    VALUES (?, ?, 'L0_L1_OBSERVATION_PACKET', ?, 0, ?, ?, ?, ?, 'unified_observation_protocol', ?)
+                    """,
+                    (
+                        "obs_protocol://live_l0_l1_sync",
+                        f"{media_label} [{dominant_op} | F:{fold_pct:.1f}% M:{merge_pct:.1f}% I:{isolate_pct:.1f}% R:{reexpand_pct:.1f}%]",
+                        int(round(scale_depth)),
+                        self.bp.total_bytes,
+                        time.time(),
+                        fx,
+                        fy,
+                        json.dumps([
+                            round(fold_pct / 100.0, 4),
+                            round(merge_pct / 100.0, 4),
+                            round(isolate_pct / 100.0, 4),
+                            round(reexpand_pct / 100.0, 4),
+                            round(dom_deg / 180.0, 4),
+                            round(ign["total_tension"], 4),
+                            round(season_phase, 4),
+                            round(day_phase, 4),
+                        ]),
+                    ),
+                )
+                web.conn.commit()
+                db_total_nodes = int(web.conn.execute("SELECT COUNT(*) FROM address_nodes").fetchone()[0])
+                ecosystem_count = int(
+                    web.conn.execute(
+                        "SELECT COUNT(*) FROM address_nodes WHERE modality='INTERNAL_ECOSYSTEM_STRUCTURAL_MAP'"
+                    ).fetchone()[0]
+                )
+            finally:
+                web.close()
+
+        resp = {
+            "status": "ok",
+            "protocol": "UNIFIED_OBSERVATION_PACKET_V1",
+            "packet_seq": self.packet_seq,
+            "vmem_blueprint": {
+                "magic": self.bp.read_header()["magic"],
+                "total_bytes": self.bp.total_bytes,
+                "ipc_ack_seq": int(ipc[1]),
+                "sync_elapsed_us": elapsed_us,
+            },
+            "dominant_phase_op": dominant_op,
+            "observed_viewport": {
+                "mode": str(vp.get("mode") or "region"),
+                "scale_depth": scale_depth,
+                "inspect_mode": inspect_mode,
+                "media_label": str(ms.get("label") or "unknown"),
+            },
+            "l1_lightning_feedback": {
+                "entry_scale": ign["entry_scale"],
+                "ignition_us": ign["elapsed_us"],
+                "total_tension": ign["total_tension"],
+                "per_scale_tension": ign["per_scale_tension"],
+            },
+            "hardware_substrate": hw,
+            "sovereign_db": {
+                "total_nodes": db_total_nodes,
+                "ecosystem_organs": ecosystem_count,
+            },
+        }
+        self.last_response = resp
+        return resp
+
+    def close(self) -> None:
+        self.bp.close()
+
+
+def run_l0_l1_observation_protocol_proof() -> Dict[str, Any]:
+    """
+    Verifies Phase 1 L0 WebGL <-> L1 Python Unified Observation Protocol end-to-end:
+      - Sends two realistic L0 WebGL `ObservationPacket`s (homogeneous folded scene vs
+        high-shear dynamic video scene), verifies ELYVM001 OS mmap update, sub-ms
+        Lightning ignition, SQLite persistence, and real hardware substrate readout.
+    """
+    bridge = UnifiedObservationProtocolBridge()
+    try:
+        pkt_fold = {
+            "viewport_scale": {"mode": "continent", "scale_depth": 4, "focus_uv": [0.5, 0.5], "depth_relief": 0.4, "inspect_mode": 1},
+            "media_source": {"kind": "image", "label": "harbor_day.jpg", "resolution": "1920x1080", "temporal_live": False},
+            "phase_topology": {"fold_pct": 68.4, "merge_pct": 18.2, "isolate_pct": 7.1, "reexpand_pct": 6.3, "dominant_deg": 14.5},
+            "causal_context": {"season_phase": 0.25, "day_phase": 0.5, "layer_couplings": [0.8, 0.7, 0.6, 0.5, 0.4], "friction_events": 0},
+        }
+        pkt_reexpand = {
+            "viewport_scale": {"mode": "village", "scale_depth": 1, "focus_uv": [0.42, 0.36], "depth_relief": 0.85, "inspect_mode": 2},
+            "media_source": {"kind": "video", "label": "elysia_water_rotor_control.mp4", "resolution": "1280x720", "temporal_live": True},
+            "phase_topology": {"fold_pct": 12.0, "merge_pct": 21.5, "isolate_pct": 24.0, "reexpand_pct": 42.5, "dominant_deg": 78.2},
+            "causal_context": {"season_phase": 0.75, "day_phase": 0.85, "layer_couplings": [0.9, 0.85, 0.7, 0.6, 0.5], "friction_events": 3},
+        }
+        r1 = bridge.sync_observation_packet(pkt_fold, persist_db=True)
+        r2 = bridge.sync_observation_packet(pkt_reexpand, persist_db=True)
+        return {
+            "packet_1_fold_scene": r1,
+            "packet_2_reexpand_video": r2,
+            "protocol_verified": bool(
+                r1["dominant_phase_op"] == "Fold"
+                and r2["dominant_phase_op"] == "Re-expand"
+                and r2["vmem_blueprint"]["magic"] == "ELYVM001"
+                and r2["vmem_blueprint"]["ipc_ack_seq"] == 2
+                and r2["hardware_substrate"]["ssd_total_gb"] > 0.0
+                and r2["sovereign_db"]["total_nodes"] >= 1
+            ),
+        }
+    finally:
+        bridge.close()
 
 
 def run_multiscale_hypersphere_recombination_proof() -> Dict[str, Any]:
