@@ -6451,6 +6451,33 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { status: 'error', message: 'phase4_fov_scale_law_reprojection.png not generated yet' });
     }
 
+    if (method === 'GET' && pathname === '/api/vr-rotor-world/world-map.png') {
+      const p = path.join(ROOT_DIR, 'data', 'open_sandbox', 'scale_world_object_and_map_separation.png');
+      if (fs.existsSync(p)) {
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+        return res.end(fs.readFileSync(p));
+      }
+      return sendJson(res, 404, { status: 'error', message: 'scale_world_object_and_map_separation.png not generated yet' });
+    }
+
+    if (method === 'GET' && pathname === '/api/vr-rotor-world/spectral-strip.png') {
+      const p = path.join(ROOT_DIR, 'data', 'open_sandbox', 'spectral_causal_harbor_day_sunset_twilight.png');
+      if (fs.existsSync(p)) {
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+        return res.end(fs.readFileSync(p));
+      }
+      return sendJson(res, 404, { status: 'error', message: 'spectral_causal_harbor_day_sunset_twilight.png not generated yet' });
+    }
+
+    if (method === 'GET' && pathname === '/api/vr-rotor-world/wave-rotor.wav') {
+      const p = path.join(ROOT_DIR, 'data', 'open_sandbox', 'unified_wave_rotor_parry_vs_wood.wav');
+      if (fs.existsSync(p)) {
+        res.writeHead(200, { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' });
+        return res.end(fs.readFileSync(p));
+      }
+      return sendJson(res, 404, { status: 'error', message: 'unified_wave_rotor_parry_vs_wood.wav not generated yet' });
+    }
+
     if (method === 'POST' && (pathname === '/api/spacetime-rotor/evaluate' || pathname === '/api/scale-rotor/observe-continuity')) {
       try {
         const body = await readJsonBody(req);

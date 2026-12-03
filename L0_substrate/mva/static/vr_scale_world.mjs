@@ -564,6 +564,198 @@ if (btnPhase4Fov4D) {
   });
 }
 
+// --- PLAYABLE VR PROTOTYPE: LIVE SPECTRAL OPTICS + WEBAUDIO MODAL/FRICTION SYNTH ---
+const btnWorldMapSep = document.getElementById('btnWorldMapSep');
+const sliderSolarElev = document.getElementById('sliderSolarElev');
+const valSolarElev = document.getElementById('valSolarElev');
+const selObserverEye = document.getElementById('selObserverEye');
+const selImpactMat = document.getElementById('selImpactMat');
+const btnVrWaveAudio = document.getElementById('btnVrWaveAudio');
+
+let vrWaveAudioOn = false;
+let vrAudioCtx = null;
+let vrAmbientGain = null;
+let vrAmbientFilter = null;
+let vrDragging = false;
+let vrLastDrag = null;
+
+const VR_MATERIAL_MODES = {
+  steel_blade: { freqs: [820, 1480, 2650, 4120], amps: [0.35, 0.28, 0.20, 0.12], decay: 0.58 },
+  wood_shield: { freqs: [190, 410, 740, 1180], amps: [0.42, 0.28, 0.14, 0.06], decay: 0.16 },
+  stone_wall:  { freqs: [520, 1120, 1950, 3100], amps: [0.36, 0.24, 0.15, 0.08], decay: 0.24 },
+};
+
+function ensureVrAudioCtx() {
+  if (!vrAudioCtx) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    vrAudioCtx = new Ctx();
+    // Solar-coupled ambient harmonic bed (220Hz + 330Hz + 660Hz through lowpass controlled by solar elevation!)
+    vrAmbientFilter = vrAudioCtx.createBiquadFilter();
+    vrAmbientFilter.type = 'lowpass';
+    vrAmbientFilter.frequency.value = 1400;
+    vrAmbientGain = vrAudioCtx.createGain();
+    vrAmbientGain.gain.value = 0.0;
+    vrAmbientFilter.connect(vrAmbientGain);
+    vrAmbientGain.connect(vrAudioCtx.destination);
+    for (const [f, g] of [[220, 0.035], [330, 0.024], [660, 0.015]]) {
+      const osc = vrAudioCtx.createOscillator();
+      const og = vrAudioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = f;
+      og.gain.value = g;
+      osc.connect(og);
+      og.connect(vrAmbientFilter);
+      osc.start();
+    }
+  }
+  if (vrAudioCtx.state === 'suspended') vrAudioCtx.resume();
+  return vrAudioCtx;
+}
+
+function playVrModalImpact(materialKey, normY) {
+  if (!vrWaveAudioOn) return;
+  const ctx = ensureVrAudioCtx();
+  if (!ctx) return;
+  const spec = VR_MATERIAL_MODES[materialKey] || VR_MATERIAL_MODES.steel_blade;
+  const now = ctx.currentTime;
+  // Upper canvas = farther distance -> stronger high-freq air absorption!
+  const distZ = 2.0 + (1.0 - Math.max(0, Math.min(1, normY))) * 35.0;
+  const lpf = ctx.createBiquadFilter();
+  lpf.type = 'lowpass';
+  lpf.frequency.value = Math.max(450, 6800 * Math.exp(-0.045 * distZ));
+  lpf.connect(ctx.destination);
+
+  spec.freqs.forEach((f, idx) => {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(f, now);
+    const amp = (spec.amps[idx] || 0.1) / (1.0 + 0.08 * distZ);
+    const tau = spec.decay / (1.0 + 0.35 * idx);
+    g.gain.setValueAtTime(amp, now);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + tau * 3.0);
+    osc.connect(g);
+    g.connect(lpf);
+    osc.start(now);
+    osc.stop(now + tau * 3.1);
+  });
+}
+
+function playVrFrictionBurst(speedPxPerSec) {
+  if (!vrWaveAudioOn || speedPxPerSec < 40) return;
+  const ctx = ensureVrAudioCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const f = Math.max(220, Math.min(3600, 17.8 * (speedPxPerSec / 180.0) * 38.0));
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(f, now);
+  g.gain.setValueAtTime(0.045, now);
+  g.gain.exponentialRampToValueAtTime(0.0005, now + 0.07);
+  osc.connect(g);
+  g.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.075);
+}
+
+function applyLiveSpectralVisualAndAudio() {
+  const elev = sliderSolarElev ? Number(sliderSolarElev.value) : 65;
+  const eyeMode = selObserverEye ? Number(selObserverEye.value) : 0;
+  if (valSolarElev) valSolarElev.textContent = `${elev}°`;
+
+  // Real-time CSS/Optical approximation mirroring Rayleigh lambda^-4 + Purkinje + Mars Mie on the live canvas
+  if (mainCanvas) {
+    let filterStr = 'none';
+    if (eyeMode === 1) {
+      // Human Night Scotopic Purkinje Shift (blue-cyan rods, reduced red, lower brightness)
+      filterStr = `brightness(${(0.55 + Math.max(0, elev) * 0.004).toFixed(2)}) saturate(0.45) hue-rotate(195deg) contrast(1.08)`;
+    } else if (eyeMode === 2) {
+      // Mars/Dust Mie Scattering
+      filterStr = `sepia(0.55) saturate(1.45) hue-rotate(-14deg) brightness(${(0.75 + Math.max(0, elev) * 0.004).toFixed(2)})`;
+    } else if (elev < 20) {
+      if (elev <= 0) {
+        // Blue-hour twilight
+        filterStr = `brightness(0.42) saturate(0.85) hue-rotate(18deg) contrast(1.12)`;
+      } else {
+        // Golden sunset (Rayleigh short-wavelength extinction -> warm amber!)
+        const sunsetAmt = (20 - elev) / 20;
+        filterStr = `sepia(${(sunsetAmt * 0.48).toFixed(2)}) saturate(${(1.0 + sunsetAmt * 0.45).toFixed(2)}) hue-rotate(${(-sunsetAmt * 12).toFixed(1)}deg) brightness(${(1.0 - sunsetAmt * 0.14).toFixed(2)})`;
+      }
+    }
+    mainCanvas.style.filter = filterStr;
+  }
+
+  // Couple Solar Elevation directly to WebAudio ambient harmonic brightness!
+  if (vrAmbientFilter && vrAmbientGain && vrAudioCtx) {
+    const bright = Math.max(0.05, Math.min(1.0, (elev + 5) / 70));
+    vrAmbientFilter.frequency.setTargetAtTime(280 + bright * 2400, vrAudioCtx.currentTime, 0.08);
+    vrAmbientGain.gain.setTargetAtTime(vrWaveAudioOn ? 0.65 : 0.0, vrAudioCtx.currentTime, 0.08);
+  }
+}
+
+if (sliderSolarElev) sliderSolarElev.addEventListener('input', applyLiveSpectralVisualAndAudio);
+if (selObserverEye) selObserverEye.addEventListener('change', applyLiveSpectralVisualAndAudio);
+
+if (btnVrWaveAudio) {
+  btnVrWaveAudio.addEventListener('click', () => {
+    vrWaveAudioOn = !vrWaveAudioOn;
+    if (vrWaveAudioOn) ensureVrAudioCtx();
+    btnVrWaveAudio.textContent = vrWaveAudioOn ? 'VR 파동음향: 켜짐' : 'VR 파동음향: 꺼짐';
+    btnVrWaveAudio.classList.toggle('btn-active', vrWaveAudioOn);
+    applyLiveSpectralVisualAndAudio();
+    setNotice(
+      vrWaveAudioOn
+        ? 'VR 파동음향 활성화 — 화면 클릭=모달 타격음(거리 고주파 흡수), 드래그=질감 마찰음(f=k·v), 태양 슬라이더=화성 변조'
+        : 'VR 파동음향 꺼짐',
+      4500
+    );
+  });
+}
+
+if (mainCanvas) {
+  mainCanvas.addEventListener('pointerdown', (e) => {
+    vrDragging = true;
+    const rect = mainCanvas.getBoundingClientRect();
+    const normY = (e.clientY - rect.top) / Math.max(1, rect.height);
+    vrLastDrag = { x: e.clientX, y: e.clientY, t: performance.now() };
+    const mat = selImpactMat ? selImpactMat.value : 'steel_blade';
+    playVrModalImpact(mat, normY);
+  });
+  mainCanvas.addEventListener('pointermove', (e) => {
+    if (!vrDragging || !vrLastDrag) return;
+    const now = performance.now();
+    const dt = Math.max(16, now - vrLastDrag.t) / 1000.0;
+    if (dt < 0.065) return;
+    const dist = Math.hypot(e.clientX - vrLastDrag.x, e.clientY - vrLastDrag.y);
+    playVrFrictionBurst(dist / dt);
+    vrLastDrag = { x: e.clientX, y: e.clientY, t: now };
+  });
+  window.addEventListener('pointerup', () => { vrDragging = false; vrLastDrag = null; });
+}
+
+if (btnWorldMapSep) {
+  btnWorldMapSep.addEventListener('click', async () => {
+    setNotice('L1 4계층 플레이 가능 맵 + 다중 객체 배경/전경 분리 실행 중…', 4000);
+    try {
+      const r = await fetch('/api/vr-rotor-world/separate_world_map', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const d = await r.json();
+      const rep = d && d.report;
+      if (rep && rep.world_map_and_objects_verified) {
+        const ld = rep.playable_4layer_map.layer_distribution_pct;
+        const nObj = rep.video_bg_fg_separation.isolated_moving_objects_count;
+        setNotice(
+          `맵·객체 분리 완료 · 하늘 ${ld.sky_dome}% / 물 ${ld.water_basin}% / 보행 ${ld.walkable_terrain}% / 장애물 ${ld.solid_obstacles}% · 격리 객체 ${nObj}개 (/api/vr-rotor-world/world-map.png)`,
+          6500
+        );
+      }
+    } catch (_) {
+      setNotice('맵·객체 분리 호출 실패', 3500, true);
+    }
+  });
+}
+
 // Main Live Loop
 let lastStepAt = 0;
 let lastUiAt = 0;

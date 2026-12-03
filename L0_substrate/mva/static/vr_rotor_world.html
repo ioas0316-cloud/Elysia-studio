@@ -348,6 +348,23 @@
         <button id="btnPhase2Rotor" class="btn" type="button">P2 간섭로터</button>
         <button id="btnPhase3SelfObs" class="btn" type="button">P3 자기관측·정류</button>
         <button id="btnPhase4Fov4D" class="btn" type="button">P4 4D시야각</button>
+        <button id="btnWorldMapSep" class="btn" type="button">맵·객체분리</button>
+        <span class="divider"></span>
+        <label style="font-size:11px;color:#93c5fd;display:inline-flex;align-items:center;gap:4px;">
+          태양고도 <input id="sliderSolarElev" type="range" min="-5" max="70" step="1" value="65" style="width:74px;accent-color:#fbbf24;" />
+          <span id="valSolarElev" style="font-family:monospace;min-width:28px;">65°</span>
+        </label>
+        <select id="selObserverEye" class="btn" style="padding:0 6px;">
+          <option value="0">눈: 주간 LMS</option>
+          <option value="1">눈: 야간 Purkinje</option>
+          <option value="2">눈: 화성 Mie</option>
+        </select>
+        <select id="selImpactMat" class="btn" style="padding:0 6px;">
+          <option value="steel_blade">재질: 금속 검</option>
+          <option value="wood_shield">재질: 나무 방패</option>
+          <option value="stone_wall">재질: 성벽 돌</option>
+        </select>
+        <button id="btnVrWaveAudio" class="btn" type="button">VR 파동음향: 꺼짐</button>
       </div>
       <div id="statusLine" class="status-line">다중 실세계 환경 교차 검증 초기화 중…</div>
     </div>
