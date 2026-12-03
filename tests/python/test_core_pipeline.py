@@ -3395,6 +3395,28 @@ def test_phase11_hangul_vision_physics_cross_grounding() -> None:
     )
 
 
+def test_phase12_scale_expansive_thought_and_146gb_seed() -> None:
+    import json
+    from core.physics.causal_fractal_rotor import ROOT_DIR, run_scale_expansive_connective_thought_proof
+
+    rep = run_scale_expansive_connective_thought_proof("겨울 항구")
+    assert rep["scale_expansion_verified"] is True, f"Phase 12 Scale Expansion failed: {rep}"
+    assert rep["expanded_branches_count"] >= 10
+    assert len(rep["scales_traversed"]) == 6
+
+    seed_146 = ROOT_DIR / "data" / "open_sandbox" / "elysia_146gb_multimodal_seed.json"
+    seed_note = "not_cached"
+    if seed_146.exists():
+        d = json.loads(seed_146.read_text(encoding="utf-8"))
+        assert d["remote_100gb_streaming_verified"] is True
+        assert d["full_model_gb"] >= 100.0
+        seed_note = f"{d['repo_id']}[{d['full_model_gb']}GB/streamed={d['actual_bytes_streamed_mb']}MB]"
+    print(
+        f"[PASS] Phase12 ScaleExpansiveThought+146GBSeed (seed='겨울 항구' -> {rep['expanded_branches_count']} branches "
+        f"across S0..S5 in {rep['elapsed_ms']}ms, remote_146gb={seed_note})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3481,6 +3503,7 @@ def main() -> int:
     test_phase9_streaming_model_cross_info_absorption()
     test_phase10_orthodox_hangul_causal_language_learning()
     test_phase11_hangul_vision_physics_cross_grounding()
+    test_phase12_scale_expansive_thought_and_146gb_seed()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
