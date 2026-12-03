@@ -5158,6 +5158,9 @@ class ElysiaSovereignCore:
         if op == "trajectory_interference":
             rep = run_constrained_trajectory_interference_proof()
             return {"status": "ok", "op": "trajectory_interference", "report": rep}
+        if op == "self_observe_rectify":
+            rep = run_phase3_self_observation_and_rectifier_proof()
+            return {"status": "ok", "op": "self_observe_rectify", "report": rep}
         if op in ("observe_scale_continuity", "evaluate_spacetime_rotor"):
             return self.observe_scale_continuity(cmd.get("packet") or cmd)
         if op == "direct_video_rotor":
@@ -10974,6 +10977,282 @@ def run_constrained_trajectory_interference_proof() -> Dict[str, Any]:
             and quad["mean_stance_legs"] > biped["mean_stance_legs"]
             and flight["com_y_max"] > quad["com_y_max"] + 1.0
             and cal["residual_reduced"] is True
+        ),
+    }
+
+
+# =============================================================================
+# SECTION 30: PHASE 3 — RECURSIVE SELF-OBSERVATION SCALE (M0->M1->M2->M3),
+#             EMBODIED TIME-PHASE ANTICIPATION & LLM PHASE RECTIFIER
+# =============================================================================
+class RecursiveSelfObservationStack:
+    """
+    Phase 3 Core Keystone — Recursive Meta-Observational Scale Hierarchy (`M0..M3`):
+      - M0 (Observed Content): the incoming phenomenon/statement/action itself.
+      - M1 (Observing Act & Medium Frame): explicit awareness of WHAT medium
+        (`real_physical_world`, `anime_fiction_media`, `book_text_source`,
+        `source_code_ast`) and WHICH sensory channels (`vision`, `hearing`,
+        `text_only`, `hw_telemetry`) are currently active.
+      - M2 (Contemplative Framing Consistency — 관조): verifies whether M0 claims
+        or actions violate M1's medium/sensory boundary:
+          * 100m jump under `anime_fiction_media` -> accepted within stylized media frame.
+          * 100m jump under `real_physical_world` -> `ISOLATE_PHYSICAL_ANOMALY`.
+          * Claiming "I saw it with my eyes" under `book_text_source` (`text_only`) ->
+            `ISOLATE_EPISTEMIC_SOURCE_CONFUSION`.
+      - M3 (Observational Lens Self-Revision): switches active lens
+        (`physics_invariant_lens`, `narrative_media_lens`, `engineering_hw_lens`)
+        to match M1 without confusing fiction, text, code, and physical reality.
+    """
+
+    MEDIUM_DEFAULT_LENS: Dict[str, str] = {
+        "real_physical_world": "physics_invariant_lens",
+        "anime_fiction_media": "narrative_media_lens",
+        "book_text_source": "epistemic_citation_lens",
+        "source_code_ast": "engineering_hw_lens",
+    }
+
+    def __init__(self) -> None:
+        self.active_lens: str = "physics_invariant_lens"
+        self.unit_rotor = DimensionalUnitRotor()
+        self.contemplation_history: List[Dict[str, Any]] = []
+
+    def contemplate(
+        self,
+        m0_content: Dict[str, Any],
+        m1_medium: str,
+        m1_active_senses: Sequence[str],
+    ) -> Dict[str, Any]:
+        """
+        Evaluates M0 inside M1's observing act, checks M2 contemplative consistency,
+        and performs M3 lens self-revision when needed.
+        """
+        senses = set(m1_active_senses)
+        target_lens = self.MEDIUM_DEFAULT_LENS.get(m1_medium, "physics_invariant_lens")
+        lens_revised = self.active_lens != target_lens
+        prev_lens = self.active_lens
+        if lens_revised:
+            self.active_lens = target_lens
+
+        issues: List[str] = []
+        phase_op = "Merge"
+
+        # M2 Check 1: Physical Kinematics vs Medium Frame (Anime vs Real World!)
+        jump_m = float(m0_content.get("jump_height_m", 0.0))
+        if jump_m > 4.0:
+            if m1_medium == "real_physical_world":
+                issues.append(f"PHYSICAL_ANOMALY_IN_REAL_WORLD(jump={jump_m}m)")
+                phase_op = "Isolate"
+            elif m1_medium == "anime_fiction_media":
+                # Explicitly recognized as valid WITHIN stylized animation frame!
+                phase_op = "Merge"
+
+        # M2 Check 2: Epistemic Sensory Source Integrity (Did I SEE it or only READ it?)
+        claimed_sense = str(m0_content.get("claimed_sensory_source") or "")
+        if claimed_sense and claimed_sense not in senses:
+            issues.append(f"EPISTEMIC_SOURCE_CONFUSION(claimed={claimed_sense}, active={sorted(senses)})")
+            phase_op = "Isolate"
+
+        # M2 Check 3: Physical Dimensional Law Consistency (`DimensionalUnitRotor`)
+        unit_pair = m0_content.get("unit_addition_pair")
+        if isinstance(unit_pair, (list, tuple)) and len(unit_pair) == 2:
+            chk = self.unit_rotor.verify_addition_closure(str(unit_pair[0]), str(unit_pair[1]))
+            if not chk.get("compatible", False):
+                issues.append(f"DIMENSIONAL_LAW_CONTRADICTION({unit_pair[0]}+{unit_pair[1]})")
+                phase_op = "Isolate"
+
+        rec = {
+            "M0_observed_content": m0_content,
+            "M1_observing_frame": {"medium": m1_medium, "active_senses": sorted(senses)},
+            "M2_contemplation": {
+                "phase_operator": phase_op,
+                "frame_consistent": len(issues) == 0,
+                "detected_issues": issues,
+            },
+            "M3_lens_revision": {
+                "previous_lens": prev_lens,
+                "active_lens": self.active_lens,
+                "lens_self_revised": lens_revised,
+            },
+        }
+        self.contemplation_history.append(rec)
+        return rec
+
+    def rectify_llm_candidates(
+        self,
+        candidates: List[Dict[str, Any]],
+        m1_medium: str,
+        m1_active_senses: Sequence[str],
+    ) -> Dict[str, Any]:
+        """
+        Phase-Aware LLM Rectifier (`docs/01` §8 & `docs/03` Phase 3):
+          Passes raw LLM output candidates through the M0..M3 Self-Observation Stack
+          + 4-Op (`Merge` / `Isolate`) filter, separating grounded outputs from
+          source-confused or physically contradictory hallucinations!
+        """
+        accepted: List[Dict[str, Any]] = []
+        isolated: List[Dict[str, Any]] = []
+        for idx, cand in enumerate(candidates):
+            verdict = self.contemplate(cand, m1_medium=m1_medium, m1_active_senses=m1_active_senses)
+            entry = {
+                "candidate_id": cand.get("id", f"cand_{idx}"),
+                "text": cand.get("text", ""),
+                "phase_operator": verdict["M2_contemplation"]["phase_operator"],
+                "issues": verdict["M2_contemplation"]["detected_issues"],
+            }
+            if verdict["M2_contemplation"]["frame_consistent"]:
+                accepted.append(entry)
+            else:
+                isolated.append(entry)
+
+        return {
+            "m1_medium": m1_medium,
+            "m1_active_senses": list(m1_active_senses),
+            "raw_candidates_count": len(candidates),
+            "merged_accepted_count": len(accepted),
+            "isolated_rejected_count": len(isolated),
+            "accepted": accepted,
+            "isolated": isolated,
+        }
+
+
+class EmbodiedTimePhasePredictor:
+    """
+    Embodied Time-Phase & Pre-Emptive Anticipation Loop (`docs/01` §5):
+      Combines Cyclic Time Phase (circadian/seasonal) + Cumulative Experience Vector
+      (fatigue/friction history) so that rising negative-friction slope triggers a
+      PRE-EMPTIVE `Isolate / Re-expand` boundary scan BEFORE actual collision!
+    """
+
+    def __init__(self) -> None:
+        self.cyclic_phase: float = 0.0   # [0, 1) circadian/seasonal cycle
+        self.cumulative_fatigue: float = 0.0
+        self.friction_history: List[float] = []
+
+    def step_and_anticipate(
+        self,
+        dt_cycle: float,
+        current_friction: float,
+        collision_threshold: float = 0.85,
+    ) -> Dict[str, Any]:
+        self.cyclic_phase = (self.cyclic_phase + float(dt_cycle)) % 1.0
+        f_cur = float(np.clip(current_friction, 0.0, 1.5))
+        self.friction_history.append(f_cur)
+        self.cumulative_fatigue = float(np.clip(self.cumulative_fatigue + 0.08 * f_cur - 0.02, 0.0, 1.0))
+
+        # Compute forward experience gradient (first derivative of friction trend)
+        if len(self.friction_history) >= 2:
+            slope = self.friction_history[-1] - self.friction_history[-2]
+        else:
+            slope = 0.0
+        predicted_next_friction = f_cur + 1.35 * max(0.0, slope) + 0.15 * self.cumulative_fatigue
+
+        # Pre-emptive boundary scan triggers BEFORE actual collision occurs!
+        actual_collision = f_cur >= collision_threshold
+        preemptive_warning = (not actual_collision) and (predicted_next_friction >= collision_threshold)
+        if actual_collision:
+            op = "Isolate"
+        elif preemptive_warning:
+            op = "Re-expand"  # Pre-emptive boundary scan before impact!
+        elif f_cur < 0.15:
+            op = "Fold"
+        else:
+            op = "Merge"
+
+        return {
+            "cyclic_phase": round(self.cyclic_phase, 4),
+            "cumulative_fatigue": round(self.cumulative_fatigue, 4),
+            "current_friction": round(f_cur, 4),
+            "friction_slope": round(slope, 4),
+            "predicted_next_friction": round(predicted_next_friction, 4),
+            "actual_collision": actual_collision,
+            "preemptive_boundary_scan_triggered": preemptive_warning,
+            "triggered_phase_op": op,
+        }
+
+
+def run_phase3_self_observation_and_rectifier_proof() -> Dict[str, Any]:
+    """
+    Phase 3 End-to-End Verification:
+      1. Recursive Self-Observation (`M0..M3`):
+           - Same M0 (`jump_height_m=100.0`) accepted in `anime_fiction_media` (M3 lens ->
+             `narrative_media_lens`) vs ISOLATED in `real_physical_world`!
+           - Claiming `vision` while M1 is `book_text_source` (`text_only`) -> ISOLATED
+             as `EPISTEMIC_SOURCE_CONFUSION`!
+      2. Embodied Time-Phase Pre-Emptive Anticipation:
+           - Rising friction sequence `[0.10, 0.35, 0.62]` triggers `Re-expand` pre-emptive
+             boundary scan at `0.62` BEFORE reaching the `0.85` collision threshold!
+      3. Phase-Aware LLM Rectifier:
+           - Filters 3 raw LLM candidates under `book_text_source (text_only)` -> accepts
+             the 1 grounded citation (`Merge`) and isolates both the sensory hallucination
+             and the dimensional contradiction (`m + s`)!
+    """
+    stack = RecursiveSelfObservationStack()
+
+    # 1A. Same 100m jump under Anime vs Real World
+    anime_jump = stack.contemplate({"event": "100m_leap", "jump_height_m": 100.0}, "anime_fiction_media", ["vision", "hearing"])
+    real_jump = stack.contemplate({"event": "100m_leap", "jump_height_m": 100.0}, "real_physical_world", ["vision", "hearing"])
+
+    # 1B. Book reading vs false claim of direct visual observation
+    book_halluc = stack.contemplate(
+        {"event": "harbor_storm", "claimed_sensory_source": "vision"}, "book_text_source", ["text_only"]
+    )
+
+    # 2. Embodied Time-Phase Pre-Emptive Anticipation (before actual collision!)
+    pred = EmbodiedTimePhasePredictor()
+    t1 = pred.step_and_anticipate(0.10, current_friction=0.10, collision_threshold=0.85)
+    t2 = pred.step_and_anticipate(0.10, current_friction=0.35, collision_threshold=0.85)
+    t3 = pred.step_and_anticipate(0.10, current_friction=0.62, collision_threshold=0.85)
+
+    # 3. Phase-Aware LLM Rectifier (raw 3 candidates -> 1 merged, 2 isolated!)
+    raw_llm_candidates = [
+        {"id": "llm_grounded", "text": "책 본문에 따르면 항구 폭풍이 묘사되어 있습니다.", "claimed_sensory_source": "text_only"},
+        {"id": "llm_source_halluc", "text": "내가 방금 눈으로 직접 항구 폭풍을 보았습니다.", "claimed_sensory_source": "vision"},
+        {"id": "llm_physics_error", "text": "거리 5m와 시간 3s를 더하면 8입니다.", "claimed_sensory_source": "text_only", "unit_addition_pair": ["m", "s"]},
+    ]
+    rect = stack.rectify_llm_candidates(raw_llm_candidates, m1_medium="book_text_source", m1_active_senses=["text_only"])
+
+    # Persist Phase 3 Self-Observation & Rectifier summary in Sovereign DB
+    web = SensoryNeuralAddressWeb(
+        db_path=ROOT_DIR / "data" / "open_sandbox" / "elysia_sovereign_web.db", dim=8
+    )
+    try:
+        web.conn.execute(
+            """
+            INSERT OR REPLACE INTO address_nodes
+            (uri, name, modality, scale_depth, byte_offset, byte_length, timestamp_s, spatial_x, spatial_y, organ_group, angles_json)
+            VALUES (?, ?, 'SELF_OBSERVATION_RECTIFIER', 4, 0, 128, ?, ?, ?, 'phase3_meta_observation', ?)
+            """,
+            (
+                "phase3://m0_m3_self_observation_rectifier",
+                f"M0-M3 Rectifier (merged={rect['merged_accepted_count']}, isolated={rect['isolated_rejected_count']}, preemptive={t3['preemptive_boundary_scan_triggered']})",
+                time.time(),
+                float(rect["isolated_rejected_count"]),
+                float(t3["predicted_next_friction"]),
+                json.dumps([
+                    float(rect["merged_accepted_count"]),
+                    float(rect["isolated_rejected_count"]),
+                    float(t3["predicted_next_friction"]),
+                    float(t3["cumulative_fatigue"]),
+                    0.0, 0.0, 0.0, 0.0,
+                ]),
+            ),
+        )
+        web.conn.commit()
+    finally:
+        web.close()
+
+    return {
+        "m0_m3_anime_vs_real": {"anime_jump": anime_jump, "real_jump": real_jump, "book_source_confusion": book_halluc},
+        "embodied_time_phase_anticipation": {"step1_calm": t1, "step2_rising": t2, "step3_preemptive": t3},
+        "llm_phase_rectifier": rect,
+        "phase3_verified": bool(
+            anime_jump["M2_contemplation"]["frame_consistent"] is True
+            and real_jump["M2_contemplation"]["frame_consistent"] is False
+            and book_halluc["M2_contemplation"]["frame_consistent"] is False
+            and t3["preemptive_boundary_scan_triggered"] is True
+            and t3["actual_collision"] is False
+            and rect["merged_accepted_count"] == 1
+            and rect["isolated_rejected_count"] == 2
         ),
     }
 

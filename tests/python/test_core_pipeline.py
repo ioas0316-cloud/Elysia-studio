@@ -3195,6 +3195,26 @@ def test_phase2_constrained_trajectory_interference_rotor() -> None:
     )
 
 
+def test_phase3_recursive_self_observation_and_llm_rectifier() -> None:
+    from core.physics.causal_fractal_rotor import run_phase3_self_observation_and_rectifier_proof
+
+    rep = run_phase3_self_observation_and_rectifier_proof()
+    assert rep["phase3_verified"] is True
+    m = rep["m0_m3_anime_vs_real"]
+    p = rep["embodied_time_phase_anticipation"]["step3_preemptive"]
+    r = rep["llm_phase_rectifier"]
+    assert m["anime_jump"]["M2_contemplation"]["frame_consistent"] is True
+    assert m["real_jump"]["M2_contemplation"]["frame_consistent"] is False
+    assert m["book_source_confusion"]["M2_contemplation"]["frame_consistent"] is False
+    assert p["preemptive_boundary_scan_triggered"] is True and p["triggered_phase_op"] == "Re-expand"
+    assert r["merged_accepted_count"] == 1 and r["isolated_rejected_count"] == 2
+    print(
+        f"[PASS] Phase3SelfObservationRectifier (anime_100m=Merge, real_100m=Isolate, "
+        f"book_vision_claim=Isolate, preemptive={p['predicted_next_friction']}>=0.85[{p['triggered_phase_op']}], "
+        f"llm_rectify={r['merged_accepted_count']}ok/{r['isolated_rejected_count']}blocked)"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3270,6 +3290,7 @@ def main() -> int:
     test_sovereign_living_loop_unknown_growth_and_human_inquiry()
     test_l0_l1_unified_observation_protocol_bridge()
     test_phase2_constrained_trajectory_interference_rotor()
+    test_phase3_recursive_self_observation_and_llm_rectifier()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
