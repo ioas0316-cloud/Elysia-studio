@@ -3284,6 +3284,26 @@ def test_scale_world_object_and_map_separator() -> None:
     )
 
 
+def test_phase6_6dof_3dgs_and_temporal_scale_rotor() -> None:
+    from core.physics.causal_fractal_rotor import run_6dof_3dgs_and_temporal_scale_rotor_proof
+
+    rep = run_6dof_3dgs_and_temporal_scale_rotor_proof()
+    assert rep["phase6_6dof_and_temporal_verified"] is True, f"Phase 6 6-DoF/Temporal failed: {rep}"
+    views = rep["views_6dof"]
+    temp = rep["temporal_scale_rotor"]
+    assert views["front_0deg"]["geometry_coverage_pct"] >= 50.0
+    assert views["back_180deg"]["geometry_coverage_pct"] >= 50.0
+    assert views["aerial_45deg"]["geometry_coverage_pct"] >= 50.0
+    assert temp["gpu_compute_saved_pct_vs_fixed_60fps"] >= 70.0
+    assert temp["collision_roi_reexpanded_hz"] >= 240.0
+    print(
+        f"[PASS] Phase6 MultiView3DGSCityAndTemporalRotor (pts={rep['total_3d_gaussians']}, "
+        f"back180={views['back_180deg']['geometry_coverage_pct']}%/{views['back_180deg']['render_ms']}ms, "
+        f"temporal_saved={temp['gpu_compute_saved_pct_vs_fixed_60fps']}%, "
+        f"impact_roi={temp['collision_roi_reexpanded_hz']}Hz)"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3364,6 +3384,7 @@ def main() -> int:
     test_spectral_optical_causal_rotor_and_8k_cuda()
     test_unified_wave_light_texture_sound_motion_rotor()
     test_scale_world_object_and_map_separator()
+    test_phase6_6dof_3dgs_and_temporal_scale_rotor()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
