@@ -15,34 +15,34 @@
       "key": "자원 공유 로터::active_circulation",
       "rotorCategory": "자원 공유 로터",
       "circuitRole": "active_circulation",
-      "count": 27364,
+      "count": 28849,
       "octaveOrder": 4,
       "symbolUnit": "천(10³) 옥타브 상징",
       "lastSample": "python.exe",
-      "lastSeen": "2026-11-30T02:05:11",
+      "lastSeen": "2026-11-30T03:32:52",
       "melted": false
     },
     "자원 공유 로터::error_rotor_leak": {
       "key": "자원 공유 로터::error_rotor_leak",
       "rotorCategory": "자원 공유 로터",
       "circuitRole": "error_rotor_leak",
-      "count": 1441,
+      "count": 1476,
       "octaveOrder": 3,
       "symbolUnit": "천(10³) 옥타브 상징",
-      "lastSample": "MsMpEng.exe",
-      "lastSeen": "2026-11-30T02:03:42",
+      "lastSample": "chrome.exe",
+      "lastSeen": "2026-11-30T02:21:36",
       "melted": false
     },
     "자원 공유 로터::order_invariant": {
       "key": "자원 공유 로터::order_invariant",
       "rotorCategory": "자원 공유 로터",
       "circuitRole": "order_invariant",
-      "count": 1,
+      "count": 2,
       "octaveOrder": 0,
       "symbolUnit": "일(10⁰) 씨앗",
-      "lastSample": "Antigravity.exe",
-      "lastSeen": "2026-11-28T04:38:37",
-      "melted": true
+      "lastSample": "MsMpEng.exe",
+      "lastSeen": "2026-11-30T03:32:45",
+      "melted": false
     }
   },
   "compounds": {
@@ -63,8 +63,8 @@
         "자원 공유 로터::active_circulation"
       ],
       "emergentProperty": "자원 공유 로터⇄자원 공유 로터 결합 복합체",
-      "bondStrength": 1,
-      "lastSeen": "2026-11-28T04:38:38"
+      "bondStrength": 2,
+      "lastSeen": "2026-11-30T03:32:46"
     }
   },
   "languageConventions": {
@@ -72,8 +72,8 @@
     "pendingWords": [],
     "unnamedClusters": {}
   },
-  "totalRawAbsorbed": 37626,
-  "meltedCount": 1210,
+  "totalRawAbsorbed": 39147,
+  "meltedCount": 1245,
   "decayedCount": 0,
-  "bondRejections": 880
+  "bondRejections": 906
 }

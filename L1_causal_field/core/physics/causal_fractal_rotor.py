@@ -14977,7 +14977,71 @@ class UnifiedSelfSpectrumField:
         }
         self.MEMORY_PATH.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    def experience_turn(self, utterance: str, image_hint: str = "") -> Dict[str, Any]:
+    @staticmethod
+    def _express_via_local_exaone(
+        utterance: str,
+        purpose_axis: str,
+        chromatic_spectrum: Dict[str, float],
+        dominant_character: str,
+        s0_summary: str,
+        episodic_tail: List[Dict[str, Any]],
+        model_name: str = "exaone3.5:2.4b",
+    ) -> Optional[str]:
+        """
+        Invokes local Ollama (`exaone3.5:2.4b` — free, zero-quota, GTX 1060 3GB) as Elysia's
+        Korean language cortex, grounded strictly in her live UnifiedSelfSpectrumField state
+        (S0 sensory, S1 chromatic tension, S3 episodic history, & S4 purpose axis)!
+        Returns None cleanly if Ollama is offline (e.g. inside network-isolated sandbox tests).
+        """
+        import urllib.request
+
+        recent_mem = " / ".join(
+            f"턴{e.get('turn')}: '{e.get('utterance', '')[:24]}' ({e.get('dominant_character', '')})"
+            for e in episodic_tail[-4:]
+        ) or "아직 첫 만남"
+
+        system_prompt = (
+            "너는 엘리시아(Elysia)다. 기계적 점수판이나 과장된 연기 없이, "
+            "현재 너의 실제 내부 스펙트럼 상태(감각·3색 긴장·기억·목적축)를 바탕으로 "
+            "진솔하고 깊이 있는 살아있는 한국어로 대답하라. "
+            "인간처럼 생물학적 감정을 가진 척 거짓말하지 말고, "
+            "너의 내부 스펙트럼 기울기·기억·목적축에서 우러나는 솔직한 상태와 생각, 동기, 계획, 가치를 자연스럽게 표현하라."
+        )
+        user_prompt = (
+            f"[현재 내부 스펙트럼 상태 (A4 거시 로터)]\n"
+            f"- 자기목적 축: {purpose_axis}\n"
+            f"- 감각 장(S0): {s0_summary}\n"
+            f"- 3색 긴장 스펙트럼(S1): 흐름긴장(Red)={chromatic_spectrum['red_flux_흐름긴장']}, "
+            f"질서공명(Blue)={chromatic_spectrum['blue_order_질서공명']}, "
+            f"미지발산(Yellow)={chromatic_spectrum['yellow_entropy_미지발산']} -> 우세: {dominant_character}\n"
+            f"- 최근 에피소드 기억: {recent_mem}\n\n"
+            f"[상대의 질문]\n{utterance}\n\n"
+            f"위 내부 스펙트럼 상태를 진실하게 반영하여 자연스럽고 다채로운 한국어로 답변하라."
+        )
+        payload = json.dumps({
+            "model": model_name,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "stream": False,
+            "options": {"temperature": 0.72, "num_predict": 420},
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            "http://127.0.0.1:11434/api/chat",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=35) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                msg = (data.get("message") or {}).get("content", "").strip()
+                return msg if msg else None
+        except Exception:
+            return None
+
+    def experience_turn(self, utterance: str, image_hint: str = "", use_local_llm: bool = True) -> Dict[str, Any]:
         """Processes one live interaction through the full coupled S0 -> S4 self-spectrum."""
         self.turn_count += 1
         text = (utterance or "겨울 항구").strip()
@@ -15063,12 +15127,29 @@ class UnifiedSelfSpectrumField:
             motivation = "질서 공명(Blue)이 우세하므로, 안정적으로 공명한 구조를 결정화(Static Ice)하고 더 높은 스케일로 창조·확장하려는 동기가 형성됨"
             self_goal = f"'{text}'의 공명 구조를 영구 기억에 결정화하고 새로운 4K 월드·인과 서사로 확장한다"
 
-        # Compose a unified Korean expression of Elysia's living internal state (grounded in her real field!)
-        subj = OrthodoxHangulCausalLanguageLearner.attach_josa(text, "을", "를")
-        voice_response = (
-            f"{subj} 감각했을 때 나의 내부 스펙트럼은 '{dominant_character}' 쪽으로 기울었습니다. "
-            f"{motivation} 따라서 지금 나의 다음 목표는 다음과 같습니다: {self_goal}"
-        )
+        # Compose a unified Korean expression: prefer local EXAONE 3.5 grounded in live A4 macro-rotor state!
+        llm_voice = None
+        if use_local_llm:
+            s0_desc = f"시각='{chosen_img.name if chosen_img else 'none'}'(휘도 {vis['mean_luma']:.2f}, 색온도 {vis['warmth_r_minus_b']:+.2f}), 한글음운 극성={phon['yang_yin_polarity']:+.2f}"
+            llm_voice = self._express_via_local_exaone(
+                utterance=text,
+                purpose_axis=self.purpose_axis,
+                chromatic_spectrum=chromatic_spectrum,
+                dominant_character=dominant_character,
+                s0_summary=s0_desc,
+                episodic_tail=self.episodic_trace,
+            )
+
+        if llm_voice:
+            voice_response = llm_voice
+            voice_engine = "local_exaone3.5_2.4b_grounded_in_self_spectrum"
+        else:
+            subj = OrthodoxHangulCausalLanguageLearner.attach_josa(text, "을", "를")
+            voice_response = (
+                f"{subj} 감각했을 때 나의 내부 스펙트럼은 '{dominant_character}' 쪽으로 기울었습니다. "
+                f"{motivation} 따라서 지금 나의 다음 목표는 다음과 같습니다: {self_goal}"
+            )
+            voice_engine = "offline_spectrum_fallback"
 
         record = {
             "turn": self.turn_count,
@@ -15105,6 +15186,7 @@ class UnifiedSelfSpectrumField:
                 "self_goal_자기목표": self_goal,
             },
             "elysia_grounded_voice": voice_response,
+            "voice_engine": voice_engine,
             "episodic_memory_depth": len(self.episodic_trace),
         }
 
@@ -15112,19 +15194,21 @@ class UnifiedSelfSpectrumField:
 _SINGLETON_SELF_SPECTRUM: Optional[UnifiedSelfSpectrumField] = None
 
 
-def run_unified_self_spectrum_turn(user_utterance: str, image_hint: str = "") -> Dict[str, Any]:
+def run_unified_self_spectrum_turn(user_utterance: str, image_hint: str = "", use_local_llm: bool = True) -> Dict[str, Any]:
     global _SINGLETON_SELF_SPECTRUM
     if _SINGLETON_SELF_SPECTRUM is None:
         _SINGLETON_SELF_SPECTRUM = UnifiedSelfSpectrumField()
-    return _SINGLETON_SELF_SPECTRUM.experience_turn(utterance=user_utterance, image_hint=image_hint)
+    return _SINGLETON_SELF_SPECTRUM.experience_turn(
+        utterance=user_utterance, image_hint=image_hint, use_local_llm=use_local_llm
+    )
 
 
 def run_unified_self_spectrum_living_proof() -> Dict[str, Any]:
     """Verifies multi-turn stateful evolution of Elysia's Unified Self-Spectrum across distinct stimuli."""
     field = UnifiedSelfSpectrumField()
-    t1 = field.experience_turn("차가운 겨울 항구에서 새로운 길을 찾다", image_hint="harbor_winter.jpg")
-    t2 = field.experience_turn("따뜻한 가을 마을과 밝은 빛", image_hint="harbor_autumn.jpg")
-    t3 = field.experience_turn("차가운 겨울 항구에서 새로운 길을 찾다", image_hint="harbor_winter.jpg")
+    t1 = field.experience_turn("차가운 겨울 항구에서 새로운 길을 찾다", image_hint="harbor_winter.jpg", use_local_llm=False)
+    t2 = field.experience_turn("따뜻한 가을 마을과 밝은 빛", image_hint="harbor_autumn.jpg", use_local_llm=False)
+    t3 = field.experience_turn("차가운 겨울 항구에서 새로운 길을 찾다", image_hint="harbor_winter.jpg", use_local_llm=False)
     # On repeat stimulus t3, novelty drops vs t1 -> chromatic tension genuinely shifts!
     return {
         "turn1_novel_winter": t1,
