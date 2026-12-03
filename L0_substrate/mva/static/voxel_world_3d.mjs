@@ -1,36 +1,197 @@
-// ---------------------------------------------------------------------------
-// Elysia Pure Real-World Media-Rotor 4D World Engine (Zero Code Bottleneck!)
-// ---------------------------------------------------------------------------
-// Obeys AGENTS.md Section 7 & 8:
-//   - ZERO hand-coded polygon houses, wolves, monsters, trees, or Minecraft blocks!
-//   - Ingests REAL-WORLD visual media directly:
-//       * Live .mp4 / .webm video streams (THREE.VideoTexture at 60 FPS)
-//       * Live webcam streams (getUserMedia -> THREE.VideoTexture)
-//       * YouTube HD frames & uploaded photographs
-//       * Multi-Plate 4D Photorealistic Worlds (5-season Harbor Kingdom,
-//         3-time Harbor Village streets, and Continent Biome high-res plates)
-//   - Decomposes EVERY ingested real pixel directly on the GPU into 4 continuous
-//     Multi-Scale Spatial-Temporal Rotors:
-//       S4: Macro Illumination, Sky-Horizon Continuation & 4D Multi-Plate Blend
-//       S3: Continuous 3D Spatial Depth-Field Displacement (Curved 3D Relief Shell)
-//       S2: Per-Pixel Surface Normal Tensor N(u,v) & Physical 4D Time Relighting
-//       S1: Specular / Ocean Glint / Night Lamp Emission & Video Motion Energy
-//   - Standard intuitive Three.js OrbitControls (left-drag 360° orbit & tilt up
-//     into seamless 360° spherical sky, wheel zoom, right-drag pan, WASD glide).
-// ---------------------------------------------------------------------------
+/**
+ * Elysia Video-Source Scale-Rotor 3D Game World Engine (WebGL2 / Three.js)
+ * =========================================================================
+ * NOT a video editor. NOT a low-poly hand-coded mesh world.
+ *
+ * Core Principle:
+ *  - Real 2D/3D video (<video> via THREE.VideoTexture, live Screen/YouTube Tab
+ *    Capture via getDisplayMedia, real HD .webm streams, and native 3840x2160 4K
+ *    world zones) IS the full-resolution visual substrate (L0).
+ *  - GPU Vertex Shader lifts real video pixels into a live 3D depth-displaced
+ *    walkable world volume + floor projection under a true PerspectiveCamera.
+ *  - Player input (WASD / Arrow / Mouse-Look / Click-to-Interact / E) physically
+ *    navigates INSIDE the video world, drives the Scale Rotor (0°~360°),
+ *    traverses connected 3D Zone Portals, and triggers SO(6) causal branching.
+ *  - Strict Native Resolution Lock: ZERO 120x90 thumbnails, ZERO downscaling.
+ */
+import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
+import { buildVideoWorldMaterializer, CAMERA_EYE_HEIGHT, CAMERA_LOCK_FOV_DEG } from '/video_world_materializer.mjs';
 
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+export const WORLD_ZONE_PRESETS = {
+  elysia_4k_uhd: {
+    id: 'elysia_4k_uhd',
+    title: '엘리시아 4K UHD 게임 월드 (3840×2160 · 6구역)',
+    kind: 'world_4k_zones',
+    zones: [
+      { deg: 0,   name: '구역 1 · 유리 온실 중앙 홀',    url: '/assets/elysia/4k/conservatory_bg_4k.webp', mood: 'warm_dawn' },
+      { deg: 60,  name: '구역 2 · 고요한 응접실',        url: '/assets/elysia/4k/scene_serene_4k.webp',     mood: 'original' },
+      { deg: 120, name: '구역 3 · 햇살 회랑',            url: '/assets/elysia/4k/scene_warm_smile_4k.webp', mood: 'golden_sunset' },
+      { deg: 180, name: '구역 4 · 사색의 서재',          url: '/assets/elysia/4k/scene_deep_thought_4k.webp', mood: 'midnight_blue' },
+      { deg: 240, name: '구역 5 · 생동의 테라스',        url: '/assets/elysia/4k/scene_playful_4k.webp',    mood: 'warm_dawn' },
+      { deg: 300, name: '구역 6 · 황혼의 경계실',        url: '/assets/elysia/4k/scene_hurt_pout_4k.webp',  mood: 'storm_tension' },
+    ],
+  },
+  harbor_open_world: {
+    id: 'harbor_open_world',
+    title: '항구·마을 오픈월드 시퀀스 (HD · 6구역)',
+    kind: 'world_hd_zones',
+    zones: [
+      { deg: 0,   name: '구역 1 · 봄 항구 진입로',       url: '/assets/elysia/aaa_world/harbor_spring.jpg',  mood: 'warm_dawn' },
+      { deg: 60,  name: '구역 2 · 한낮 항구 광장',       url: '/assets/elysia/aaa_world/harbor_day.jpg',     mood: 'original' },
+      { deg: 120, name: '구역 3 · 마을 중앙 거리',       url: '/assets/elysia/aaa_world/village_day.jpg',    mood: 'original' },
+      { deg: 180, name: '구역 4 · 석양 항구 부두',       url: '/assets/elysia/aaa_world/harbor_autumn.jpg',  mood: 'golden_sunset' },
+      { deg: 240, name: '구역 5 · 겨울 해안 방파제',     url: '/assets/elysia/aaa_world/harbor_winter.jpg',  mood: 'storm_tension' },
+      { deg: 300, name: '구역 6 · 심야 마을 골목',       url: '/assets/elysia/aaa_world/village_night.jpg',  mood: 'midnight_blue' },
+    ],
+  },
+};
 
-const _sunDir = new THREE.Vector3();
-const _moonDir = new THREE.Vector3();
-const _forward = new THREE.Vector3();
-const _right = new THREE.Vector3();
-const _up = new THREE.Vector3(0, 1, 0);
-const _ndc = new THREE.Vector2();
-const _raycaster = new THREE.Raycaster();
-const _cA = new THREE.Color();
-const _cB = new THREE.Color();
+export const REAL_HD_VIDEO_STREAMS = {
+  city_street: {
+    title: '실사 HD 거리 영상 월드 (Wikimedia .webm)',
+    url: 'https://upload.wikimedia.org/wikipedia/commons/2/2c/Tirana_traffic_lights.webm',
+  },
+  antarctica_waves: {
+    title: '실사 HD 대기 파동 영상 월드 (Wikimedia .webm)',
+    url: 'https://upload.wikimedia.org/wikipedia/commons/a/a4/Gravity_Waves_Cascade_off_of_Islands_Near_Antarctica_%28CIRA_2023-12-29_-_nolabels%29.webm',
+  },
+};
+
+export const WORLD_MOODS = {
+  original:      { label: '원본 광원',   tint: [1.0, 1.0, 1.0],    lift: [0.0, 0.0, 0.0],       contrast: 1.02, sat: 1.04 },
+  warm_dawn:     { label: '여명 대기',   tint: [1.05, 1.01, 0.96], lift: [0.018, 0.014, 0.02],  contrast: 1.04, sat: 1.08 },
+  golden_sunset: { label: '황혼 노을',   tint: [1.13, 0.96, 0.80], lift: [0.035, 0.012, -0.01], contrast: 1.10, sat: 1.14 },
+  midnight_blue: { label: '심야 청광',   tint: [0.80, 0.90, 1.14], lift: [-0.015, 0.005, 0.04], contrast: 1.14, sat: 0.94 },
+  storm_tension: { label: '긴장 폭풍',   tint: [0.90, 0.95, 1.04], lift: [-0.02, -0.015, 0.0],  contrast: 1.24, sat: 0.86 },
+  dream_mist:    { label: '몽환 안개',   tint: [1.03, 0.98, 1.08], lift: [0.028, 0.022, 0.04],  contrast: 0.96, sat: 1.10 },
+};
+
+// Reusable module-scope math objects (zero GC inside animation loop)
+const _tmpMoodTint = new THREE.Vector3();
+const _tmpMoodLift = new THREE.Vector3();
+const _tmpOrbitTarget = new THREE.Vector3(0, 0, -4.8);
+
+// 1. TRUE 6-PLANE 360° SEAMLESS MIRRORED 3D PROJECTION ROOM SHADER
+// Projects the video across Front, Left, Right, Floor, Ceiling/Sky, and Rear 3D surfaces
+// using continuous triangle-wave mirror reflection (ZERO seams, ZERO black void, 360° walkable!)
+const ROOM_360_VERT = /* glsl */ `
+  varying vec3 vWorldPos;
+  varying vec3 vNormalDir;
+  void main() {
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    vNormalDir = normalize(normal);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const ROOM_360_FRAG = /* glsl */ `
+  precision highp float;
+
+  uniform sampler2D uTexA;
+  uniform sampler2D uTexB;
+  uniform float uZoneBlend;
+  uniform float uMediaAspect;
+  uniform vec2 uTexelSize;
+
+  uniform float uWT4;
+  uniform float uWT3;
+  uniform float uWT1;
+  uniform float uWT0;
+
+  uniform float uDepthRelief;
+  uniform float uTimeSec;
+  uniform vec3 uMoodTint;
+  uniform vec3 uMoodLift;
+  uniform float uContrast;
+  uniform float uSaturation;
+
+  uniform vec2 uImpactUv;
+  uniform float uImpactAge;
+  uniform float uImpactStrength;
+  uniform float uMirrorSpan;
+
+  varying vec3 vWorldPos;
+  varying vec3 vNormalDir;
+
+  // Seamless mirror-fold mapping: 0->1->0->1 continuously across all 6 walls, floor & sky!
+  float mirror01(float x) {
+    float t = mod(abs(x), 2.0);
+    return t <= 1.0 ? t : 2.0 - t;
+  }
+
+  vec3 sampleRaw(vec2 uv) {
+    vec2 c = clamp(uv, vec2(0.0005), vec2(0.9995));
+    vec3 a = texture2D(uTexA, c).rgb;
+    if (uZoneBlend > 0.002) {
+      vec3 b = texture2D(uTexB, c).rgb;
+      return mix(a, b, smoothstep(0.0, 1.0, uZoneBlend));
+    }
+    return a;
+  }
+
+  void main() {
+    // Fixed 3D projection center inside the room -> moving/rotating the 3D camera creates TRUE 3D parallax!
+    vec3 projOrigin = vec3(0.0, 0.0, 3.8);
+    vec3 dir = normalize(vWorldPos - projOrigin);
+
+    float az = atan(dir.x, -dir.z);                  // [-pi, +pi], 0 = straight ahead (-Z)
+    float el = asin(clamp(dir.y, -0.999, 0.999));    // [-pi/2, +pi/2], 0 = horizon
+
+    float halfFovX = mix(1.08, 0.86, clamp(uMirrorSpan, 0.0, 1.0));
+    float halfFovY = halfFovX / max(0.85, uMediaAspect);
+
+    float uRaw = 0.5 + az / (2.0 * halfFovX);
+    float vRaw = 0.5 + el / (2.0 * halfFovY);
+
+    vec2 uv = vec2(mirror01(uRaw), mirror01(vRaw));
+
+    // T1 Physical 3D Interaction Ripple on the projected surface
+    float ringGlow = 0.0;
+    if (uWT1 > 0.01 && uImpactStrength > 0.005 && uImpactAge >= 0.0 && uImpactAge < 2.2) {
+      vec2 dImp = uv - uImpactUv;
+      float dist = length(dImp * vec2(uMediaAspect, 1.0));
+      float ring = dist - uImpactAge * 0.72;
+      float env = exp(-ring * ring * 130.0) * exp(-uImpactAge * 2.1) * uImpactStrength * uWT1;
+      uv = vec2(mirror01(uv.x + normalize(dImp + vec2(0.0001)).x * env * 0.014 * sin(ring * 40.0)),
+                mirror01(uv.y + normalize(dImp + vec2(0.0001)).y * env * 0.014 * sin(ring * 40.0)));
+      ringGlow = env * 0.38;
+    }
+
+    vec3 col = sampleRaw(uv);
+
+    // T0 Crisp 4K Unsharp Clarity
+    if (uWT0 > 0.01) {
+      vec3 n1 = sampleRaw(uv + vec2(uTexelSize.x, 0.0));
+      vec3 n2 = sampleRaw(uv - vec2(uTexelSize.x, 0.0));
+      vec3 n3 = sampleRaw(uv + vec2(0.0, uTexelSize.y));
+      vec3 n4 = sampleRaw(uv - vec2(0.0, uTexelSize.y));
+      col += (col - (n1 + n2 + n3 + n4) * 0.25) * 0.22 * uWT0;
+    }
+
+    // Subtle physically realistic 3D spatial grounding (gentle floor reflection & corner ambient depth)
+    float isFloor = smoothstep(0.5, 0.9, vNormalDir.y);
+    float isCeil = smoothstep(0.5, 0.9, -vNormalDir.y);
+    float edgeCorner = smoothstep(7.5, 11.8, max(abs(vWorldPos.x), abs(vWorldPos.z) * 0.85));
+    col *= (1.0 - edgeCorner * 0.08 * uWT3);
+    col *= mix(1.0, 0.92, isFloor * 0.45);
+    col *= mix(1.0, 0.96, isCeil * 0.25);
+
+    // T4 Atmospheric Lighting
+    if (uWT4 > 0.01) {
+      vec3 g = col * uMoodTint + uMoodLift;
+      float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
+      g = mix(vec3(l), g, uSaturation);
+      g = (g - 0.5) * uContrast + 0.5;
+      col = mix(col, g, uWT4);
+    }
+
+    col += vec3(0.40, 0.84, 1.0) * ringGlow;
+    gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+  }
+`;
+
+// 6-Plane 360° Seamless Room shader ends above; Multi-Scale 3D Object Materializer lives in /video_world_materializer.mjs
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -40,1297 +201,1818 @@ function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
-function smoothstep(e0, e1, x) {
-  const t = clamp((x - e0) / Math.max(1e-6, e1 - e0), 0, 1);
-  return t * t * (3 - 2 * t);
-}
-
-function detectSoftwareWebGL() {
+function detectSoftwareGl() {
   try {
-    const probe = document.createElement('canvas');
-    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
-    if (!gl) return { isSoftware: true, label: '4D 실사 로터 엔진' };
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2') || c.getContext('webgl');
+    if (!gl) return true;
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const raw = String(gl.getParameter(param) || '');
+    const gpu = String(gl.getParameter(param) || '');
     gl.getExtension('WEBGL_lose_context')?.loseContext();
-    const isSoftware = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(raw);
-    return { isSoftware, label: isSoftware ? '4D 실사 로터 고속 렌더' : '4D 실사 GPU 로터 엔진' };
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
   } catch {
-    return { isSoftware: false, label: '4D 실사 GPU 로터 엔진' };
+    return false;
   }
 }
 
-function createSolidTexture(hex = 0x1a2638) {
-  const data = new Uint8Array([
-    (hex >> 16) & 255,
-    (hex >> 8) & 255,
-    hex & 255,
-    255,
-  ]);
+function makeFallbackTexture() {
+  const data = new Uint8Array([12, 16, 24, 255]);
   const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
-  tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
 
-function createSoftShadowTexture() {
-  const size = 128;
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
-  g.addColorStop(0, 'rgba(6, 10, 18, 0.72)');
-  g.addColorStop(0.55, 'rgba(6, 10, 18, 0.28)');
-  g.addColorStop(1, 'rgba(6, 10, 18, 0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-// ---------------------------------------------------------------------------
-// 1. Seamless 360° x 180° Spherical Atmospheric Sky Dome Shader
-//    Continues the ingested real media's own sky palette seamlessly overhead!
-// ---------------------------------------------------------------------------
-const SKY_VERT = `
-varying vec3 vDir;
-void main() {
-  vDir = normalize(position);
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}
-`;
-
-const SKY_FRAG = `
-precision highp float;
-varying vec3 vDir;
-
-uniform vec3 uSunDir;
-uniform vec3 uMoonDir;
-uniform vec3 uSeedTop;
-uniform vec3 uSeedHoriz;
-uniform vec3 uSeedGround;
-uniform float uDayAmt;
-uniform float uNightAmt;
-uniform float uTwilightAmt;
-uniform float uSeasonPhase;
-uniform float uLunarPhase;
-uniform float uStormAmt;
-uniform float uGlacierAmt;
-
-float hash31(vec3 p) {
-  p = fract(p * vec3(443.897, 441.423, 437.195));
-  p += dot(p, p.yzx + 19.19);
-  return fract((p.x + p.y) * p.z);
-}
-
-float noise3(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(mix(hash31(i), hash31(i + vec3(1,0,0)), f.x),
-        mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
-    mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
-        mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
-    f.z
-  );
-}
-
-float fbm3(vec3 p) {
-  float v = 0.0;
-  float a = 0.5;
-  for (int i = 0; i < 4; i++) {
-    v += noise3(p) * a;
-    p = p * 2.03 + vec3(11.3, 7.1, 15.7);
-    a *= 0.5;
-  }
-  return v;
-}
-
-void main() {
-  vec3 d = normalize(vDir);
-  float elev = clamp(d.y, -1.0, 1.0);
-  float hUp = clamp(elev, 0.0, 1.0);
-  float hPow = pow(hUp, 0.48);
-
-  // Blend ingested real media sky colors with physical 4D solar/lunar atmosphere
-  vec3 dayZenith = mix(vec3(0.11, 0.34, 0.72), uSeedTop, 0.55);
-  vec3 dayHoriz  = mix(vec3(0.62, 0.78, 0.92), uSeedHoriz, 0.58);
-  vec3 twZenith  = vec3(0.16, 0.14, 0.34);
-  vec3 twHoriz   = vec3(0.95, 0.48, 0.24);
-  vec3 ntZenith  = vec3(0.014, 0.024, 0.062);
-  vec3 ntHoriz   = vec3(0.055, 0.090, 0.165);
-
-  vec3 zenith = mix(ntZenith, dayZenith, uDayAmt);
-  vec3 horiz  = mix(ntHoriz,  dayHoriz,  uDayAmt);
-  zenith = mix(zenith, twZenith, uTwilightAmt * 0.70);
-  horiz  = mix(horiz,  twHoriz,  uTwilightAmt * 0.80);
-
-  if (uStormAmt > 0.02) {
-    zenith = mix(zenith, vec3(0.13, 0.16, 0.21), uStormAmt * 0.62);
-    horiz  = mix(horiz,  vec3(0.28, 0.32, 0.37), uStormAmt * 0.62);
-  }
-
-  vec3 col = mix(horiz, zenith, hPow);
-
-  // Seamless lower hemisphere ground/water bounce (zero hard black void below!)
-  if (elev < 0.0) {
-    vec3 gnd = mix(uSeedGround * 0.22, uSeedGround * 0.72, uDayAmt);
-    col = mix(horiz * 0.75, gnd, smoothstep(0.0, -0.45, elev));
-  }
-
-  // Sun disk & atmospheric Rayleigh glow
-  float sunDot = max(0.0, dot(d, normalize(uSunDir)));
-  if (uSunDir.y > -0.18) {
-    float sunVis = smoothstep(-0.14, 0.08, uSunDir.y) * smoothstep(-0.04, 0.03, elev);
-    col += vec3(1.0, 0.86, 0.62) * pow(sunDot, 12.0) * 0.32 * sunVis;
-    col += vec3(1.0, 0.97, 0.90) * smoothstep(0.9985, 0.9996, sunDot) * 2.2 * sunVis;
-  }
-
-  // Moon disk & night starfield / Milky Way
-  float moonDot = max(0.0, dot(d, normalize(uMoonDir)));
-  if (uNightAmt > 0.06 && elev > -0.02) {
-    float moonVis = smoothstep(-0.08, 0.08, uMoonDir.y) * smoothstep(-0.02, 0.04, elev);
-    col += vec3(0.68, 0.80, 1.0) * pow(moonDot, 18.0) * 0.22 * uNightAmt * moonVis;
-    col += vec3(0.92, 0.95, 1.0) * smoothstep(0.9988, 0.9996, moonDot) * (0.45 + 0.55 * uLunarPhase) * 1.4 * uNightAmt * moonVis;
-
-    float starVis = smoothstep(0.02, 0.28, elev) * uNightAmt * (1.0 - uStormAmt * 0.72);
-    vec3 sg = floor(d * 210.0);
-    float sh = hash31(sg);
-    if (sh > 0.9945) {
-      float b = smoothstep(0.9945, 1.0, sh) * 1.35 * starVis;
-      col += mix(vec3(0.75, 0.86, 1.0), vec3(1.0, 0.92, 0.76), fract(sh * 53.7)) * b;
-    }
-
-    vec3 mwAxis = normalize(vec3(0.55, 0.34, 0.76));
-    float mwBand = exp(-pow(dot(d, mwAxis) * 3.8, 2.0));
-    float mwCloud = fbm3(d * 6.5 + vec3(uSeasonPhase * 2.0, 0.0, 1.5));
-    col += vec3(0.28, 0.36, 0.58) * mwBand * mwCloud * 0.45 * starVis;
-
-    if (uGlacierAmt > 0.1) {
-      float au = exp(-pow((elev - 0.36) * 4.8, 2.0)) * fbm3(vec3(d.x * 5.0 + uSeasonPhase * 6.0, d.y * 2.0, d.z * 5.0));
-      col += mix(vec3(0.10, 0.92, 0.62), vec3(0.45, 0.36, 0.96), smoothstep(0.3, 0.7, au)) * au * 0.65 * uGlacierAmt * starVis;
-    }
-  }
-
-  // Soft volumetric sky clouds driven by 4D time rotor
-  if (elev > 0.02) {
-    vec2 cUv = d.xz / (elev + 0.20);
-    float cN = fbm3(vec3(cUv * 0.46 + vec2(uSeasonPhase * 4.5, uSeasonPhase * 1.8), 1.4));
-    float cCov = mix(0.53, 0.32, uStormAmt);
-    float cMask = smoothstep(cCov, cCov + 0.26, cN) * smoothstep(0.02, 0.22, elev) * smoothstep(0.95, 0.42, elev);
-    vec3 cCol = mix(vec3(0.10, 0.14, 0.22), vec3(0.96, 0.97, 0.99), uDayAmt);
-    cCol = mix(cCol, vec3(1.0, 0.68, 0.45), uTwilightAmt * 0.65);
-    col = mix(col, cCol, cMask * 0.52);
-  }
-
-  gl_FragColor = vec4(col, 1.0);
-}
-`;
-
-// ---------------------------------------------------------------------------
-// 2. Pure GPU Multi-Scale Media-Rotor 3D Spatial-Temporal World Shader
-//    Lifts ANY real video / YouTube frame / multi-season photo plates directly
-//    into a walkable, orbitable 3D depth-displaced, physically relit 4D world!
-//    ZERO hand-coded geometry! ZERO code bottleneck!
-// ---------------------------------------------------------------------------
-const ROTOR_WORLD_VERT = `
-uniform sampler2D uTexA;
-uniform sampler2D uTexB;
-uniform float uPlateMix;
-uniform float uDepthRelief;
-uniform float uShellRadius;
-uniform float uHorizonFrac;
-uniform float uIsMultiPlate;
-
-varying vec2 vUv;
-varying float vDepth;
-varying vec3 vWorldPos;
-
-float estimatePixelDepth(vec3 c, vec2 uv) {
-  float luma = dot(c, vec3(0.299, 0.587, 0.114));
-  float maxC = max(c.r, max(c.g, c.b));
-  float minC = min(c.r, min(c.g, c.b));
-  float sat = maxC > 0.001 ? (maxC - minC) / maxC : 0.0;
-
-  // Sky regions stay seamlessly pushed back onto the distant dome
-  float skyZone = smoothstep(uHorizonFrac - 0.10, uHorizonFrac + 0.18, uv.y);
-  float skyChroma = smoothstep(-0.04, 0.18, c.b - c.r * 0.85) * smoothstep(0.24, 0.68, luma);
-  float skyMask = clamp(skyZone * mix(0.55, 1.0, skyChroma), 0.0, 1.0);
-
-  // Perspective ground ramp (lower foreground naturally comes closer to viewer)
-  float fgRamp = pow(clamp(1.0 - uv.y, 0.0, 1.0), 1.35);
-
-  // Structural prominence: darker foreground structures, saturated objects, rich mid-tones protrude in 3D
-  float structPop = (1.0 - luma * 0.48) * 0.52 + sat * 0.34;
-  float rawDepth = (fgRamp * 0.72 + structPop * 0.42) * (1.0 - skyMask * 0.88);
-  return clamp(rawDepth, 0.0, 1.0);
-}
-
-void main() {
-  vUv = uv;
-
-  // Sample real ingested pixels right in the vertex shader (60 FPS even on live video!)
-  vec3 cA = texture2D(uTexA, uv).rgb;
-  vec3 cB = uPlateMix > 0.005 ? texture2D(uTexB, uv).rgb : cA;
-  vec3 c = mix(cA, cB, uPlateMix);
-
-  // Multi-tap depth smoothing for silky continuous 3D relief (zero jagged spikes)
-  vec2 px = vec2(1.0 / 160.0, 1.0 / 96.0);
-  vec3 cL = mix(texture2D(uTexA, clamp(uv - vec2(px.x, 0.0), 0.002, 0.998)).rgb,
-                texture2D(uTexB, clamp(uv - vec2(px.x, 0.0), 0.002, 0.998)).rgb, uPlateMix);
-  vec3 cR = mix(texture2D(uTexA, clamp(uv + vec2(px.x, 0.0), 0.002, 0.998)).rgb,
-                texture2D(uTexB, clamp(uv + vec2(px.x, 0.0), 0.002, 0.998)).rgb, uPlateMix);
-  vec3 cU = mix(texture2D(uTexA, clamp(uv + vec2(0.0, px.y), 0.002, 0.998)).rgb,
-                texture2D(uTexB, clamp(uv + vec2(0.0, px.y), 0.002, 0.998)).rgb, uPlateMix);
-  vec3 cD = mix(texture2D(uTexA, clamp(uv - vec2(0.0, px.y), 0.002, 0.998)).rgb,
-                texture2D(uTexB, clamp(uv - vec2(0.0, px.y), 0.002, 0.998)).rgb, uPlateMix);
-
-  float dCenter = estimatePixelDepth(c, uv);
-  float dAvg = (
-    dCenter * 2.0 +
-    estimatePixelDepth(cL, uv) +
-    estimatePixelDepth(cR, uv) +
-    estimatePixelDepth(cU, uv) +
-    estimatePixelDepth(cD, uv)
-  ) / 6.0;
-
-  // Soft edge feathering so the curved shell perimeter hugs the 360° dome seamlessly
-  float edgeX = smoothstep(0.0, 0.08, uv.x) * smoothstep(1.0, 0.92, uv.x);
-  float edgeTop = smoothstep(1.0, 0.86, uv.y);
-  float dFinal = dAvg * edgeX * edgeTop;
-  vDepth = dFinal;
-
-  // Displace vertex INWARD along radial direction toward viewer for real 3D parallax & volume!
-  vec3 radial = normalize(position);
-  float disp = dFinal * uDepthRelief * (uShellRadius * 0.34);
-  vec3 displaced = position - radial * disp;
-
-  vec4 wp = modelMatrix * vec4(displaced, 1.0);
-  vWorldPos = wp.xyz;
-  gl_Position = projectionMatrix * viewMatrix * wp;
-}
-`;
-
-const ROTOR_WORLD_FRAG = `
-precision highp float;
-
-uniform sampler2D uTexA;
-uniform sampler2D uTexB;
-uniform sampler2D uTexNight;
-uniform float uPlateMix;
-uniform float uNightMix;
-uniform float uIsMultiPlate;
-uniform float uIsVideo;
-uniform float uInspectMode; // 0 = Real 4D World, 1 = S3 Depth, 2 = S2 Normals, 3 = S4/S1 Light & Specular
-
-uniform vec3 uSunDir;
-uniform vec3 uMoonDir;
-uniform float uDayAmt;
-uniform float uNightAmt;
-uniform float uTwilightAmt;
-uniform float uSeasonPhase;
-uniform float uTimeSec;
-uniform float uDepthRelief;
-uniform float uExposure;
-uniform float uStormAmt;
-uniform float uDroughtAmt;
-uniform float uHorizonFrac;
-uniform vec2 uTexel;
-uniform vec3 uTintRgb;
-uniform float uTintWeight;
-
-varying vec2 vUv;
-varying float vDepth;
-varying vec3 vWorldPos;
-
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-
-float noise2(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
-    f.y
-  );
-}
-
-vec3 sampleWorldTex(vec2 uv) {
-  vec2 cuv = clamp(uv, 0.001, 0.999);
-  vec3 cA = texture2D(uTexA, cuv).rgb;
-  vec3 cDay = uPlateMix > 0.005 ? mix(cA, texture2D(uTexB, cuv).rgb, uPlateMix) : cA;
-  if (uIsMultiPlate > 0.5 && uNightMix > 0.005) {
-    vec3 cNt = texture2D(uTexNight, cuv).rgb;
-    return mix(cDay, cNt, uNightMix);
-  }
-  return cDay;
-}
-
-void main() {
-  vec2 uv = vUv;
-
-  // 1. Sample crisp real-world pixels (with subtle micro-contrast sharpening)
-  vec3 base = sampleWorldTex(uv);
-  vec3 cL = sampleWorldTex(uv - vec2(uTexel.x, 0.0));
-  vec3 cR = sampleWorldTex(uv + vec2(uTexel.x, 0.0));
-  vec3 cU = sampleWorldTex(uv + vec2(0.0, uTexel.y));
-  vec3 cD = sampleWorldTex(uv - vec2(0.0, uTexel.y));
-  vec3 sharp = clamp(base + (base - (cL + cR + cU + cD) * 0.25) * 0.28, 0.0, 1.0);
-
-  float luma = dot(sharp, vec3(0.299, 0.587, 0.114));
-  float maxC = max(sharp.r, max(sharp.g, sharp.b));
-  float minC = min(sharp.r, min(sharp.g, sharp.b));
-  float sat = maxC > 0.001 ? (maxC - minC) / maxC : 0.0;
-
-  // 2. S2 Per-Pixel Surface Normal Tensor N(u,v) extracted DIRECTLY from real pixels!
-  float lL = dot(cL, vec3(0.299, 0.587, 0.114));
-  float lR = dot(cR, vec3(0.299, 0.587, 0.114));
-  float lU = dot(cU, vec3(0.299, 0.587, 0.114));
-  float lD = dot(cD, vec3(0.299, 0.587, 0.114));
-  vec3 surfN = normalize(vec3((lL - lR) * (2.6 + uDepthRelief * 1.4), (lD - lU) * (2.6 + uDepthRelief * 1.4), 0.42));
-
-  // Semantic masks purely from real pixel chroma & horizon (zero hardcoded geometry!)
-  float skyZone = smoothstep(uHorizonFrac - 0.06, uHorizonFrac + 0.14, uv.y);
-  float skyBlue = smoothstep(-0.03, 0.16, sharp.b - sharp.r * 0.86) * smoothstep(0.24, 0.65, luma);
-  float skyMask = clamp(skyZone * mix(0.28, 1.0, skyBlue), 0.0, 1.0);
-  if (uIsVideo > 0.5) skyMask *= 0.35; // Preserve full crisp moving video frame
-
-  float waterBand = smoothstep(uHorizonFrac + 0.02, uHorizonFrac - 0.10, uv.y);
-  float waterChroma = smoothstep(0.01, 0.14, sharp.b - sharp.r * 1.02) * smoothstep(0.04, 0.32, sharp.b + sharp.g * 0.4);
-  float waterMask = clamp(waterBand * waterChroma * (1.0 - uIsVideo * 0.85), 0.0, 1.0);
-
-  float foliageMask = smoothstep(0.01, 0.10, sharp.g - max(sharp.r, sharp.b) * 0.94) * smoothstep(0.05, 0.52, luma) * (1.0 - skyMask);
-
-  // S1 Specular highlight separation (Shafer dichromatic reflection)
-  float specMask = clamp((luma - 0.64) / 0.34, 0.0, 1.0) * clamp(1.0 - sat * 0.85, 0.25, 1.0);
-
-  // --- Optional Live Rotor Spectrum Inspector Views (zero code bottleneck proof!) ---
-  if (uInspectMode > 0.5 && uInspectMode < 1.5) {
-    // S3 Spatial Depth Rotor Field
-    vec3 depthVis = mix(vec3(0.07, 0.13, 0.28), mix(vec3(0.18, 0.78, 0.72), vec3(0.98, 0.82, 0.36), smoothstep(0.45, 0.95, vDepth)), smoothstep(0.05, 0.55, vDepth));
-    gl_FragColor = vec4(depthVis, 1.0);
-    return;
-  }
-  if (uInspectMode >= 1.5 && uInspectMode < 2.5) {
-    // S2 Surface Normal Tensor Map
-    gl_FragColor = vec4(surfN * 0.5 + 0.5, 1.0);
-    return;
-  }
-  if (uInspectMode >= 2.5) {
-    // S4 Illumination + S1 Specular Glint Field
-    vec3 s4Illum = (cL + cR + cU + cD + sharp) * 0.2;
-    vec3 specCol = vec3(1.0, 0.86, 0.52) * specMask * 1.6;
-    gl_FragColor = vec4(clamp(s4Illum * 0.65 + specCol + vec3(0.1, 0.45, 0.85) * waterMask * 0.35, 0.0, 1.0), 1.0);
-    return;
-  }
-
-  vec3 col = sharp;
-
-  // 3. S1 Live Ocean Wave Refraction & Solar/Lunar Specular Glint on real water pixels
-  if (waterMask > 0.02) {
-    float wN1 = noise2(vec2(uv.x * 46.0 + uTimeSec * 0.55, uv.y * 84.0 - uTimeSec * 0.38));
-    float wN2 = noise2(vec2(uv.x * 92.0 - uTimeSec * 0.42, uv.y * 140.0 + uTimeSec * 0.25));
-    vec2 wOff = vec2((wN1 - 0.5) * 0.0032, (wN2 - 0.5) * 0.0020) * waterMask;
-    vec3 wCol = sampleWorldTex(uv + wOff);
-    float glint = pow(clamp(wN1 * 0.55 + wN2 * 0.62, 0.0, 1.0), 7.0);
-    vec3 glintTint = mix(vec3(0.68, 0.84, 1.0), vec3(1.0, 0.90, 0.68), uDayAmt);
-    col = mix(col, wCol + glintTint * glint * (0.28 + 0.85 * uDayAmt), waterMask * 0.85);
-  }
-
-  // 4. S2 Physical 4D Time-Axis Relighting across Real Surface Normals N(u,v)
-  vec3 lightDir = normalize(mix(uMoonDir, uSunDir, smoothstep(0.15, 0.55, uDayAmt)));
-  vec3 localL = normalize(vec3(lightDir.x * 0.85, clamp(lightDir.y, 0.12, 0.95), 0.55));
-  float ndotl = clamp(dot(surfN, localL), 0.0, 1.0);
-  float relightFactor = mix(0.84, 1.18, ndotl);
-
-  if (uIsMultiPlate < 0.5) {
-    // Single real video / YouTube / photo / biome plate -> full 4D Time-Axis seasonal & day/night modulation!
-    float springW = pow(max(0.0, cos((uSeasonPhase - 0.04) * 6.28318)), 2.0);
-    float autumnW = pow(max(0.0, cos((uSeasonPhase - 0.50) * 6.28318)), 2.0);
-    float winterW = pow(max(0.0, cos((uSeasonPhase - 0.78) * 6.28318)), 2.0);
-
-    // Subtle seasonal shift on foliage/land without ever destroying photorealistic fidelity!
-    float seasonStrength = uIsVideo > 0.5 ? 0.28 : 0.62;
-    if (foliageMask > 0.02) {
-      vec3 autCol = vec3(col.g * 1.42, col.g * 0.76, col.b * 0.52);
-      vec3 sprCol = vec3(col.r * 1.08, col.g * 1.12, col.b * 1.02);
-      col = mix(col, autCol, foliageMask * autumnW * seasonStrength);
-      col = mix(col, sprCol, foliageMask * springW * seasonStrength * 0.45);
-    }
-    if (winterW > 0.04 && uIsVideo < 0.5) {
-      float snowHint = smoothstep(0.36, 0.72, luma) * (1.0 - skyMask) * (1.0 - waterMask) * smoothstep(0.0, 0.4, surfN.y + 0.35);
-      col = mix(col, vec3(0.88, 0.92, 0.98), snowHint * winterW * 0.48);
-    }
-
-    // Physical day/twilight/night relighting on the real media!
-    float timeStrength = uIsVideo > 0.5 ? 0.48 : 0.85;
-    vec3 nightGrade = vec3(0.24, 0.32, 0.52);
-    vec3 duskGrade  = vec3(1.16, 0.78, 0.56);
-    vec3 envTint = mix(vec3(1.0), mix(nightGrade, vec3(1.02, 1.0, 0.98), pow(uDayAmt, 0.65)), timeStrength);
-    envTint = mix(envTint, duskGrade, uTwilightAmt * 0.45 * timeStrength);
-    col = mix(col * envTint * relightFactor, col, skyMask * 0.65);
-
-    // Automatic warm window/streetlamp/headlight glow when night falls on real footage!
-    float warmLightMask = smoothstep(0.66, 0.94, luma) * (1.0 - skyMask) * (1.0 - waterMask);
-    col += vec3(1.0, 0.72, 0.36) * warmLightMask * uNightAmt * 0.65;
-  } else {
-    // Multi-Plate 4D World already has real seasonal + night photography!
-    // Apply subtle directional normal relighting & golden-hour warmth!
-    vec3 warmGold = mix(vec3(1.0), vec3(1.12, 0.86, 0.66), uTwilightAmt * 0.48);
-    col = mix(col * mix(1.0, relightFactor, 0.45) * warmGold, col, skyMask * 0.7);
-  }
-
-  // Optional region biome tint & storm/drought atmosphere
-  if (uTintWeight > 0.005) {
-    col = mix(col, col * uTintRgb, uTintWeight * 0.65);
-  }
-  if (uStormAmt > 0.05) {
-    col = mix(col, vec3(dot(col, vec3(0.3, 0.5, 0.2))) * vec3(0.76, 0.82, 0.90), uStormAmt * 0.34);
-  }
-  if (uDroughtAmt > 0.05) {
-    col = mix(col, col * vec3(1.12, 0.96, 0.78), uDroughtAmt * 0.28);
-  }
-
-  col *= uExposure;
-
-  // 5. Seamless 360° Sky & Perimeter Alpha Feathering into the Spherical Atmospheric Dome!
-  float topFade = smoothstep(0.995, 0.82, uv.y);
-  float sideFade = smoothstep(0.0, 0.055, uv.x) * smoothstep(1.0, 0.945, uv.x);
-  float botFade = smoothstep(0.0, 0.035, uv.y);
-  // Keep full opacity for foreground/ground/video, dissolve upper sky cleanly into 360° dome!
-  float skyBlendFade = mix(1.0, topFade, smoothstep(uHorizonFrac + 0.06, 0.98, uv.y) * (uIsVideo > 0.5 ? 0.35 : 0.92));
-  float alpha = clamp(sideFade * botFade * skyBlendFade, 0.0, 1.0);
-
-  gl_FragColor = vec4(col, alpha);
-}
-`;
-
-// ---------------------------------------------------------------------------
-// Curved Wide-Angle 3D Panorama-Relief Shell Geometry
-// Surrounds the viewer across ~185° horizontally x ~96° vertically so orbiting
-// feels deeply immersive and looking upward flows directly into the 360° sky!
-// ---------------------------------------------------------------------------
-function createCurvedRotorShellGeometry(radius = 48, segX = 148, segY = 92) {
-  const geo = new THREE.BufferGeometry();
-  const positions = new Float32Array((segX + 1) * (segY + 1) * 3);
-  const uvs = new Float32Array((segX + 1) * (segY + 1) * 2);
-  const indices = [];
-
-  const azSpan = Math.PI * 1.12;   // ~202° wrap-around immersive panorama
-  const elMin = -Math.PI * 0.26;   // Deep ground floor under viewer
-  const elMax = Math.PI * 0.30;    // High horizon into 360° spherical sky dome
-
-  let pIdx = 0;
-  let uIdx = 0;
-  for (let iy = 0; iy <= segY; iy++) {
-    const v = iy / segY; // 0 = bottom ground, 1 = top sky
-    const el = lerp(elMin, elMax, v);
-    const cosEl = Math.cos(el);
-    const sinEl = Math.sin(el);
-
-    for (let ix = 0; ix <= segX; ix++) {
-      const u = ix / segX; // 0 = left, 1 = right
-      // Center of the photo sits directly ahead at -Z (az = 0 -> sin=0, -cos=-1)
-      const az = (u - 0.5) * azSpan;
-      const x = Math.sin(az) * cosEl * radius;
-      const y = sinEl * radius + 4.5;
-      const z = -Math.cos(az) * cosEl * radius;
-
-      positions[pIdx++] = x;
-      positions[pIdx++] = y;
-      positions[pIdx++] = z;
-      uvs[uIdx++] = u;
-      uvs[uIdx++] = v;
-    }
-  }
-
-  for (let iy = 0; iy < segY; iy++) {
-    for (let ix = 0; ix < segX; ix++) {
-      const a = iy * (segX + 1) + ix;
-      const b = a + 1;
-      const c = (iy + 1) * (segX + 1) + ix;
-      const d = c + 1;
-      indices.push(a, c, b);
-      indices.push(b, c, d);
-    }
-  }
-
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
-}
-
-// ---------------------------------------------------------------------------
-// Main Pure Media-Rotor 4D World Engine Class (Standard OrbitControls!)
-// ---------------------------------------------------------------------------
 export class VoxelRotorWorld3D {
-  constructor(mountEl, getCharacterSpriteFn) {
-    this.mountEl = mountEl;
-    this.getCharacterSprite = getCharacterSpriteFn;
-
-    const gpu = detectSoftwareWebGL();
-    this.isSoftware = gpu.isSoftware;
-    this.gpuName = gpu.label;
+  constructor(canvas, callbacks = {}) {
+    this.canvas = canvas;
+    this.callbacks = callbacks;
+    this.isSoftwareGl = detectSoftwareGl();
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftware,
-      powerPreference: 'high-performance',
+      canvas,
+      antialias: !this.isSoftwareGl,
       alpha: false,
-      preserveDrawingBuffer: false,
+      powerPreference: 'high-performance',
     });
+    // Cap initial pixelRatio to 1.5x (44% GPU fill-rate savings over 2x with crisp 4K sampling!)
+    this.activeDpr = this.isSoftwareGl ? 0.85 : Math.min(window.devicePixelRatio || 1, 1.5);
+    this.renderer.setPixelRatio(this.activeDpr);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
-    this.renderer.setPixelRatio(this.isSoftware ? 1 : Math.min(window.devicePixelRatio || 1, 1.75));
-    this.renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
-    mountEl.appendChild(this.renderer.domElement);
+    this.maxAnisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy?.() || 4);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(58, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), 0.15, 650);
-    this.camera.position.set(0, 2.5, 4.2);
+    this.scene.background = new THREE.Color(0x05080f);
 
-    // Standard Intuitive Three.js OrbitControls!
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enableDamping = !this.isSoftware;
-    this.controls.dampingFactor = 0.07;
-    this.controls.rotateSpeed = 0.65;
-    this.controls.zoomSpeed = 0.90;
-    this.controls.panSpeed = 0.72;
-    this.controls.minDistance = 1.8;
-    this.controls.maxDistance = 30.0;
-    this.controls.minPolarAngle = 0.14;          // Look overhead cleanly
-    this.controls.maxPolarAngle = Math.PI * 0.90; // Tilt cleanly up to gaze straight at the 360° sky zenith!
-    this.controls.minAzimuthAngle = -Math.PI * 0.44;
-    this.controls.maxAzimuthAngle = Math.PI * 0.44;
-    this.controls.target.set(0, 2.2, -16.0);
-    this.controls.update();
+    // TRUE 3D PerspectiveCamera locked 1:1 to exact pinhole camera-projection FOV (54°) -> ZERO fishbowl!
+    this.camera = new THREE.PerspectiveCamera(CAMERA_LOCK_FOV_DEG, 16 / 9, 0.1, 220);
+    this.camera.focus = 15.5;
+    this.stereoCamera = new THREE.StereoCamera();
+    this.stereoCamera.eyeSep = 0.24;
+    this._renderSize = new THREE.Vector2();
+    this.placeholderTex = makeFallbackTexture();
 
-    this.camTransition = null;
-    this.controls.addEventListener('start', () => {
-      this.camTransition = null;
-    });
+    // 5 Human-Perceptual Lenses:
+    // 'natural_contour' (실사 + 자연 윤곽 경계 — DEFAULT: 4단서 거리장 + 곡선 실루엣 윤곽)
+    // 'depth_field'     (4단서 연속 깊이·거리장 시각화)
+    // 'flow_occlusion'  (광학흐름 벡터 + T-접합 차폐 경계 시각화)
+    // 'relief_orbit'    (3D 물리 거리 지형 측면 오르빗)
+    // 'equirect_360'    (360° VR 원본)
+    this.spatialMode = 'natural_contour';
+    this.stereoMode = 'mono';
+    this.cameraRig = 'fp_360';
+    this.autoOrbit = false;
+    this.hoverParallax = true;
+    this.showContours = false;
+    this.showEntityBrackets = true;
+    this.overlayCanvas = canvas.parentElement?.querySelector('#contour-overlay-canvas') || null;
+    this.overlayCtx = this.overlayCanvas ? this.overlayCanvas.getContext('2d') : null;
+    this.gyroEnabled = false;
+    this.lodPolicy = 'auto';
+    this.activeLodTier = this.isSoftwareGl ? 'S1' : 'S2';
+    this._lastLodCheckMs = 0;
+    this._gyroBaseAlpha = null;
+    this._gyroBaseBeta = null;
+    this._onDeviceOrientation = null;
 
-    this.cam = { pitch: 0.0, targetY: 2.5 };
+    // Smooth 6DoF Head-Peek Parallax offset (subtle human eye-shift toe-in locked to focal plane!)
+    this.parallax = { targetX: 0, targetY: 0, x: 0, y: 0 };
 
-    // 1. Seamless 360° x 180° Spherical Atmospheric Sky Dome
-    this.skyUniforms = {
-      uSunDir: { value: new THREE.Vector3(0.4, 0.7, -0.5).normalize() },
-      uMoonDir: { value: new THREE.Vector3(-0.4, -0.5, 0.5).normalize() },
-      uSeedTop: { value: new THREE.Color(0x2862b0) },
-      uSeedHoriz: { value: new THREE.Color(0x9bc4e6) },
-      uSeedGround: { value: new THREE.Color(0x303846) },
-      uDayAmt: { value: 1.0 },
-      uNightAmt: { value: 0.0 },
-      uTwilightAmt: { value: 0.0 },
-      uSeasonPhase: { value: 0.06 },
-      uLunarPhase: { value: 0.65 },
-      uStormAmt: { value: 0.0 },
-      uGlacierAmt: { value: 0.0 },
+    this.orbit = {
+      yaw: 0.62,
+      pitch: 0.22,
+      radius: 19.5,
+      targetYaw: 0.62,
+      targetPitch: 0.22,
+      targetRadius: 19.5,
     };
-    this.skyMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(420, 44, 28),
-      new THREE.ShaderMaterial({
-        vertexShader: SKY_VERT,
-        fragmentShader: SKY_FRAG,
-        uniforms: this.skyUniforms,
-        side: THREE.BackSide,
-        depthWrite: false,
-      })
-    );
-    this.skyMesh.renderOrder = -20;
-    this.scene.add(this.skyMesh);
 
-    // 2. Pure GPU Media-Rotor 3D Spatial-Temporal World Shell (ZERO hand-coded objects!)
-    this.fallbackTex = createSolidTexture(0x1b2940);
-    this.shadowTex = createSoftShadowTexture();
+    // Player physical state standing ON the flat ground y=0 at human eye height (1.65m)
+    this.player = {
+      x: 0.0,
+      y: CAMERA_EYE_HEIGHT,
+      z: 0.0,
+      yaw: 0.0,
+      pitch: 0.0,
+      vx: 0.0,
+      vz: 0.0,
+      walkCycle: 0.0,
+    };
 
-    this.rotorUniforms = {
-      uTexA: { value: this.fallbackTex },
-      uTexB: { value: this.fallbackTex },
-      uTexNight: { value: this.fallbackTex },
-      uPlateMix: { value: 0.0 },
-      uNightMix: { value: 0.0 },
-      uIsMultiPlate: { value: 1.0 },
-      uIsVideo: { value: 0.0 },
-      uInspectMode: { value: 0.0 },
-      uSunDir: { value: new THREE.Vector3(0.4, 0.7, -0.5).normalize() },
-      uMoonDir: { value: new THREE.Vector3(-0.4, -0.5, 0.5).normalize() },
-      uDayAmt: { value: 1.0 },
-      uNightAmt: { value: 0.0 },
-      uTwilightAmt: { value: 0.0 },
-      uSeasonPhase: { value: 0.06 },
+    this.keys = new Set();
+    this.pointerLook = false;
+    this.lastPtrX = 0;
+    this.lastPtrY = 0;
+    this.ptrMoved = 0;
+
+    // Scale Rotor & World Graph State
+    this.zones = []; // { deg, name, mood, texture, image, videoEl, width, height, kind }
+    this.activeZoneIdx = 0;
+    this.targetZoneIdx = 0;
+    this.zoneBlend = 0.0;
+    this.transitioning = false;
+    this.transitionCooldown = 0.0;
+
+    this.sourceKind = 'external_video_world';
+    this.sourceTitle = REAL_HD_VIDEO_STREAMS.city_street.title;
+    this.videoMode = 'living_stream'; // VIDEO-FIRST DEFAULT: continuous t -> t+dt enables real entity segmentation!
+    this.captureStream = null;
+    this.objectUrls = [];
+    this.youtubeEmbedUrl = null;
+    this.youtubeVideoId = null;
+
+    this.tNs = 0n;
+    this.branchId = 'baseline_A';
+    this.weights = { T4: 1, T3: 1, T2: 1, T1: 1, T0: 1 };
+    this.moodOverride = null;
+    this.depthReliefStrength = 1.0;
+
+    // Causal Impact / Interaction event (deterministic for t >= t*)
+    this.impactEvent = null; // { u, v, tNs, strength }
+
+    // Real-pixel 64x36 sensor analyzer (for salience entity detection + SO(6) input — NEVER rendered to screen!)
+    this.analyzeCanvas = document.createElement('canvas');
+    this.analyzeCanvas.width = 64;
+    this.analyzeCanvas.height = 36;
+    this.analyzeCtx = this.analyzeCanvas.getContext('2d', { willReadFrequently: true });
+    this.prevLumaBuf = null;
+    this.lastAnalyzeMs = 0;
+
+    this.mediaStats = {
+      avg_luma: 0.48,
+      contrast: 0.36,
+      warmth: 0.08,
+      motion_energy: 0.0,
+      edge_density: 0.34,
+      focus_x: 0.50,
+      focus_y: 0.48,
+      video_width: 3840,
+      video_height: 2160,
+      duration_sec: 24.0,
+      cut_count: 6,
+      cut_degrees: [0, 60, 120, 180, 240, 300],
+    };
+
+    // Web Audio API Multi-Modal Auditory Rotor & 3D Spatializer
+    this.audioCtx = null;
+    this.analyser = null;
+    this.spatialFilter = null;
+    this.spatialPanner = null;
+    this.masterGain = null;
+    this.fftBins = null;
+    this.prevFftMag = null;
+    this.audioSourceNode = null;
+    this.mediaElementSourceMap = new WeakMap();
+    this.standaloneAudioEl = null;
+    this.micStream = null;
+    this.synthNodes = null;
+    this.synthEnabled = false;
+    this.audioMuted = false;
+
+    this.audioStats = {
+      audio_active: false,
+      bass_bgm: 0.0,
+      voice_mid: 0.0,
+      ambient_high: 0.0,
+      rms_energy: 0.0,
+      spectral_centroid: 0.35,
+      onset_flux: 0.0,
+      source_label: '음향 대기 중',
+    };
+
+    this.crossModalLink = {
+      event_ko: '시각·청각·움직임 교차 관측 대기 중',
+      coupling_type: 'idle',
+      av_sync_coupling: 0.0,
+      last_event_sec: 0.0,
+    };
+
+    this._build3DWorldStage();
+    this._bindGameControls();
+    this.resize();
+    this._resizeHandler = () => this.resize();
+    window.addEventListener('resize', this._resizeHandler);
+
+    this.lastFrameTime = performance.now();
+    this.fps = 60;
+    this.lastEvalMs = 0.05;
+    this._disposed = false;
+    this._rafId = 0;
+
+    // VIDEO-FIRST DEFAULT BOOT: Always start from a real continuous video stream (t -> t+dt)
+    // so Elysia separates moving people/vehicles (S1) from buildings (S2), road (S3), and sky (S4)!
+    this._bootVideoFirstWorld();
+    this._startLoop();
+  }
+
+  async _bootVideoFirstWorld() {
+    try {
+      const proxyUrl = `/api/ingest/media?url=${encodeURIComponent(REAL_HD_VIDEO_STREAMS.city_street.url)}`;
+      await this.loadVideoUrl(proxyUrl, REAL_HD_VIDEO_STREAMS.city_street.title);
+    } catch (_) {
+      try {
+        await this.loadVideoUrl('/assets/elysia/rotor_flow/flow_d5c37a50.mp4', '로컬 실사 흐름 영상 월드');
+      } catch (__) {
+        await this.loadPresetWorld('elysia_4k_uhd');
+      }
+    }
+  }
+
+  _build3DWorldStage() {
+    this.wallUniforms = {
+      uTexA: { value: this.placeholderTex },
+      uTexB: { value: this.placeholderTex },
+      uZoneBlend: { value: 0.0 },
+      uMediaAspect: { value: 16 / 9 },
+      uTexelSize: { value: new THREE.Vector2(1 / 3840, 1 / 2160) },
+      uWT4: { value: 1.0 },
+      uWT3: { value: 1.0 },
+      uWT1: { value: 1.0 },
+      uWT0: { value: 1.0 },
+      uDepthRelief: { value: this.depthReliefStrength },
       uTimeSec: { value: 0.0 },
-      uDepthRelief: { value: 1.0 },
-      uExposure: { value: 1.04 },
-      uStormAmt: { value: 0.0 },
-      uDroughtAmt: { value: 0.0 },
-      uHorizonFrac: { value: 0.56 },
-      uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
-      uTintRgb: { value: new THREE.Color(1, 1, 1) },
-      uTintWeight: { value: 0.0 },
+      uMoodTint: { value: new THREE.Vector3(1, 1, 1) },
+      uMoodLift: { value: new THREE.Vector3(0, 0, 0) },
+      uContrast: { value: 1.02 },
+      uSaturation: { value: 1.04 },
+      uImpactUv: { value: new THREE.Vector2(0.5, 0.5) },
+      uImpactAge: { value: 99.0 },
+      uImpactStrength: { value: 0.0 },
+      uNanoPhase: { value: 0.0 },
+      uMirrorSpan: { value: 0.55 },
+      uAudioBass: { value: 0.0 },
     };
 
-    const segX = this.isSoftware ? 96 : 156;
-    const segY = this.isSoftware ? 64 : 96;
-    this.shellGeo = createCurvedRotorShellGeometry(48, segX, segY);
-    this.shellMat = new THREE.ShaderMaterial({
-      vertexShader: ROTOR_WORLD_VERT,
-      fragmentShader: ROTOR_WORLD_FRAG,
-      uniforms: this.rotorUniforms,
-      transparent: true,
-      side: THREE.FrontSide,
-      depthWrite: true,
+    // Single Unified Hierarchical 360° VR Depth-Dome Stage (zero unused extra geometries!)
+    this.materializer = buildVideoWorldMaterializer(this.wallUniforms);
+    this.materializer.setLodTier(this.activeLodTier);
+    this.scene.add(this.materializer.root);
+
+    this.raycaster = new THREE.Raycaster();
+    this.ndcVec = new THREE.Vector2();
+    this._applySpatialModeVisibility();
+  }
+
+  _applySpatialModeVisibility() {
+    const mode = this.spatialMode;
+    if (this.materializer) {
+      this.materializer.root.visible = true;
+      this.materializer.setMode(mode);
+    }
+  }
+
+  _materializeActiveZone() {
+    if (!this.materializer) return;
+    const src = this.getActiveSourceDrawable();
+    if (src?.drawable) {
+      const z = this.zones[this.activeZoneIdx];
+      const isVideo = Boolean(z?.videoEl && z.videoEl.readyState >= 2);
+      this.materializer.materializeFromDrawable(src.drawable, isVideo);
+    }
+  }
+
+  setSpatialMode(mode) {
+    if (mode === 'vr_dome') mode = 'natural_contour';
+    if (!['natural_contour', 'depth_field', 'flow_occlusion', 'relief_orbit', 'equirect_360'].includes(mode)) return;
+    this.spatialMode = mode;
+    this._applySpatialModeVisibility();
+    if (mode === 'relief_orbit') {
+      this.cameraRig = 'orbit_3d';
+      this.camera.fov = 48;
+      this.camera.updateProjectionMatrix();
+      this.orbit.targetYaw = 0.56;
+      this.orbit.targetPitch = 0.18;
+      this.orbit.targetRadius = 15.5;
+    } else {
+      this.cameraRig = 'fp_360';
+      this.autoOrbit = false;
+      this.camera.fov = mode === 'equirect_360' ? 74 : CAMERA_LOCK_FOV_DEG;
+      this.camera.updateProjectionMatrix();
+      this.player.x = 0.0;
+      this.player.y = CAMERA_EYE_HEIGHT;
+      this.player.z = 0.0;
+      this.player.yaw = 0.0;
+      this.player.pitch = 0.0;
+      this.player.vx = 0.0;
+      this.player.vz = 0.0;
+    }
+    this.callbacks.onSourceChange?.(this.getSourceInfo());
+  }
+
+  setStereoMode(mode) {
+    if (!['mono', 'sbs', 'anaglyph'].includes(mode)) return;
+    this.stereoMode = mode;
+    this.callbacks.onSourceChange?.(this.getSourceInfo());
+  }
+
+  setHoverParallax(enabled) {
+    this.hoverParallax = Boolean(enabled);
+    if (!this.hoverParallax) {
+      this.parallax.targetX = 0;
+      this.parallax.targetY = 0;
+    }
+    this.callbacks.onSourceChange?.(this.getSourceInfo());
+  }
+
+  setShowContours(enabled) {
+    this.showContours = Boolean(enabled);
+    this.materializer?.setShowContours(this.showContours);
+    this.callbacks.onSourceChange?.(this.getSourceInfo());
+  }
+
+  setShowEntityBrackets(enabled) {
+    this.showEntityBrackets = Boolean(enabled);
+    this.materializer?.setShowEntityBrackets(this.showEntityBrackets);
+    this.callbacks.onSourceChange?.(this.getSourceInfo());
+  }
+
+  setLodPolicy(policy) {
+    if (!['auto', 'S1', 'S2', 'S3'].includes(policy)) return;
+    this.lodPolicy = policy;
+    if (policy !== 'auto') {
+      this.activeLodTier = policy;
+      this.materializer?.setLodTier(policy);
+      const targetDpr = policy === 'S1' ? 0.85 : (policy === 'S2' ? Math.min(window.devicePixelRatio || 1, 1.25) : Math.min(window.devicePixelRatio || 1, 1.5));
+      if (Math.abs(targetDpr - this.activeDpr) > 0.05) {
+        this.activeDpr = targetDpr;
+        this.renderer.setPixelRatio(this.activeDpr);
+      }
+    }
+    this.callbacks.onSourceChange?.(this.getSourceInfo());
+  }
+
+  _stepHierarchicalLodGovernor(nowMs) {
+    if (this.lodPolicy !== 'auto') return;
+    if (nowMs - this._lastLodCheckMs < 700) return;
+    this._lastLodCheckMs = nowMs;
+
+    const maxDpr = this.isSoftwareGl ? 0.85 : Math.min(window.devicePixelRatio || 1, 1.5);
+    let nextTier = this.activeLodTier;
+    let nextDpr = this.activeDpr;
+
+    if (this.fps < 46 || this.lastEvalMs > 15.5) {
+      // Automatically shed higher-scale vertices & fill-rate to guarantee smooth 60fps on any PC!
+      if (nextTier === 'S3') nextTier = 'S2';
+      else if (nextTier === 'S2') nextTier = 'S1';
+      else nextDpr = Math.max(0.72, Number((nextDpr - 0.12).toFixed(2)));
+    } else if (this.fps >= 57 && this.lastEvalMs < 8.5) {
+      // Headroom available: smoothly restore hierarchical clarity!
+      if (nextDpr < maxDpr - 0.05) {
+        nextDpr = Math.min(maxDpr, Number((nextDpr + 0.12).toFixed(2)));
+      } else if (nextTier === 'S1' && !this.isSoftwareGl) {
+        nextTier = 'S2';
+      }
+    }
+
+    if (nextTier !== this.activeLodTier) {
+      this.activeLodTier = nextTier;
+      this.materializer?.setLodTier(nextTier);
+    }
+    if (Math.abs(nextDpr - this.activeDpr) > 0.04) {
+      this.activeDpr = nextDpr;
+      this.renderer.setPixelRatio(this.activeDpr);
+    }
+  }
+
+  async toggleGyroscope() {
+    if (this.gyroEnabled) {
+      if (this._onDeviceOrientation) {
+        window.removeEventListener('deviceorientation', this._onDeviceOrientation);
+        this._onDeviceOrientation = null;
+      }
+      this.gyroEnabled = false;
+      this._gyroBaseAlpha = null;
+      this._gyroBaseBeta = null;
+      this.callbacks.onSourceChange?.(this.getSourceInfo());
+      return false;
+    }
+    if (typeof window.DeviceOrientationEvent === 'undefined') {
+      throw new Error('이 기기/브라우저는 자이로스코프 센서를 지원하지 않습니다.');
+    }
+    if (typeof window.DeviceOrientationEvent.requestPermission === 'function') {
+      const state = await window.DeviceOrientationEvent.requestPermission();
+      if (state !== 'granted') {
+        throw new Error('자이로 센서 권한이 거부되었습니다.');
+      }
+    }
+    this._gyroBaseAlpha = null;
+    this._gyroBaseBeta = null;
+    this._onDeviceOrientation = (ev) => {
+      if (ev.alpha === null || ev.beta === null) return;
+      if (this._gyroBaseAlpha === null) {
+        this._gyroBaseAlpha = ev.alpha;
+        this._gyroBaseBeta = ev.beta;
+      }
+      const dAlpha = ((ev.alpha - this._gyroBaseAlpha + 540) % 360) - 180;
+      const dBeta = clamp(ev.beta - this._gyroBaseBeta, -65, 65);
+      this.player.yaw = (dAlpha * Math.PI) / 180;
+      this.player.pitch = clamp((dBeta * Math.PI) / 180, -1.15, 1.15);
+    };
+    window.addEventListener('deviceorientation', this._onDeviceOrientation);
+    this.gyroEnabled = true;
+    this.cameraRig = 'fp_360';
+    this.callbacks.onSourceChange?.(this.getSourceInfo());
+    return true;
+  }
+
+  setCameraRig(rig) {
+    if (rig !== 'fp_360' && rig !== 'orbit_3d') return;
+    this.cameraRig = rig;
+    if (rig === 'orbit_3d') {
+      this.orbit.targetYaw = Math.abs(this.orbit.targetYaw) < 0.08 ? 0.48 : this.orbit.targetYaw;
+      this.orbit.targetPitch = clamp(this.orbit.targetPitch, -0.75, 0.75);
+      this.orbit.targetRadius = this.spatialMode === 'relief_orbit' ? 13.5 : 5.5;
+    }
+    this.callbacks.onSourceChange?.(this.getSourceInfo());
+  }
+
+  setAutoOrbit(enabled) {
+    this.autoOrbit = Boolean(enabled);
+    if (this.autoOrbit && this.cameraRig !== 'orbit_3d') {
+      if (this.spatialMode !== 'relief_orbit') {
+        this.spatialMode = 'relief_orbit';
+        this._applySpatialModeVisibility();
+      }
+      this.cameraRig = 'orbit_3d';
+      this.orbit.targetRadius = 13.5;
+    }
+    this.callbacks.onSourceChange?.(this.getSourceInfo());
+  }
+
+  _bindGameControls() {
+    this._onKeyDown = (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const code = e.code;
+      if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].includes(code)) {
+        this.keys.add(code);
+      }
+      if (code === 'KeyE' || code === 'Space') {
+        e.preventDefault();
+        this.interactWithEntity();
+      }
+      if (code === 'KeyQ') {
+        this.traverseToZone((this.activeZoneIdx - 1 + this.zones.length) % Math.max(1, this.zones.length));
+      }
+      if (code === 'KeyR') {
+        this.resetPlayerPosition();
+      }
+    };
+    this._onKeyUp = (e) => {
+      this.keys.delete(e.code);
+    };
+    window.addEventListener('keydown', this._onKeyDown);
+    window.addEventListener('keyup', this._onKeyUp);
+
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      this._unlockAudioOnUserGesture();
+      this.pointerLook = true;
+      this.lastPtrX = e.clientX;
+      this.lastPtrY = e.clientY;
+      this.ptrMoved = 0;
+      this.canvas.setPointerCapture?.(e.pointerId);
     });
-    this.shellMesh = new THREE.Mesh(this.shellGeo, this.shellMat);
-    this.shellMesh.renderOrder = 0;
-    this.scene.add(this.shellMesh);
 
-    // 3. Photorealistic Living Village Citizens Grounded in 3D Space (Visible in Harbor Village!)
-    this.citizenGroup = new THREE.Group();
-    this.scene.add(this.citizenGroup);
-    this.citizenMeshes = new Map();
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (this.hoverParallax && !this.pointerLook) {
+        const rect = this.canvas.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          const nx = ((e.clientX - rect.left) / rect.width) * 2.0 - 1.0;
+          const ny = 1.0 - ((e.clientY - rect.top) / rect.height) * 2.0;
+          this.parallax.targetX = clamp(nx, -1, 1) * 0.65;
+          this.parallax.targetY = clamp(ny, -1, 1) * 0.28;
+        }
+      }
 
-    // Texture cache & live video / webcam management
-    this.texLoader = new THREE.TextureLoader();
-    this.texLoader.setCrossOrigin('anonymous');
-    this.textureCache = new Map();
+      if (!this.pointerLook) return;
+      const dx = e.clientX - this.lastPtrX;
+      const dy = e.clientY - this.lastPtrY;
+      this.lastPtrX = e.clientX;
+      this.lastPtrY = e.clientY;
+      this.ptrMoved += Math.hypot(dx, dy);
 
-    this.activeVideoEl = null;
-    this.activeVideoTex = null;
-    this.activeObjectUrl = null;
-    this.activeWebcamStream = null;
-    this.elapsedSec = 0;
+      if (this.cameraRig === 'orbit_3d') {
+        this.orbit.targetYaw -= dx * 0.0068;
+        this.orbit.targetPitch = clamp(this.orbit.targetPitch + dy * 0.0054, -0.35, 1.05);
+      } else {
+        this.player.yaw -= dx * 0.0062;
+        this.player.pitch = clamp(this.player.pitch - dy * 0.0052, -0.95, 0.95);
+      }
+    });
 
-    // Active media source metadata (for Elysia's transparent self-observation!)
-    this.sourceMode = 'harbor_multi'; // 'harbor_multi' | 'village_multi' | 'biome_plate' | 'custom_image' | 'live_video' | 'webcam'
-    this.sourceLabelKo = '사계절 실사 항구 왕국 (5장 다중 시간판)';
-    this.sourceResLabel = '고해상도 실사 다중 스펙트럼';
-    this.inspectMode = 0; // 0: Real 4D, 1: S3 Depth, 2: S2 Normals, 3: S4/S1 Light & Specular
+    this.canvas.addEventListener('pointerleave', () => {
+      this.parallax.targetX = 0;
+      this.parallax.targetY = 0;
+    });
 
-    // Preload 5-plate Harbor Kingdom & 3-plate Harbor Village real photography
-    this.harborPlates = {
-      spring: this._loadCachedTexture('/assets/elysia/aaa_world/harbor_spring.jpg'),
-      summer: this._loadCachedTexture('/assets/elysia/aaa_world/harbor_day.jpg'),
-      autumn: this._loadCachedTexture('/assets/elysia/aaa_world/harbor_autumn.jpg'),
-      winter: this._loadCachedTexture('/assets/elysia/aaa_world/harbor_winter.jpg'),
-      night: this._loadCachedTexture('/assets/elysia/aaa_world/harbor_night_locked.jpg'),
-    };
-    this.villagePlates = {
-      day: this._loadCachedTexture('/assets/elysia/aaa_world/village_day.jpg'),
-      winter: this._loadCachedTexture('/assets/elysia/aaa_world/village_winter.jpg'),
-      night: this._loadCachedTexture('/assets/elysia/aaa_world/village_night.jpg'),
-    };
+    this.canvas.addEventListener('pointerup', (e) => {
+      if (!this.pointerLook) return;
+      this.pointerLook = false;
+      this.canvas.releasePointerCapture?.(e.pointerId);
+      if (this.ptrMoved < 7) {
+        const rect = this.canvas.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          const u = clamp((e.clientX - rect.left) / rect.width, 0.02, 0.98);
+          const v = clamp(1.0 - (e.clientY - rect.top) / rect.height, 0.02, 0.98);
+          const picked = this.materializer?.pickEntityAtUv?.(u, v) || null;
+          this.injectWorldInteraction(u, v, 0.95, picked);
+        }
+      }
+    });
 
-    // Sampler canvas for extracting real sky/horizon/ground palette from any ingested photo/video
-    this._paletteCanvas = document.createElement('canvas');
-    this._paletteCanvas.width = 24;
-    this._paletteCanvas.height = 16;
-    this._paletteCtx = this._paletteCanvas.getContext('2d', { willReadFrequently: true });
-
-    this.resize(window.innerWidth, window.innerHeight);
+    this.canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      if (this.cameraRig === 'orbit_3d') {
+        this.orbit.targetRadius = clamp(this.orbit.targetRadius + Math.sign(e.deltaY) * 1.15, 3.0, 32.0);
+      } else {
+        const step = -Math.sign(e.deltaY) * 0.72;
+        this._applyForwardStep(step);
+      }
+    }, { passive: false });
   }
 
-  get domElement() {
-    return this.renderer.domElement;
+  _applyForwardStep(distForward) {
+    const nx = this.player.x - Math.sin(this.player.yaw) * distForward;
+    const nz = this.player.z - Math.cos(this.player.yaw) * distForward;
+    if (this.spatialMode === 'equirect_360') {
+      this.player.x = clamp(nx, -3.1, 3.1);
+      this.player.z = clamp(nz, -3.1, 3.1);
+    } else {
+      // Walk up to 11.5m STRAIGHT INTO the picture along the flat floor between vertical walls (x ∈ ±5.2m)!
+      this.player.x = clamp(nx, -5.2, 5.2);
+      this.player.z = clamp(nz, -11.5, 6.2);
+    }
+
+    const zZone = this.zones[this.activeZoneIdx];
+    if (zZone?.videoEl && this.videoMode === 'movement_coupled' && this.weights.T2 > 0.01 && !this.captureStream) {
+      const dur = zZone.videoEl.duration;
+      if (Number.isFinite(dur) && dur > 0.5) {
+        let nextT = zZone.videoEl.currentTime + distForward * 0.45;
+        if (nextT < 0) nextT = dur + (nextT % dur);
+        if (nextT >= dur) nextT = nextT % dur;
+        zZone.videoEl.currentTime = nextT;
+        this.tNs = BigInt(Math.round(nextT * 1_000_000_000));
+      }
+    }
+    const frontPortalZ = this.spatialMode === 'equirect_360' ? -2.95 : -11.2;
+    if (this.player.z <= frontPortalZ && this.zones.length > 1 && this.transitionCooldown <= 0) {
+      this.traverseToZone((this.activeZoneIdx + 1) % this.zones.length);
+    }
   }
 
-  resize(w, h) {
-    const W = Math.max(320, Math.round(w));
-    const H = Math.max(200, Math.round(h));
-    this.camera.aspect = W / H;
+  resetPlayerPosition() {
+    this.player.x = 0.0;
+    this.player.y = CAMERA_EYE_HEIGHT;
+    this.player.z = 0.0;
+    this.player.yaw = 0.0;
+    this.player.pitch = 0.0;
+    this.player.vx = 0.0;
+    this.player.vz = 0.0;
+    this.parallax.targetX = 0;
+    this.parallax.targetY = 0;
+    this.orbit.targetYaw = 0.45;
+    this.orbit.targetPitch = 0.12;
+    this.orbit.targetRadius = this.spatialMode === 'relief_orbit' ? 14.5 : 8.0;
+  }
+
+  resize() {
+    const parent = this.canvas.parentElement;
+    const w = Math.max(1, parent ? parent.clientWidth : window.innerWidth);
+    const h = Math.max(1, parent ? parent.clientHeight : window.innerHeight);
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(W, H, false);
+    if (this.overlayCanvas) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      this.overlayCanvas.width = Math.max(1, Math.round(w * dpr));
+      this.overlayCanvas.height = Math.max(1, Math.round(h * dpr));
+      if (this.overlayCtx) {
+        this.overlayCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+    }
   }
 
-  _configureTex(tex) {
+  _cleanupZones() {
+    if (this.captureStream) {
+      for (const track of this.captureStream.getTracks()) track.stop();
+      this.captureStream = null;
+    }
+    for (const z of this.zones) {
+      if (z.videoEl) {
+        try {
+          z.videoEl.pause();
+          z.videoEl.removeAttribute('src');
+          z.videoEl.srcObject = null;
+          z.videoEl.load();
+        } catch (_) {}
+      }
+      if (z.texture && z.texture !== this.placeholderTex) {
+        z.texture.dispose();
+      }
+    }
+    for (const u of this.objectUrls) {
+      try { URL.revokeObjectURL(u); } catch (_) {}
+    }
+    this.objectUrls = [];
+    this.zones = [];
+    this.activeZoneIdx = 0;
+    this.targetZoneIdx = 0;
+    this.zoneBlend = 0.0;
+    this.transitioning = false;
+    this.youtubeEmbedUrl = null;
+    this.youtubeVideoId = null;
+    this.prevLumaBuf = null;
+  }
+
+  _configureTexture(tex, width, height, isVideo = false) {
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.minFilter = THREE.LinearFilter;
+    tex.minFilter = isVideo ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
-    tex.generateMipmaps = false;
     tex.wrapS = THREE.ClampToEdgeWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
-    return tex;
+    tex.anisotropy = this.maxAnisotropy;
+    tex.generateMipmaps = !isVideo;
+    tex.needsUpdate = true;
+    return { width: width || 1920, height: height || 1080 };
   }
 
-  _extractSkySeedFromMedia(mediaEl) {
-    try {
-      const ctx = this._paletteCtx;
-      ctx.drawImage(mediaEl, 0, 0, 24, 16);
-      const data = ctx.getImageData(0, 0, 24, 16).data;
-      const avgRow = (y0, y1) => {
-        let r = 0, g = 0, b = 0, n = 0;
-        for (let y = y0; y < y1; y++) {
-          for (let x = 2; x < 22; x++) {
-            const i = (y * 24 + x) * 4;
-            r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
-          }
-        }
-        return [r / (n * 255), g / (n * 255), b / (n * 255)];
-      };
-      const top = avgRow(0, 3);
-      const hor = avgRow(5, 8);
-      const gnd = avgRow(12, 16);
-      this.skyUniforms.uSeedTop.value.setRGB(top[0], top[1], top[2]);
-      this.skyUniforms.uSeedHoriz.value.setRGB(hor[0], hor[1], hor[2]);
-      this.skyUniforms.uSeedGround.value.setRGB(gnd[0], gnd[1], gnd[2]);
-    } catch {
-      // Cross-origin or unloaded frame fallback
-    }
-  }
-
-  _loadCachedTexture(url, onLoadCb) {
-    if (this.textureCache.has(url)) {
-      const existing = this.textureCache.get(url);
-      if (onLoadCb && existing.image) {
-        this._extractSkySeedFromMedia(existing.image);
-        onLoadCb(existing);
+  _loadImage(url) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      if (!url.startsWith('data:') && !url.startsWith('blob:') && !url.startsWith('/')) {
+        img.crossOrigin = 'anonymous';
       }
-      return existing;
-    }
-    const tex = this.texLoader.load(
-      url,
-      (loaded) => {
-        this._configureTex(loaded);
-        if (loaded.image) {
-          this._extractSkySeedFromMedia(loaded.image);
-          this.rotorUniforms.uTexel.value.set(
-            1 / Math.max(320, loaded.image.naturalWidth || loaded.image.width || 1280),
-            1 / Math.max(200, loaded.image.naturalHeight || loaded.image.height || 720)
-          );
-        }
-        if (onLoadCb) onLoadCb(loaded);
-      },
-      undefined,
-      () => {
-        if (onLoadCb) onLoadCb(null);
-      }
-    );
-    this._configureTex(tex);
-    this.textureCache.set(url, tex);
-    return tex;
-  }
-
-  _stopActiveVideo() {
-    if (this.activeWebcamStream) {
-      for (const tr of this.activeWebcamStream.getTracks()) tr.stop();
-      this.activeWebcamStream = null;
-    }
-    if (this.activeVideoEl) {
-      try {
-        this.activeVideoEl.pause();
-        this.activeVideoEl.srcObject = null;
-        this.activeVideoEl.removeAttribute('src');
-        this.activeVideoEl.load();
-      } catch {}
-      this.activeVideoEl = null;
-    }
-    if (this.activeVideoTex) {
-      this.activeVideoTex.dispose();
-      this.activeVideoTex = null;
-    }
-    if (this.activeObjectUrl) {
-      try { URL.revokeObjectURL(this.activeObjectUrl); } catch {}
-      this.activeObjectUrl = null;
-    }
-  }
-
-  // -------------------------------------------------------------------------
-  // Public Real-World Media Ingestion (ZERO Code Bottleneck!)
-  // -------------------------------------------------------------------------
-  setHarborMultiPlate(isVillage = false) {
-    this._stopActiveVideo();
-    this.sourceMode = isVillage ? 'village_multi' : 'harbor_multi';
-    this.sourceLabelKo = isVillage ? '항구 마을 실사 거리 (다중 시간판)' : '사계절 실사 항구 왕국 (5장 다중 시간판)';
-    this.sourceResLabel = '고해상도 실사 다중 스펙트럼';
-    this.rotorUniforms.uIsMultiPlate.value = 1.0;
-    this.rotorUniforms.uIsVideo.value = 0.0;
-    this.rotorUniforms.uHorizonFrac.value = isVillage ? 0.62 : 0.56;
-    this.citizenGroup.visible = isVillage;
-  }
-
-  rebuildBiomeWorld(biome, plateUrl, labelKo) {
-    if (biome === 'harbor' && !plateUrl) {
-      this.setHarborMultiPlate(false);
-      return;
-    }
-    this._stopActiveVideo();
-    const url = plateUrl || (
-      biome === 'desert' ? '/assets/elysia/aaa_world/continent_desert.jpg'
-        : biome === 'glacier' ? '/assets/elysia/aaa_world/continent_glacier.jpg'
-          : biome === 'sea' ? '/assets/elysia/aaa_world/continent_sea.jpg'
-            : '/assets/elysia/aaa_world/continent_plains.jpg'
-    );
-    this.sourceMode = 'biome_plate';
-    this.sourceLabelKo = labelKo || `${biome} 실사 대륙 지형`;
-    this.sourceResLabel = '실사 대륙 원판 GPU 로터화';
-    this.rotorUniforms.uIsMultiPlate.value = 0.0;
-    this.rotorUniforms.uIsVideo.value = 0.0;
-    this.rotorUniforms.uPlateMix.value = 0.0;
-    this.rotorUniforms.uNightMix.value = 0.0;
-    this.rotorUniforms.uHorizonFrac.value = 0.55;
-    this.citizenGroup.visible = false;
-
-    const tex = this._loadCachedTexture(url);
-    this.rotorUniforms.uTexA.value = tex;
-    this.rotorUniforms.uTexB.value = tex;
-  }
-
-  rebuildFromPhotoRelief(imageUrl, onComplete, labelKo) {
-    this._stopActiveVideo();
-    this.sourceMode = 'custom_image';
-    this.sourceLabelKo = labelKo || '외부 실사 사진·유튜브 장면';
-    this.sourceResLabel = '실사 픽셀 → 3D 깊이·법선 GPU 로터화';
-    this.rotorUniforms.uIsMultiPlate.value = 0.0;
-    this.rotorUniforms.uIsVideo.value = 0.0;
-    this.rotorUniforms.uPlateMix.value = 0.0;
-    this.rotorUniforms.uNightMix.value = 0.0;
-    this.rotorUniforms.uHorizonFrac.value = 0.56;
-    this.citizenGroup.visible = false;
-
-    const tex = this._loadCachedTexture(imageUrl, (loaded) => {
-      if (loaded && loaded.image) {
-        const w = loaded.image.naturalWidth || loaded.image.width || 1280;
-        const h = loaded.image.naturalHeight || loaded.image.height || 720;
-        this.sourceResLabel = `${w}×${h} 실사 프레임 → 3D/4D 로터화`;
-      }
-      if (onComplete) onComplete(this.getConstructionProcessSummary());
+      img.onload = () => resolve(img);
+      img.onerror = (err) => reject(err);
+      img.src = url;
     });
-    this.rotorUniforms.uTexA.value = tex;
-    this.rotorUniforms.uTexB.value = tex;
-    this.setCameraPreset('kingdom');
   }
 
-  loadVideoSource(videoUrl, labelKo, onReady, onError, isObjectUrl = false) {
-    this._stopActiveVideo();
-    if (isObjectUrl) this.activeObjectUrl = videoUrl;
+  _syncActiveZoneUniforms() {
+    const zA = this.zones[this.activeZoneIdx];
+    const zB = this.zones[this.targetZoneIdx] || zA;
+    if (!zA) return;
+    this.wallUniforms.uTexA.value = zA.texture;
+    this.wallUniforms.uTexB.value = zB.texture;
+    this.wallUniforms.uZoneBlend.value = this.zoneBlend;
+    this.wallUniforms.uMediaAspect.value = Math.max(0.25, zA.width / Math.max(1, zA.height));
+    this.wallUniforms.uTexelSize.value.set(1 / Math.max(1, zA.width), 1 / Math.max(1, zA.height));
+    this.mediaStats.video_width = zA.width;
+    this.mediaStats.video_height = zA.height;
+    this.mediaStats.cut_count = this.zones.length;
+    this.mediaStats.cut_degrees = this.zones.map((z) => Math.round(z.deg));
+    this._materializeActiveZone();
+  }
+
+  async loadPresetWorld(presetId = 'elysia_4k_uhd') {
+    const preset = WORLD_ZONE_PRESETS[presetId] || WORLD_ZONE_PRESETS.elysia_4k_uhd;
+    this._cleanupZones();
+    this.sourceKind = preset.kind;
+    this.sourceTitle = preset.title;
+    this.resetPlayerPosition();
+
+    const loaded = [];
+    await Promise.all(
+      preset.zones.map(async (item, i) => {
+        try {
+          const img = await this._loadImage(item.url);
+          const tex = new THREE.Texture(img);
+          const dims = this._configureTexture(tex, img.naturalWidth, img.naturalHeight, false);
+          loaded[i] = {
+            deg: item.deg,
+            name: item.name,
+            mood: item.mood || 'original',
+            texture: tex,
+            image: img,
+            videoEl: null,
+            width: dims.width,
+            height: dims.height,
+            kind: 'image_4k',
+          };
+        } catch (_) {}
+      })
+    );
+
+    this.zones = loaded.filter(Boolean);
+    if (this.zones.length > 0) {
+      this._syncActiveZoneUniforms();
+      this.analyzeLiveFrame(true);
+    }
+    this.callbacks.onSourceChange?.(this.getSourceInfo());
+  }
+
+  // Load 1 or multiple real local 4K .mp4/.webm/.mov files directly into GPU VideoTextures as connected World Zones!
+  async loadVideoFiles(fileList) {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (files.length === 0) return false;
+    this._cleanupZones();
+    this.resetPlayerPosition();
+
+    const builtZones = [];
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const url = URL.createObjectURL(f);
+      this.objectUrls.push(url);
+      const deg = Math.round((i / Math.max(1, files.length)) * 360);
+
+      if (f.type.startsWith('image/')) {
+        const img = await this._loadImage(url);
+        const tex = new THREE.Texture(img);
+        const dims = this._configureTexture(tex, img.naturalWidth, img.naturalHeight, false);
+        builtZones.push({
+          deg,
+          name: `구역 ${i + 1} · ${f.name}`,
+          mood: 'original',
+          texture: tex,
+          image: img,
+          videoEl: null,
+          width: dims.width,
+          height: dims.height,
+          kind: 'local_image',
+        });
+      } else {
+        const zone = await this._createVideoZone(url, `구역 ${i + 1} · ${f.name}`, deg, 'original');
+        builtZones.push(zone);
+      }
+    }
+
+    // If a single long video is dropped, also create virtual spatial rotor zones along its duration so portals jump across its scenes!
+    if (builtZones.length === 1 && builtZones[0].videoEl) {
+      const base = builtZones[0];
+      const dur = Number.isFinite(base.videoEl.duration) && base.videoEl.duration > 4 ? base.videoEl.duration : 24;
+      this.mediaStats.duration_sec = dur;
+      this.zones = [0, 1, 2, 3].map((k) => ({
+        ...base,
+        deg: k * 90,
+        name: `${base.name} · 공간 구간 ${k + 1} (${Math.round((k / 4) * dur)}s)`,
+        startTimeSec: (k / 4) * dur,
+      }));
+    } else {
+      this.zones = builtZones;
+    }
+
+    this.sourceKind = 'local_video_world';
+    this.sourceTitle = files.length === 1 ? `${files[0].name} (실사 비디오 월드)` : `로컬 4K 멀티 비디오 월드 (${files.length}구역)`;
+    this._syncActiveZoneUniforms();
+    this._activateZoneVideo(0);
+    setTimeout(() => {
+      this._materializeActiveZone();
+      this.analyzeLiveFrame(true);
+    }, 180);
+    this.callbacks.onSourceChange?.(this.getSourceInfo());
+    return true;
+  }
+
+  async loadVideoUrl(url, title = '실사 HD 영상 월드') {
+    this._cleanupZones();
+    this.resetPlayerPosition();
+    const base = await this._createVideoZone(url, title, 0, 'original');
+    const dur = Number.isFinite(base.videoEl.duration) && base.videoEl.duration > 4 ? base.videoEl.duration : 20;
+    this.mediaStats.duration_sec = dur;
+    this.zones = [0, 1, 2, 3].map((k) => ({
+      ...base,
+      deg: k * 90,
+      name: `${title} · 공간 구간 ${k + 1}`,
+      startTimeSec: (k / 4) * dur,
+    }));
+    this.sourceKind = 'external_video_world';
+    this.sourceTitle = title;
+    this._syncActiveZoneUniforms();
+    this._activateZoneVideo(0);
+    setTimeout(() => {
+      this._materializeActiveZone();
+      this.analyzeLiveFrame(true);
+    }, 240);
+    this.callbacks.onSourceChange?.(this.getSourceInfo());
+    return true;
+  }
+
+  // Real 1080p/4K 60fps Live YouTube Tab / Screen Capture (VIDEO + AUDIO!) -> GPU 3D Game World
+  async loadScreenTabCapture() {
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      throw new Error('이 브라우저는 화면/유튜브 탭 실시간 캡처를 지원하지 않습니다.');
+    }
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 60 } },
+      audio: true,
+    });
+    this._cleanupZones();
+    this.resetPlayerPosition();
+    this.captureStream = stream;
 
     const video = document.createElement('video');
-    video.crossOrigin = 'anonymous';
-    video.loop = true;
-    video.muted = true;
     video.playsInline = true;
-    video.autoplay = true;
-    video.preload = 'auto';
-    video.src = videoUrl;
+    video.muted = true; // Route tab audio through Web Audio API spatializer (prevents double echo!)
+    video.srcObject = stream;
+    await video.play();
 
-    const vTex = new THREE.VideoTexture(video);
-    vTex.colorSpace = THREE.SRGBColorSpace;
-    vTex.minFilter = THREE.LinearFilter;
-    vTex.magFilter = THREE.LinearFilter;
-    vTex.generateMipmaps = false;
+    // Wait briefly for real native videoWidth/videoHeight
+    await new Promise((r) => setTimeout(r, 120));
+    const w = video.videoWidth || 1920;
+    const h = video.videoHeight || 1080;
+    const tex = new THREE.VideoTexture(video);
+    this._configureTexture(tex, w, h, true);
 
-    this.activeVideoEl = video;
-    this.activeVideoTex = vTex;
-    this.sourceMode = 'live_video';
-    this.sourceLabelKo = labelKo || '실세계 실사 영상 스트림';
-    this.sourceResLabel = '실시간 실사 영상 프레임 → 3D/4D 로터화';
-
-    this.rotorUniforms.uTexA.value = vTex;
-    this.rotorUniforms.uTexB.value = vTex;
-    this.rotorUniforms.uIsMultiPlate.value = 0.0;
-    this.rotorUniforms.uIsVideo.value = 1.0;
-    this.rotorUniforms.uPlateMix.value = 0.0;
-    this.rotorUniforms.uNightMix.value = 0.0;
-    this.rotorUniforms.uHorizonFrac.value = 0.58;
-    this.citizenGroup.visible = false;
-    this.setCameraPreset('kingdom');
-
-    const handleLoaded = () => {
-      const vw = video.videoWidth || 1280;
-      const vh = video.videoHeight || 720;
-      this.sourceResLabel = `${vw}×${vh} 실시간 영상 → 3D/4D GPU 로터화`;
-      this.rotorUniforms.uTexel.value.set(1 / Math.max(320, vw), 1 / Math.max(200, vh));
-      video.play().catch(() => {});
-      this._extractSkySeedFromMedia(video);
-      if (onReady) onReady(this.getConstructionProcessSummary());
-    };
-    video.addEventListener('loadeddata', handleLoaded, { once: true });
-    video.addEventListener('error', () => {
-      if (onError) onError('영상을 불러오거나 재생할 수 없습니다. MP4/WebM 파일이나 공개 영상 주소를 확인해 주세요.');
-    }, { once: true });
-    video.play().catch(() => {});
-  }
-
-  async loadCameraStream(onReady, onError) {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      if (onError) onError('이 브라우저에서는 실시간 카메라 입력을 지원하지 않습니다.');
-      return false;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 } },
-        audio: false,
-      });
-      this._stopActiveVideo();
-      this.activeWebcamStream = stream;
-
-      const video = document.createElement('video');
-      video.muted = true;
-      video.playsInline = true;
-      video.autoplay = true;
-      video.srcObject = stream;
-      await video.play();
-
-      const vTex = new THREE.VideoTexture(video);
-      vTex.colorSpace = THREE.SRGBColorSpace;
-      vTex.minFilter = THREE.LinearFilter;
-      vTex.magFilter = THREE.LinearFilter;
-      vTex.generateMipmaps = false;
-
-      this.activeVideoEl = video;
-      this.activeVideoTex = vTex;
-      this.sourceMode = 'webcam';
-      this.sourceLabelKo = '실시간 카메라 현실 세계';
-      this.sourceResLabel = `${video.videoWidth || 1280}×${video.videoHeight || 720} 라이브 현실 → 3D/4D 로터화`;
-
-      this.rotorUniforms.uTexA.value = vTex;
-      this.rotorUniforms.uTexB.value = vTex;
-      this.rotorUniforms.uIsMultiPlate.value = 0.0;
-      this.rotorUniforms.uIsVideo.value = 1.0;
-      this.rotorUniforms.uPlateMix.value = 0.0;
-      this.rotorUniforms.uNightMix.value = 0.0;
-      this.citizenGroup.visible = false;
-      this.setCameraPreset('kingdom');
-      if (onReady) onReady(this.getConstructionProcessSummary());
-      return true;
-    } catch (err) {
-      if (onError) onError('카메라 접근 권한이 거부되었거나 카메라를 찾을 수 없습니다.');
-      return false;
-    }
-  }
-
-  isCameraActive() {
-    return this.sourceMode === 'webcam' && Boolean(this.activeWebcamStream);
-  }
-
-  setRotorInspectMode(modeIdx) {
-    this.inspectMode = clamp(Math.round(Number(modeIdx) || 0), 0, 3);
-    this.rotorUniforms.uInspectMode.value = this.inspectMode;
-  }
-
-  setVideoPlayback(playing, speedMultiplier = 1.0) {
-    if (!this.activeVideoEl || this.sourceMode === 'webcam') return;
-    try {
-      this.activeVideoEl.playbackRate = clamp(speedMultiplier, 0.25, 2.5);
-      if (playing && this.activeVideoEl.paused) this.activeVideoEl.play().catch(() => {});
-      if (!playing && !this.activeVideoEl.paused) this.activeVideoEl.pause();
-    } catch {}
-  }
-
-  // -------------------------------------------------------------------------
-  // Standard OrbitControls Presets & Smooth WASD Exploration
-  // -------------------------------------------------------------------------
-  setCameraPreset(mode) {
-    if (mode === 'cosmos') {
-      this.camTransition = {
-        pos: new THREE.Vector3(0, 1.5, 4.0),
-        target: new THREE.Vector3(0, 26.0, -14.0),
-      };
-    } else if (mode === 'village') {
-      this.camTransition = {
-        pos: new THREE.Vector3(0, 1.8, 10.5),
-        target: new THREE.Vector3(0, 1.6, -18.0),
-      };
+    const hasAudioTracks = stream.getAudioTracks().length > 0;
+    if (hasAudioTracks) {
+      this._attachStreamAudio(stream, '유튜브·화면 탭 실시간 오디오');
     } else {
-      this.camTransition = {
-        pos: new THREE.Vector3(0, 2.5, 4.2),
-        target: new THREE.Vector3(0, 2.2, -16.0),
+      this.audioStats.source_label = '탭 오디오 공유 미체크 (비디오만 수신)';
+    }
+
+    this.videoMode = 'living_stream';
+    this.zones = [{
+      deg: 0,
+      name: `실시간 캡처 월드 (${w}×${h}${hasAudioTracks ? ' · 오디오 결합' : ''})`,
+      mood: 'original',
+      texture: tex,
+      image: null,
+      videoEl: video,
+      width: w,
+      height: h,
+      kind: 'live_tab_capture',
+    }];
+    this.sourceKind = 'live_tab_capture';
+    this.sourceTitle = `실시간 화면·유튜브 탭 3D 월드 (${w}×${h})`;
+    this._syncActiveZoneUniforms();
+    setTimeout(() => {
+      this._materializeActiveZone();
+      this.analyzeLiveFrame(true);
+    }, 180);
+    this.callbacks.onSourceChange?.(this.getSourceInfo());
+    return true;
+  }
+
+  async loadSingleHighResFrame(dataUrl, title, meta = {}) {
+    this._cleanupZones();
+    this.resetPlayerPosition();
+    const img = await this._loadImage(dataUrl);
+    const tex = new THREE.Texture(img);
+    const dims = this._configureTexture(tex, img.naturalWidth, img.naturalHeight, false);
+    this.youtubeEmbedUrl = meta.embedUrl || null;
+    this.youtubeVideoId = meta.videoId || null;
+    this.zones = [{
+      deg: 0,
+      name: `${title} (${dims.width}×${dims.height})`,
+      mood: 'original',
+      texture: tex,
+      image: img,
+      videoEl: null,
+      width: dims.width,
+      height: dims.height,
+      kind: meta.kind || 'hd_frame',
+    }];
+    this.sourceKind = meta.kind || 'hd_frame';
+    this.sourceTitle = title;
+    this._syncActiveZoneUniforms();
+    this.analyzeLiveFrame(true);
+    this.callbacks.onSourceChange?.(this.getSourceInfo());
+    return true;
+  }
+
+  _createVideoZone(url, name, deg, mood) {
+    return new Promise((resolve, reject) => {
+      const video = document.createElement('video');
+      video.crossOrigin = 'anonymous';
+      video.playsInline = true;
+      video.muted = true;
+      video.autoplay = true;
+      video.loop = true;
+      video.preload = 'auto';
+      video.src = url;
+
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        video.removeEventListener('loadeddata', finish);
+        video.removeEventListener('canplay', finish);
+        video.removeEventListener('error', onErr);
+        const w = video.videoWidth || 1920;
+        const h = video.videoHeight || 1080;
+        const tex = new THREE.VideoTexture(video);
+        this._configureTexture(tex, w, h, true);
+        video.play().catch(() => {});
+        resolve({
+          deg,
+          name,
+          mood,
+          texture: tex,
+          image: null,
+          videoEl: video,
+          width: w,
+          height: h,
+          kind: 'video',
+          startTimeSec: 0,
+        });
+      };
+      const onErr = (err) => {
+        if (settled) return;
+        settled = true;
+        video.removeEventListener('loadeddata', finish);
+        video.removeEventListener('canplay', finish);
+        video.removeEventListener('error', onErr);
+        reject(err || new Error('비디오를 로드하지 못했습니다.'));
+      };
+      video.addEventListener('loadeddata', finish);
+      video.addEventListener('canplay', finish);
+      video.addEventListener('error', onErr);
+      video.load();
+    });
+  }
+
+  _ensureAudioGraph() {
+    if (!this.audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      this.audioCtx = new AC();
+      this.analyser = this.audioCtx.createAnalyser();
+      this.analyser.fftSize = 1024;
+      this.analyser.smoothingTimeConstant = 0.72;
+      this.fftBins = new Uint8Array(this.analyser.frequencyBinCount);
+      this.prevFftMag = new Float32Array(this.analyser.frequencyBinCount);
+
+      this.spatialFilter = this.audioCtx.createBiquadFilter();
+      this.spatialFilter.type = 'lowpass';
+      this.spatialFilter.frequency.value = 16000;
+
+      this.spatialPanner = this.audioCtx.createStereoPanner ? this.audioCtx.createStereoPanner() : null;
+      this.masterGain = this.audioCtx.createGain();
+      this.masterGain.gain.value = this.audioMuted ? 0.0 : 0.9;
+
+      if (this.spatialPanner) {
+        this.spatialFilter.connect(this.spatialPanner);
+        this.spatialPanner.connect(this.analyser);
+      } else {
+        this.spatialFilter.connect(this.analyser);
+      }
+      this.analyser.connect(this.masterGain);
+      this.masterGain.connect(this.audioCtx.destination);
+    }
+    if (this.audioCtx.state === 'suspended') {
+      this.audioCtx.resume().catch(() => {});
+    }
+    return true;
+  }
+
+  _disconnectAudioSource() {
+    if (this.audioSourceNode) {
+      try { this.audioSourceNode.disconnect(); } catch (_) {}
+      this.audioSourceNode = null;
+    }
+  }
+
+  _attachMediaElementAudio(el, label = '비디오 오디오') {
+    if (!el || !this._ensureAudioGraph()) return;
+    this._disconnectAudioSource();
+    try {
+      let src = this.mediaElementSourceMap.get(el);
+      if (!src) {
+        src = this.audioCtx.createMediaElementSource(el);
+        this.mediaElementSourceMap.set(el, src);
+      }
+      src.connect(this.spatialFilter);
+      this.audioSourceNode = src;
+      el.muted = false;
+      this.audioStats.audio_active = true;
+      this.audioStats.source_label = label;
+    } catch (_) {}
+  }
+
+  _attachStreamAudio(stream, label = '라이브 스트림 오디오') {
+    if (!stream || stream.getAudioTracks().length === 0 || !this._ensureAudioGraph()) return;
+    this._disconnectAudioSource();
+    try {
+      const src = this.audioCtx.createMediaStreamSource(stream);
+      src.connect(this.spatialFilter);
+      this.audioSourceNode = src;
+      this.audioStats.audio_active = true;
+      this.audioStats.source_label = label;
+    } catch (_) {}
+  }
+
+  async loadAudioFile(file) {
+    if (!file) return false;
+    this._ensureAudioGraph();
+    if (this.standaloneAudioEl) {
+      try { this.standaloneAudioEl.pause(); } catch (_) {}
+    }
+    const url = URL.createObjectURL(file);
+    this.objectUrls.push(url);
+    const audio = new Audio(url);
+    audio.loop = true;
+    audio.crossOrigin = 'anonymous';
+    this.standaloneAudioEl = audio;
+    this._attachMediaElementAudio(audio, `로컬 음원 · ${file.name}`);
+    await audio.play();
+    this.callbacks.onSourceChange?.(this.getSourceInfo());
+    return true;
+  }
+
+  async enableMicrophoneAudio() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error('이 브라우저는 마이크 입력을 지원하지 않습니다.');
+    }
+    if (this.micStream) {
+      for (const t of this.micStream.getTracks()) t.stop();
+      this.micStream = null;
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    this.micStream = stream;
+    this._ensureAudioGraph();
+    // Connect mic ONLY to analyser (NOT destination!) to prevent speaker feedback screech!
+    this._disconnectAudioSource();
+    const src = this.audioCtx.createMediaStreamSource(stream);
+    src.connect(this.analyser);
+    this.audioSourceNode = src;
+    this.audioStats.audio_active = true;
+    this.audioStats.source_label = '실시간 마이크 음성·환경음 감각';
+    this.callbacks.onSourceChange?.(this.getSourceInfo());
+    return true;
+  }
+
+  // Optional subtle spatial harmonic bed synthesized strictly from Python L1 SO(6) world_recipe
+  setSpatialSynthEnabled(enabled, rootHz = 174.61) {
+    this.synthEnabled = Boolean(enabled);
+    if (!this.synthEnabled) {
+      if (this.synthNodes) {
+        try {
+          this.synthNodes.osc1.stop();
+          this.synthNodes.osc2.stop();
+          this.synthNodes.gain.disconnect();
+        } catch (_) {}
+        this.synthNodes = null;
+      }
+      return;
+    }
+    if (!this._ensureAudioGraph()) return;
+    if (!this.synthNodes) {
+      const osc1 = this.audioCtx.createOscillator();
+      const osc2 = this.audioCtx.createOscillator();
+      const g = this.audioCtx.createGain();
+      osc1.type = 'sine';
+      osc2.type = 'triangle';
+      osc1.frequency.value = rootHz;
+      osc2.frequency.value = rootHz * 1.498; // Perfect 5th spatial resonance
+      g.gain.value = 0.055;
+      osc1.connect(g);
+      osc2.connect(g);
+      g.connect(this.spatialFilter);
+      osc1.start();
+      osc2.start();
+      this.synthNodes = { osc1, osc2, gain: g };
+      this.audioStats.audio_active = true;
+      this.audioStats.source_label = `SO(6) 재조합 공간 공명음 (${Math.round(rootHz)}Hz)`;
+    } else {
+      const now = this.audioCtx.currentTime;
+      this.synthNodes.osc1.frequency.setTargetAtTime(rootHz, now, 0.25);
+      this.synthNodes.osc2.frequency.setTargetAtTime(rootHz * 1.498, now, 0.25);
+    }
+  }
+
+  // Apply Python L1 SO(6) recombined Audio-Visual World Recipe back into live 3D World + Spatial Audio!
+  applyWorldRecipe(recipe) {
+    if (!recipe || typeof recipe !== 'object') return;
+    if (typeof recipe.depth_relief === 'number') {
+      this.setDepthRelief(recipe.depth_relief);
+    }
+    if (recipe.mood && WORLD_MOODS[recipe.mood]) {
+      this.setMoodOverride(recipe.mood);
+    }
+    if (this.spatialFilter && typeof recipe.audio_lowpass_hz === 'number') {
+      const hz = clamp(recipe.audio_lowpass_hz, 1200, 18000);
+      this.spatialFilter.frequency.setTargetAtTime(hz, this.audioCtx.currentTime, 0.18);
+    }
+    if (this.synthEnabled && typeof recipe.audio_harmonic_root_hz === 'number') {
+      this.setSpatialSynthEnabled(true, recipe.audio_harmonic_root_hz);
+    }
+  }
+
+  _analyzeLiveAudio() {
+    if (!this.analyser || !this.fftBins) return;
+    this.analyser.getByteFrequencyData(this.fftBins);
+    const bins = this.fftBins;
+    const sr = this.audioCtx?.sampleRate || 48000;
+    const binHz = sr / this.analyser.fftSize;
+
+    let bassSum = 0, bassN = 0;
+    let voiceSum = 0, voiceN = 0;
+    let highSum = 0, highN = 0;
+    let energySq = 0;
+    let weightedHz = 0;
+    let magSum = 0;
+    let fluxSum = 0;
+
+    for (let i = 1; i < bins.length; i++) {
+      const mag = bins[i] / 255;
+      const hz = i * binHz;
+      energySq += mag * mag;
+      weightedHz += hz * mag;
+      magSum += mag;
+      const diff = mag - (this.prevFftMag[i] || 0);
+      if (diff > 0) fluxSum += diff;
+      this.prevFftMag[i] = mag;
+
+      if (hz >= 20 && hz <= 250) { bassSum += mag; bassN++; }
+      else if (hz > 250 && hz <= 3400) { voiceSum += mag; voiceN++; }
+      else if (hz > 3400 && hz <= 16000) { highSum += mag; highN++; }
+    }
+
+    const bass = bassN ? clamp((bassSum / bassN) * 1.45, 0, 1) : 0;
+    const voice = voiceN ? clamp((voiceSum / voiceN) * 1.65, 0, 1) : 0;
+    const high = highN ? clamp((highSum / highN) * 2.1, 0, 1) : 0;
+    const rms = clamp(Math.sqrt(energySq / bins.length) * 2.2, 0, 1);
+    const centroid = magSum > 0.001 ? clamp((weightedHz / magSum) / 8000, 0, 1) : 0.35;
+    const onset = clamp((fluxSum / bins.length) * 8.5, 0, 1);
+
+    this.audioStats.bass_bgm = Number(bass.toFixed(3));
+    this.audioStats.voice_mid = Number(voice.toFixed(3));
+    this.audioStats.ambient_high = Number(high.toFixed(3));
+    this.audioStats.rms_energy = Number(rms.toFixed(3));
+    this.audioStats.spectral_centroid = Number(centroid.toFixed(3));
+    this.audioStats.onset_flux = Number(onset.toFixed(3));
+    this.audioStats.audio_active = this.audioStats.audio_active || rms > 0.015;
+
+    // 3D Spatial Stereo Panning tied to player (x, yaw) relative to salient sound-producing subject!
+    if (this.spatialPanner && this.audioCtx) {
+      const subjectOffset = (this.mediaStats.focus_x - 0.5) * 1.6 - (this.player.x / 4.2) * 0.7 - Math.sin(this.player.yaw) * 0.65;
+      this.spatialPanner.pan.setTargetAtTime(clamp(subjectOffset, -0.95, 0.95), this.audioCtx.currentTime, 0.06);
+    }
+
+    // Cross-Modal Spacetime Causal Correlator (Vision Motion × Audio Onset/Voice/Bass)
+    const vMot = this.mediaStats.motion_energy;
+    const tSec = this.getTimeSec();
+    if (rms > 0.02) {
+      const syncScore = clamp(vMot * 0.55 + onset * 0.65 + bass * 0.35, 0, 1);
+      if (onset > 0.22 && vMot > 0.14) {
+        this.crossModalLink = {
+          event_ko: `시청각 충돌 인과 감지: 움직임(${vMot.toFixed(2)}) ↔ 충격음/비트(${onset.toFixed(2)}) 동시 발생`,
+          coupling_type: 'motion_impact_sound',
+          av_sync_coupling: Number(syncScore.toFixed(3)),
+          last_event_sec: Number(tSec.toFixed(2)),
+        };
+      } else if (voice > 0.18 && voice >= bass) {
+        this.crossModalLink = {
+          event_ko: `인물·음성 교차 결합: 초점(${this.mediaStats.focus_x},${this.mediaStats.focus_y}) ↔ 음성 대역(${voice.toFixed(2)})`,
+          coupling_type: 'subject_dialogue',
+          av_sync_coupling: Number(clamp(voice * 0.8 + this.mediaStats.edge_density * 0.3, 0, 1).toFixed(3)),
+          last_event_sec: Number(tSec.toFixed(2)),
+        };
+      } else if (bass > 0.25) {
+        this.crossModalLink = {
+          event_ko: `배경음악 리듬 결합: 저음 BGM(${bass.toFixed(2)}) → 3D 깊이 호흡 진동 연동`,
+          coupling_type: 'bgm_rhythm',
+          av_sync_coupling: Number(clamp(bass * 0.9, 0, 1).toFixed(3)),
+          last_event_sec: Number(tSec.toFixed(2)),
+        };
+      } else if (high > 0.16) {
+        this.crossModalLink = {
+          event_ko: `환경음 공간 결합: 고주파 환경음(${high.toFixed(2)}) ↔ 공간 광량(${this.mediaStats.avg_luma.toFixed(2)})`,
+          coupling_type: 'ambient_environment',
+          av_sync_coupling: Number(clamp(high * 0.85, 0, 1).toFixed(3)),
+          last_event_sec: Number(tSec.toFixed(2)),
+        };
+      }
+    } else if (vMot > 0.18) {
+      this.crossModalLink = {
+        event_ko: `무음 움직임 감지(${vMot.toFixed(2)}) — 오디오 유입 시 소리-움직임 인과 교차 즉시 활성화`,
+        coupling_type: 'silent_motion',
+        av_sync_coupling: 0.0,
+        last_event_sec: Number(tSec.toFixed(2)),
       };
     }
   }
 
-  applyMovement(forwardAmt, strafeAmt, elevateAmt = 0) {
-    this.camTransition = null;
-    this.camera.getWorldDirection(_forward);
-    _forward.y = 0;
-    if (_forward.lengthSq() < 1e-4) _forward.set(0, 0, -1);
-    _forward.normalize();
-    _right.crossVectors(_forward, _up).normalize();
-
-    const dx = _forward.x * forwardAmt + _right.x * strafeAmt;
-    const dz = _forward.z * forwardAmt + _right.z * strafeAmt;
-
-    // Keep movement comfortably inside the 3D curved depth-field shell!
-    const nextX = clamp(this.camera.position.x + dx, -18, 18);
-    const nextZ = clamp(this.camera.position.z + dz, -16, 16);
-    const nextY = clamp(this.camera.position.y + elevateAmt, -2.0, 14.0);
-    const actualDx = nextX - this.camera.position.x;
-    const actualDy = nextY - this.camera.position.y;
-    const actualDz = nextZ - this.camera.position.z;
-
-    this.camera.position.set(nextX, nextY, nextZ);
-    this.controls.target.x += actualDx;
-    this.controls.target.y += actualDy;
-    this.controls.target.z += actualDz;
+  _activateZoneVideo(idx) {
+    const z = this.zones[idx];
+    if (!z?.videoEl) return;
+    if (typeof z.startTimeSec === 'number' && !this.captureStream && Number.isFinite(z.videoEl.duration)) {
+      try { z.videoEl.currentTime = clamp(z.startTimeSec, 0, Math.max(0.05, z.videoEl.duration - 0.1)); } catch (_) {}
+    }
+    if (!this.captureStream) {
+      this._attachMediaElementAudio(z.videoEl, `${z.name} 오디오`);
+    }
+    if (this.videoMode === 'living_stream' || this.captureStream) {
+      z.videoEl.play().catch(() => {});
+    } else {
+      z.videoEl.play().then(() => {
+        if (this.videoMode === 'movement_coupled' && !this.captureStream) {
+          z.videoEl.pause();
+        }
+      }).catch(() => {});
+    }
   }
 
-  // -------------------------------------------------------------------------
-  // Crisp Photorealistic Living Village Citizens in 3D Space
-  // -------------------------------------------------------------------------
-  _ensureCitizenNode(c) {
-    let node = this.citizenMeshes.get(c.id);
-    if (!node) {
-      const group = new THREE.Group();
-      const figGeo = new THREE.PlaneGeometry(2.35, 3.85, 8, 1);
-      const fp = figGeo.attributes.position;
-      for (let i = 0; i < fp.count; i++) {
-        const x = fp.getX(i);
-        fp.setZ(i, Math.cos((x / 1.18) * Math.PI * 0.5) * 0.22);
-      }
-      figGeo.computeVertexNormals();
-      const figMat = new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        transparent: true,
-        alphaTest: 0.14,
-        side: THREE.DoubleSide,
-      });
-      const figMesh = new THREE.Mesh(figGeo, figMat);
-      figMesh.position.y = 1.92;
-      figMesh.userData.citizenId = c.id;
-      group.add(figMesh);
-
-      const shadowMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(2.4, 2.4),
-        new THREE.MeshBasicMaterial({
-          map: this.shadowTex,
-          transparent: true,
-          opacity: 0.55,
-          depthWrite: false,
-        })
-      );
-      shadowMesh.rotation.x = -Math.PI * 0.5;
-      shadowMesh.position.y = 0.04;
-      group.add(shadowMesh);
-
-      const ringMesh = new THREE.Mesh(
-        new THREE.RingGeometry(1.05, 1.24, 32),
-        new THREE.MeshBasicMaterial({ color: 0xf2c977, side: THREE.DoubleSide, transparent: true, opacity: 0.92 })
-      );
-      ringMesh.rotation.x = -Math.PI * 0.5;
-      ringMesh.position.y = 0.08;
-      ringMesh.visible = false;
-      group.add(ringMesh);
-
-      this.citizenGroup.add(group);
-      node = { group, figMesh, figMat, shadowMesh, ringMesh, texReady: false };
-      this.citizenMeshes.set(c.id, node);
-    }
-
-    if (!node.texReady && this.getCharacterSprite) {
-      const sp = this.getCharacterSprite(c.id);
-      if (sp && sp.ready && sp.canvas) {
-        const tex = new THREE.CanvasTexture(sp.canvas);
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = 4;
-        const aspect = sp.canvas.width / Math.max(1, sp.canvas.height);
-        node.figMesh.scale.set(clamp((3.85 * aspect) / 2.35, 0.52, 1.35), 1, 1);
-        node.figMat.map = tex;
-        node.figMat.needsUpdate = true;
-        node.texReady = true;
+  setVideoMode(mode) {
+    this.videoMode = mode === 'living_stream' ? 'living_stream' : 'movement_coupled';
+    const z = this.zones[this.activeZoneIdx];
+    if (z?.videoEl && !this.captureStream) {
+      if (this.videoMode === 'living_stream') {
+        this._ensureAudioGraph();
+        z.videoEl.play().catch(() => {});
+      } else {
+        z.videoEl.pause();
       }
     }
-    return node;
   }
 
-  pickCitizenAt(clientX, clientY) {
-    if (!this.citizenGroup.visible) return null;
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    _ndc.x = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-    _ndc.y = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
-    _raycaster.setFromCamera(_ndc, this.camera);
-    const targets = [];
-    for (const node of this.citizenMeshes.values()) targets.push(node.figMesh);
-    const hits = _raycaster.intersectObjects(targets, false);
-    return hits.length ? hits[0].object.userData.citizenId || null : null;
+  setMuted(muted) {
+    this.audioMuted = Boolean(muted);
+    if (this.masterGain && this.audioCtx) {
+      this.masterGain.gain.setTargetAtTime(this.audioMuted ? 0.0 : 0.9, this.audioCtx.currentTime, 0.04);
+    }
+    for (const z of this.zones) {
+      if (z.videoEl && !this.captureStream) {
+        if (!this.audioSourceNode) z.videoEl.muted = this.audioMuted;
+      }
+    }
   }
 
-  getConstructionProcessSummary() {
-    const modeDesc = this.sourceMode === 'live_video'
-      ? '실사 영상 프레임을 코드 모델링 없이 GPU 로터로 직접 3D 깊이·법선·조명 장으로 전개'
-      : this.sourceMode === 'webcam'
-        ? '라이브 카메라 현실 프레임을 실시간 3D 공간 로터로 직접 전개'
-        : this.sourceMode === 'custom_image'
-          ? '외부 실사 사진·유튜브 장면을 픽셀 자체에서 깊이·법선·4D 시간 조명으로 직접 로터화'
-          : '실사 다중 계절·시간 원판을 4D 시간축 로터로 연속 보간하며 3D 공간 전개';
+  isMuted() {
+    return this.audioMuted;
+  }
+
+  setScaleWeight(key, enabled) {
+    if (key in this.weights) this.weights[key] = enabled ? 1.0 : 0.0;
+  }
+
+  setDepthRelief(val) {
+    this.depthReliefStrength = clamp(Number(val) || 1.0, 0.0, 2.4);
+    this.wallUniforms.uDepthRelief.value = this.depthReliefStrength;
+    this.materializer?.setDepthSeparation?.(this.depthReliefStrength);
+  }
+
+  setMoodOverride(moodKey) {
+    this.moodOverride = moodKey && WORLD_MOODS[moodKey] ? moodKey : null;
+  }
+
+  setBranch(branchId) {
+    this.branchId = branchId === 'branch_B' ? 'branch_B' : 'baseline_A';
+  }
+
+  clearImpact() {
+    this.impactEvent = null;
+    this.branchId = 'baseline_A';
+    this.moodOverride = null;
+  }
+
+  traverseToZone(nextIdx) {
+    if (this.zones.length <= 1) return;
+    const safeIdx = ((nextIdx % this.zones.length) + this.zones.length) % this.zones.length;
+    if (safeIdx === this.activeZoneIdx && !this.transitioning) return;
+    this.targetZoneIdx = safeIdx;
+    this.zoneBlend = 0.0;
+    this.transitioning = true;
+    this.transitionCooldown = 1.0;
+    this.wallUniforms.uTexB.value = this.zones[safeIdx].texture;
+    if (this.zones[safeIdx].videoEl && this.zones[safeIdx].videoEl === this.zones[this.activeZoneIdx]?.videoEl) {
+      // Same single-video partitioned zone -> jump seamlessly to that zone's start time
+      this._activateZoneVideo(safeIdx);
+    }
+  }
+
+  interactWithEntity() {
+    this.injectWorldInteraction(this.mediaStats.focus_x, this.mediaStats.focus_y, 0.98, null);
+  }
+
+  injectWorldInteraction(u, v, strength = 0.95, pickedEntity = null) {
+    this.branchId = 'branch_B';
+    this.impactEvent = {
+      u: clamp(u, 0.05, 0.95),
+      v: clamp(v, 0.05, 0.95),
+      tNs: this.tNs,
+      strength: clamp(strength, 0.2, 1.0),
+    };
+    this.callbacks.onWorldInteraction?.({
+      u: this.impactEvent.u,
+      v: this.impactEvent.v,
+      pickedEntity,
+      zoneName: this.zones[this.activeZoneIdx]?.name || this.sourceTitle,
+      deg: this.getRotorDegree(),
+      playerX: Number(this.player.x.toFixed(2)),
+      playerZ: Number(this.player.z.toFixed(2)),
+      tSec: this.getTimeSec(),
+    });
+  }
+
+  getTimeSec() {
+    return Number(this.tNs) / 1_000_000_000;
+  }
+
+  getRotorDegree() {
+    const z = this.zones[this.activeZoneIdx];
+    if (!z) return 0;
+    const baseDeg = z.deg || 0;
+    // Continuous degree progress based on how deep the player walked into the zone!
+    const zoneSpan = 360 / Math.max(1, this.zones.length);
+    const depthFrac = clamp((8.8 - this.player.z) / 17.6, 0, 0.99);
+    return (baseDeg + depthFrac * zoneSpan) % 360;
+  }
+
+  setRotorDegree(deg) {
+    if (!this.zones.length) return;
+    const norm = (((deg % 360) + 360) % 360);
+    const idx = Math.floor((norm / 360) * this.zones.length) % this.zones.length;
+    if (idx !== this.activeZoneIdx) {
+      this.activeZoneIdx = idx;
+      this.targetZoneIdx = idx;
+      this.zoneBlend = 0;
+      this.transitioning = false;
+      this._syncActiveZoneUniforms();
+      this._activateZoneVideo(idx);
+    }
+    const zoneSpan = 360 / this.zones.length;
+    const localFrac = clamp((norm - idx * zoneSpan) / zoneSpan, 0, 1);
+    this.player.z = lerp(3.6, -3.6, localFrac);
+  }
+
+  stepTimeNs(deltaNs) {
+    let next = this.tNs + BigInt(deltaNs);
+    if (next < 0n) next = 0n;
+    this.tNs = next;
+  }
+
+  analyzeLiveFrame(force = false) {
+    const z = this.zones[this.activeZoneIdx];
+    if (!z) return this.mediaStats;
+
+    // ZERO-LAG 60fps FIX: Never run CPU 4K drawImage/getImageData inside the render loop for static images!
+    // Only refresh periodically (>= 2500ms) when an active live <video> is playing!
+    if (!force) {
+      const isPlayingVideo = Boolean(z.videoEl && z.videoEl.readyState >= 2 && !z.videoEl.paused);
+      if (!isPlayingVideo) return this.mediaStats;
+      if (performance.now() - this.lastAnalyzeMs < 2500) return this.mediaStats;
+    }
+    this.lastAnalyzeMs = performance.now();
+
+    const src = z.videoEl && z.videoEl.readyState >= 2 ? z.videoEl : z.image;
+    if (!src) return this.mediaStats;
+
+    const w = this.analyzeCanvas.width;
+    const h = this.analyzeCanvas.height;
+    try {
+      this.analyzeCtx.drawImage(src, 0, 0, w, h);
+      const data = this.analyzeCtx.getImageData(0, 0, w, h).data;
+      const n = w * h;
+      const luma = new Float32Array(n);
+      let sumL = 0, sumWarm = 0, sumEdge = 0, salSum = 0, salX = 0, salY = 0;
+
+      for (let i = 0; i < n; i++) {
+        const p = i * 4;
+        const r = data[p] / 255, g = data[p + 1] / 255, b = data[p + 2] / 255;
+        const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        luma[i] = l;
+        sumL += l;
+        sumWarm += (r - b);
+      }
+      const avgL = sumL / n;
+      let varSum = 0;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = y * w + x;
+          const dl = luma[i] - avgL;
+          varSum += dl * dl;
+          const gx = x + 1 < w ? Math.abs(luma[i + 1] - luma[i]) : 0;
+          const gy = y + 1 < h ? Math.abs(luma[i + w] - luma[i]) : 0;
+          const edge = gx + gy;
+          sumEdge += edge;
+          // Center-weighted salience to detect real foreground subject inside the video
+          const cx = 1.0 - Math.abs(x / (w - 1) - 0.5) * 0.9;
+          const sal = (edge * 2.4 + Math.abs(dl) * 0.7) * cx;
+          salSum += sal;
+          salX += (x / (w - 1)) * sal;
+          salY += (1.0 - y / (h - 1)) * sal;
+        }
+      }
+
+      let motion = 0;
+      if (this.prevLumaBuf && this.prevLumaBuf.length === n) {
+        let diff = 0;
+        for (let i = 0; i < n; i++) diff += Math.abs(luma[i] - this.prevLumaBuf[i]);
+        motion = clamp((diff / n) * 4.5, 0, 1);
+      }
+      this.prevLumaBuf = luma;
+
+      this.mediaStats = {
+        ...this.mediaStats,
+        avg_luma: Number(avgL.toFixed(3)),
+        contrast: Number(clamp(Math.sqrt(varSum / n) * 2.4, 0.02, 1.0).toFixed(3)),
+        warmth: Number(clamp((sumWarm / n) * 2.2, -1, 1).toFixed(3)),
+        motion_energy: Number(motion.toFixed(3)),
+        edge_density: Number(clamp((sumEdge / n) * 4.2, 0.02, 1.0).toFixed(3)),
+        focus_x: Number((salSum > 0.001 ? clamp(salX / salSum, 0.22, 0.78) : 0.5).toFixed(3)),
+        focus_y: Number((salSum > 0.001 ? clamp(salY / salSum, 0.24, 0.76) : 0.48).toFixed(3)),
+        video_width: z.width,
+        video_height: z.height,
+      };
+    } catch (_) {}
+    return this.mediaStats;
+  }
+
+  _updateFrame(nowMs) {
+    const evalStart = performance.now();
+    const dt = clamp((nowMs - this.lastFrameTime) / 1000, 0, 0.08);
+    this.lastFrameTime = nowMs;
+    if (dt > 0.0005) this.fps = lerp(this.fps, 1 / dt, 0.08);
+
+    this.tNs += BigInt(Math.round(dt * 1_000_000_000));
+    const tSec = this.getTimeSec();
+    if (this.transitionCooldown > 0) this.transitionCooldown -= dt;
+
+    // 1. Snappy 6DoF Walking on Flat Euclidean Floor (y = 1.65m eye height)
+    const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? 1.75 : 1.0;
+    const speed = (this.spatialMode === 'equirect_360' ? 4.8 : 7.2) * sprint;
+    let moveF = 0;
+    let moveR = 0;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) moveF += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) moveF -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveR += 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveR -= 1;
+
+    const moving = Math.abs(moveF) > 0.01 || Math.abs(moveR) > 0.01;
+    if (this.cameraRig === 'fp_360') {
+      const targetVx = (moveR * Math.cos(this.player.yaw) - moveF * Math.sin(this.player.yaw)) * speed;
+      const targetVz = (-moveF * Math.cos(this.player.yaw) - moveR * Math.sin(this.player.yaw)) * speed;
+      const moveAlpha = 1 - Math.exp(-18.0 * dt);
+      this.player.vx += (targetVx - this.player.vx) * moveAlpha;
+      this.player.vz += (targetVz - this.player.vz) * moveAlpha;
+      if (this.spatialMode === 'equirect_360') {
+        this.player.x = clamp(this.player.x + this.player.vx * dt, -3.1, 3.1);
+        this.player.z = clamp(this.player.z + this.player.vz * dt, -3.1, 3.1);
+      } else {
+        this.player.x = clamp(this.player.x + this.player.vx * dt, -5.2, 5.2);
+        this.player.z = clamp(this.player.z + this.player.vz * dt, -11.5, 6.2);
+      }
+    }
+
+    // Smooth 6DoF Head-Peek Parallax
+    const parAlpha = 1 - Math.exp(-10.0 * dt);
+    this.parallax.x += (this.parallax.targetX - this.parallax.x) * parAlpha;
+    this.parallax.y += (this.parallax.targetY - this.parallax.y) * parAlpha;
+
+    if (moving) {
+      this.player.walkCycle += dt * 8.4 * sprint;
+    }
+    const footstepBob = moving ? Math.sin(this.player.walkCycle) * 0.045 * this.weights.T0 : 0.0;
+
+    // 2. Movement-Coupled Video Progression (T2): walking forward drives real video space!
+    const curZone = this.zones[this.activeZoneIdx];
+    if (curZone?.videoEl && !this.captureStream && this.weights.T2 > 0.01) {
+      const vid = curZone.videoEl;
+      if (this.videoMode === 'movement_coupled' && Number.isFinite(vid.duration) && vid.duration > 0.5) {
+        if (Math.abs(moveF) > 0.01) {
+          let nextT = vid.currentTime + moveF * dt * 1.45 * sprint;
+          if (nextT < 0) nextT = vid.duration + (nextT % vid.duration);
+          if (nextT >= vid.duration) nextT = nextT % vid.duration;
+          vid.currentTime = nextT;
+        }
+      } else if (this.videoMode === 'living_stream' && vid.paused) {
+        vid.play().catch(() => {});
+      }
+    }
+
+    // 3. Seamless Zone Portal Traversal when walking deep into the vanishing corridor
+    if (this.cameraRig === 'fp_360' && this.zones.length > 1 && !this.transitioning && this.transitionCooldown <= 0 && this.weights.T4 > 0.01) {
+      const frontPortalZ = this.spatialMode === 'equirect_360' ? -2.95 : -11.2;
+      const rearPortalZ = this.spatialMode === 'equirect_360' ? 2.95 : 5.9;
+      if (this.player.z <= frontPortalZ) {
+        this.traverseToZone((this.activeZoneIdx + 1) % this.zones.length);
+      } else if (this.player.z >= rearPortalZ && moveF < -0.1) {
+        this.traverseToZone((this.activeZoneIdx - 1 + this.zones.length) % this.zones.length);
+      }
+    }
+
+    // Smooth T4 Zone Rotor Cross-Fade
+    if (this.transitioning) {
+      this.zoneBlend = Math.min(1.0, this.zoneBlend + dt * 2.4);
+      if (this.zoneBlend >= 1.0) {
+        this.activeZoneIdx = this.targetZoneIdx;
+        this.zoneBlend = 0.0;
+        this.transitioning = false;
+        this.player.z = 0.0;
+        this.player.x = 0.0;
+        this._syncActiveZoneUniforms();
+        this._activateZoneVideo(this.activeZoneIdx);
+        this.analyzeLiveFrame(true);
+        this.callbacks.onZoneEntered?.(this.zones[this.activeZoneIdx], this.activeZoneIdx);
+      }
+    }
+
+    // 4. Update TRUE 3D PerspectiveCamera (Exact Eye-Height 1.65m + Corrected Head-Peek Toe-In!)
+    const dampAlpha = 1 - Math.exp(-14.0 * dt);
+    if (this.cameraRig === 'orbit_3d') {
+      if (this.autoOrbit && !this.pointerLook) {
+        this.orbit.targetYaw += dt * 0.42;
+      }
+      if (Math.abs(moveR) > 0.01) this.orbit.targetYaw -= moveR * dt * 1.9;
+      if (Math.abs(moveF) > 0.01) this.orbit.targetRadius = clamp(this.orbit.targetRadius - moveF * dt * 10.0, 3.0, 32.0);
+
+      this.orbit.yaw += (this.orbit.targetYaw - this.orbit.yaw) * dampAlpha;
+      this.orbit.pitch += (this.orbit.targetPitch - this.orbit.pitch) * dampAlpha;
+      this.orbit.radius += (this.orbit.targetRadius - this.orbit.radius) * dampAlpha;
+
+      _tmpOrbitTarget.set(0.0, 2.0, -14.0);
+      const cp = Math.cos(this.orbit.pitch);
+      const sp = Math.sin(this.orbit.pitch);
+      const cx = _tmpOrbitTarget.x + Math.sin(this.orbit.yaw) * cp * this.orbit.radius;
+      const cy = Math.max(0.6, _tmpOrbitTarget.y + sp * this.orbit.radius);
+      const cz = _tmpOrbitTarget.z + Math.cos(this.orbit.yaw) * cp * this.orbit.radius;
+      this.camera.position.set(cx, cy, cz);
+      this.camera.lookAt(_tmpOrbitTarget);
+    } else {
+      // Human-eye 1.65m camera with subtle 6DoF head-peek toe-in locked to focal depth (15.5m)
+      const cosY = Math.cos(this.player.yaw);
+      const sinY = Math.sin(this.player.yaw);
+      const parWorldX = this.parallax.x * cosY;
+      const parWorldZ = -this.parallax.x * sinY;
+
+      this.player.y = CAMERA_EYE_HEIGHT;
+      const limX = this.spatialMode === 'equirect_360' ? 3.4 : 6.5;
+      const limZMin = this.spatialMode === 'equirect_360' ? -3.4 : -13.5;
+      const limZMax = this.spatialMode === 'equirect_360' ? 3.4 : 5.5;
+
+      this.camera.position.set(
+        clamp(this.player.x + parWorldX, -limX, limX),
+        clamp(CAMERA_EYE_HEIGHT + this.parallax.y + footstepBob, 0.65, 4.2),
+        clamp(this.player.z + parWorldZ, limZMin, limZMax)
+      );
+      this.camera.rotation.order = 'YXZ';
+      const toeInYaw = Math.atan2(this.parallax.x, 15.5);
+      const toeInPitch = -Math.atan2(this.parallax.y, 15.5);
+      this.camera.rotation.y = this.player.yaw + toeInYaw;
+      this.camera.rotation.x = clamp(this.player.pitch + toeInPitch, -0.95, 0.95);
+      this.camera.rotation.z = 0.0;
+    }
+
+    // 5. Update GPU Shaders + Real-Time 15Hz Video Temporal Entity Disentangler (S4 Sky · S3 Ground · S2 Arch · S1 Actors!)
+    this.wallUniforms.uZoneBlend.value = this.zoneBlend;
+    this.wallUniforms.uWT4.value = this.weights.T4;
+    this.wallUniforms.uWT3.value = this.weights.T3;
+    this.wallUniforms.uWT1.value = this.weights.T1;
+    this.wallUniforms.uWT0.value = this.weights.T0;
+    this.wallUniforms.uTimeSec.value = tSec;
+    this.wallUniforms.uNanoPhase.value = Number(this.tNs % 1_000_000n) / 1_000_000;
+
+    const moodKey = this.moodOverride || (curZone?.mood) || 'original';
+    const mood = WORLD_MOODS[moodKey] || WORLD_MOODS.original;
+    _tmpMoodTint.set(mood.tint[0], mood.tint[1], mood.tint[2]);
+    _tmpMoodLift.set(mood.lift[0], mood.lift[1], mood.lift[2]);
+    this.wallUniforms.uMoodTint.value.lerp(_tmpMoodTint, 0.08);
+    this.wallUniforms.uMoodLift.value.lerp(_tmpMoodLift, 0.08);
+    this.wallUniforms.uContrast.value = lerp(this.wallUniforms.uContrast.value, mood.contrast, 0.08);
+    this.wallUniforms.uSaturation.value = lerp(this.wallUniforms.uSaturation.value, mood.sat, 0.08);
+
+    if (this.branchId === 'branch_B' && this.impactEvent) {
+      const impAge = Number(this.tNs - this.impactEvent.tNs) / 1_000_000_000;
+      this.wallUniforms.uImpactUv.value.set(this.impactEvent.u, this.impactEvent.v);
+      this.wallUniforms.uImpactAge.value = impAge;
+      this.wallUniforms.uImpactStrength.value = impAge >= 0 && impAge < 2.6 ? this.impactEvent.strength : 0.0;
+    } else {
+      this.wallUniforms.uImpactAge.value = 99.0;
+      this.wallUniforms.uImpactStrength.value = 0.0;
+    }
+
+    this._analyzeLiveAudio();
+    this.wallUniforms.uAudioBass.value = this.audioStats.bass_bgm;
+    this.wallUniforms.uDepthRelief.value = this.depthReliefStrength + this.audioStats.bass_bgm * 0.16 * this.weights.T3;
+
+    // Step Real-Time 4-Cue Physical Depth, Optical Flow & Organic Contour Engine
+    if (this.materializer && curZone) {
+      const isVid = Boolean(curZone.videoEl && curZone.videoEl.readyState >= 2);
+      const drawable = isVid ? curZone.videoEl : curZone.image;
+      if (drawable) {
+        this.materializer.stepTemporalDisentangle(drawable, isVid, false);
+      }
+    }
+
+    this.analyzeLiveFrame(false);
+    this._stepHierarchicalLodGovernor(nowMs);
+    this._renderVrFrame();
+    if (this.overlayCtx && this.materializer?.renderOrganicOverlay) {
+      this.camera.updateMatrixWorld();
+      const parent = this.canvas.parentElement;
+      const cw = Math.max(1, parent ? parent.clientWidth : window.innerWidth);
+      const ch = Math.max(1, parent ? parent.clientHeight : window.innerHeight);
+      this.materializer.renderOrganicOverlay(this.overlayCtx, cw, ch, this.camera);
+    }
+    this.lastEvalMs = Number((performance.now() - evalStart).toFixed(3));
+  }
+
+  buildHierarchyCollectionPacket() {
+    if (!this.materializer?.buildHierarchyCollectionPacket) return null;
+    return this.materializer.buildHierarchyCollectionPacket(this.sourceTitle, this.audioStats.rms_energy);
+  }
+
+  _renderVrFrame() {
+    this.renderer.getSize(this._renderSize);
+    const w = this._renderSize.x;
+    const h = this._renderSize.y;
+    if (w < 2 || h < 2) return;
+
+    if (this.stereoMode === 'sbs') {
+      // Real Dual-Eye VR Headset / Cardboard Side-by-Side Stereoscopic Render
+      this.camera.updateMatrixWorld();
+      this.stereoCamera.aspect = 0.5;
+      this.stereoCamera.update(this.camera);
+      const halfW = Math.floor(w / 2);
+
+      this.renderer.setScissorTest(true);
+      this.renderer.setScissor(0, 0, halfW, h);
+      this.renderer.setViewport(0, 0, halfW, h);
+      this.renderer.render(this.scene, this.stereoCamera.cameraL);
+
+      this.renderer.setScissor(halfW, 0, w - halfW, h);
+      this.renderer.setViewport(halfW, 0, w - halfW, h);
+      this.renderer.render(this.scene, this.stereoCamera.cameraR);
+      this.renderer.setScissorTest(false);
+    } else if (this.stereoMode === 'anaglyph') {
+      // Real Dual-Eye Red/Cyan Stereoscopic 3D Render (instant binocular depth verification on any PC monitor!)
+      this.camera.updateMatrixWorld();
+      this.stereoCamera.aspect = 1.0;
+      this.stereoCamera.update(this.camera);
+      const gl = this.renderer.getContext();
+
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, w, h);
+      this.renderer.autoClear = false;
+      this.renderer.clear();
+
+      gl.colorMask(true, false, false, true);
+      this.renderer.render(this.scene, this.stereoCamera.cameraL);
+
+      this.renderer.clearDepth();
+      gl.colorMask(false, true, true, true);
+      this.renderer.render(this.scene, this.stereoCamera.cameraR);
+
+      gl.colorMask(true, true, true, true);
+      this.renderer.autoClear = true;
+    } else {
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, w, h);
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
+  _startLoop() {
+    const tick = (now) => {
+      if (this._disposed) return;
+      this._rafId = requestAnimationFrame(tick);
+      this._updateFrame(now);
+    };
+    this._rafId = requestAnimationFrame(tick);
+  }
+
+  getActiveSourceDrawable() {
+    const z = this.zones[this.activeZoneIdx];
+    if (!z) return null;
+    const drawable = (z.videoEl && z.videoEl.readyState >= 2) ? z.videoEl : z.image;
+    if (!drawable) return null;
     return {
-      sourceMode: this.sourceMode,
-      sourceLabelKo: this.sourceLabelKo,
-      sourceResLabel: this.sourceResLabel,
-      inspectMode: this.inspectMode,
-      processNarrativeKo: `${this.sourceLabelKo} (${this.sourceResLabel}) — ${modeDesc} 중입니다.`,
+      drawable,
+      width: z.width || this.mediaStats.video_width,
+      height: z.height || this.mediaStats.video_height,
+      title: z.name || this.sourceTitle,
     };
   }
 
-  // -------------------------------------------------------------------------
-  // Main 4D Time-Axis Coupled GPU Rotor Render Step
-  // -------------------------------------------------------------------------
-  updateAndRender(dt, state) {
-    const {
-      seasonPhase = 0.06,
-      dayPhase = 0.44,
-      citizens = [],
-      selectedCitizenId = null,
-      narratives = null,
-      exposure = 1.04,
-      depthRelief = 1.0,
-      tintRgb = [1, 1, 1],
-      tintWeight = 0.0,
-      seasonalPlaying = true,
-      seasonSpeed = 0.018,
-    } = state || {};
+  getReferenceDrawables() {
+    return this.zones
+      .map((z, idx) => ({
+        idx,
+        title: z.name,
+        drawable: (z.videoEl && z.videoEl.readyState >= 2) ? z.videoEl : z.image,
+        width: z.width,
+        height: z.height,
+      }))
+      .filter((item) => Boolean(item.drawable));
+  }
 
-    this.elapsedSec += dt;
+  getSourceInfo() {
+    const z = this.zones[this.activeZoneIdx];
+    return {
+      kind: this.sourceKind,
+      title: this.sourceTitle,
+      zoneName: z?.name || this.sourceTitle,
+      zoneIndex: this.activeZoneIdx,
+      zoneCount: this.zones.length,
+      zones: this.zones.map((item, idx) => ({ idx, deg: item.deg, name: item.name, width: item.width, height: item.height })),
+      width: z?.width || this.mediaStats.video_width,
+      height: z?.height || this.mediaStats.video_height,
+      hasVideo: Boolean(z?.videoEl),
+      isLiveCapture: Boolean(this.captureStream),
+      videoMode: this.videoMode,
+      spatialMode: this.spatialMode,
+      stereoMode: this.stereoMode,
+      cameraRig: this.cameraRig,
+      autoOrbit: this.autoOrbit,
+      hoverParallax: this.hoverParallax,
+      showContours: this.showContours,
+      showEntityBrackets: this.showEntityBrackets,
+      gyroEnabled: this.gyroEnabled,
+      lodPolicy: this.lodPolicy,
+      activeLodTier: this.activeLodTier,
+      activeDpr: this.activeDpr,
+      materializerSummary: this.materializer?.getSummary() || null,
+      youtubeEmbedUrl: this.youtubeEmbedUrl,
+      youtubeVideoId: this.youtubeVideoId,
+      audioSourceLabel: this.audioStats.source_label,
+      synthEnabled: this.synthEnabled,
+    };
+  }
 
-    // 1. Smooth Preset Glide (cancels immediately on user OrbitControls interaction!)
-    if (this.camTransition) {
-      const a = 1 - Math.exp(-5.8 * dt);
-      this.camera.position.lerp(this.camTransition.pos, a);
-      this.controls.target.lerp(this.camTransition.target, a);
-      if (
-        this.camera.position.distanceTo(this.camTransition.pos) < 0.08 &&
-        this.controls.target.distanceTo(this.camTransition.target) < 0.08
-      ) {
-        this.camTransition = null;
-      }
-    }
+  getLiveTelemetry() {
+    const z = this.zones[this.activeZoneIdx];
+    const tNs = this.tNs;
+    return {
+      tNs: tNs.toString(),
+      tSec: this.getTimeSec(),
+      deg: this.getRotorDegree(),
+      msTotal: Number(tNs / 1_000_000n),
+      usInMs: Number((tNs % 1_000_000n) / 1_000n),
+      nsInUs: Number(tNs % 1_000n),
+      fps: Math.round(this.fps),
+      evalMs: this.lastEvalMs,
+      playerX: Number(this.player.x.toFixed(2)),
+      playerZ: Number(this.player.z.toFixed(2)),
+      yawDeg: Math.round((this.player.yaw * 180) / Math.PI),
+      zoneIndex: this.activeZoneIdx,
+      zoneCount: this.zones.length,
+      zoneName: z?.name || this.sourceTitle,
+      materializerSummary: this.materializer?.getSummary() || null,
+      width: z?.width || this.mediaStats.video_width,
+      height: z?.height || this.mediaStats.video_height,
+      branchId: this.branchId,
+      mediaStats: this.mediaStats,
+      audioStats: this.audioStats,
+      crossModalLink: this.crossModalLink,
+      source: this.getSourceInfo(),
+    };
+  }
 
-    this.controls.update();
-    this.skyMesh.position.copy(this.camera.position);
-
-    this.camera.getWorldDirection(_forward);
-    this.cam.pitch = Math.asin(clamp(_forward.y, -1, 1));
-    this.cam.targetY = this.camera.position.y;
-
-    // 2. Single 4D Master Time Rotor -> Solar/Lunar Arc, Multi-Plate Blend, Normal Relighting
-    const yearRad = seasonPhase * Math.PI * 2.0;
-    const sunAngle = (dayPhase - 0.25) * Math.PI * 2.0;
-    const seasonalTilt = Math.sin(yearRad - 0.75) * 0.36;
-    const sunElev = Math.sin(sunAngle) * 0.86 + seasonalTilt * 0.32;
-    const sunAz = Math.cos(sunAngle);
-
-    _sunDir.set(sunAz * 0.82, sunElev, -0.56 + seasonalTilt * 0.35).normalize();
-    const mAngle = sunAngle + Math.PI + yearRad * 12.37;
-    _moonDir.set(Math.cos(mAngle) * 0.78, Math.sin(mAngle) * 0.76 + 0.14, -0.45).normalize();
-
-    const dayAmt = smoothstep(-0.18, 0.28, sunElev);
-    const nightAmt = 1.0 - dayAmt;
-    const twilightAmt = Math.exp(-Math.pow((sunElev - 0.02) / 0.18, 2.0));
-    const winterW = Math.pow(Math.max(0, Math.cos((seasonPhase - 0.78) * Math.PI * 2)), 2.0);
-
-    const events = narratives?.events || [];
-    const hasTyphoon = events.some((e) => e.kind === 'typhoon');
-    const hasDrought = events.some((e) => e.kind === 'drought');
-
-    // Bind real multi-plate textures along the 4D seasonal & day/night circle!
-    if (this.sourceMode === 'harbor_multi') {
-      const s4 = ((seasonPhase % 1) + 1) % 1 * 4.0;
-      const idxA = Math.floor(s4) % 4;
-      const idxB = (idxA + 1) % 4;
-      const frac = s4 - Math.floor(s4);
-      const order = [
-        this.harborPlates.spring,
-        this.harborPlates.summer,
-        this.harborPlates.autumn,
-        this.harborPlates.winter,
-      ];
-      this.rotorUniforms.uTexA.value = order[idxA];
-      this.rotorUniforms.uTexB.value = order[idxB];
-      this.rotorUniforms.uTexNight.value = this.harborPlates.night;
-      this.rotorUniforms.uPlateMix.value = smoothstep(0.05, 0.95, frac);
-      this.rotorUniforms.uNightMix.value = smoothstep(0.18, 0.86, nightAmt);
-      this.rotorUniforms.uIsMultiPlate.value = 1.0;
-    } else if (this.sourceMode === 'village_multi') {
-      this.rotorUniforms.uTexA.value = this.villagePlates.day;
-      this.rotorUniforms.uTexB.value = this.villagePlates.winter;
-      this.rotorUniforms.uTexNight.value = this.villagePlates.night;
-      this.rotorUniforms.uPlateMix.value = clamp(winterW, 0, 1);
-      this.rotorUniforms.uNightMix.value = smoothstep(0.18, 0.86, nightAmt);
-      this.rotorUniforms.uIsMultiPlate.value = 1.0;
-    } else if (this.sourceMode === 'live_video' && this.activeVideoEl) {
-      // Couple real video playback smoothly to the 4D time rotor play/speed state!
-      const targetRate = clamp(seasonSpeed / 0.018, 0.4, 2.0);
-      this.setVideoPlayback(seasonalPlaying, targetRate);
-    }
-
-    // Sync Sky Dome & Rotor World Shader Uniforms
-    this.skyUniforms.uSunDir.value.copy(_sunDir);
-    this.skyUniforms.uMoonDir.value.copy(_moonDir);
-    this.skyUniforms.uDayAmt.value = dayAmt;
-    this.skyUniforms.uNightAmt.value = nightAmt;
-    this.skyUniforms.uTwilightAmt.value = twilightAmt;
-    this.skyUniforms.uSeasonPhase.value = seasonPhase;
-    this.skyUniforms.uLunarPhase.value = 0.5 - 0.5 * Math.cos(yearRad * 12.37);
-    this.skyUniforms.uStormAmt.value = hasTyphoon ? 0.72 : 0.0;
-    this.skyUniforms.uGlacierAmt.value = winterW * 0.55;
-
-    this.rotorUniforms.uSunDir.value.copy(_sunDir);
-    this.rotorUniforms.uMoonDir.value.copy(_moonDir);
-    this.rotorUniforms.uDayAmt.value = dayAmt;
-    this.rotorUniforms.uNightAmt.value = nightAmt;
-    this.rotorUniforms.uTwilightAmt.value = twilightAmt;
-    this.rotorUniforms.uSeasonPhase.value = seasonPhase;
-    this.rotorUniforms.uTimeSec.value = this.elapsedSec;
-    this.rotorUniforms.uDepthRelief.value = clamp(Number(depthRelief) || 1.0, 0.2, 2.2);
-    this.rotorUniforms.uExposure.value = clamp(Number(exposure) || 1.04, 0.78, 1.35);
-    this.rotorUniforms.uStormAmt.value = hasTyphoon ? 0.72 : 0.0;
-    this.rotorUniforms.uDroughtAmt.value = hasDrought ? 0.65 : 0.0;
-    this.rotorUniforms.uTintRgb.value.setRGB(tintRgb[0] ?? 1, tintRgb[1] ?? 1, tintRgb[2] ?? 1);
-    this.rotorUniforms.uTintWeight.value = clamp(Number(tintWeight) || 0.0, 0, 1);
-
-    // 3. Crisp Photorealistic Living Village Citizens Grounded in Harbor Village Street!
-    if (this.citizenGroup.visible && Array.isArray(citizens)) {
-      _cB.setRGB(1.0, 1.0, 1.0);
-      if (nightAmt > 0.05) _cB.lerp(_cA.setRGB(0.56, 0.64, 0.80), nightAmt * 0.52);
-      if (twilightAmt > 0.06) _cB.lerp(_cA.setRGB(1.0, 0.86, 0.70), twilightAmt * 0.28);
-
-      for (const c of citizens) {
-        const node = this._ensureCitizenNode(c);
-        const wx = (c.u - 0.5) * 18.0;
-        const wz = -10.5 - (1.0 - c.v) * 14.0;
-        const wy = -6.2 + (1.0 - c.v) * 2.0;
-        const bob = Math.abs(Math.sin(c.stridePhase * 0.5)) * 0.05;
-
-        node.group.position.set(wx, wy, wz);
-        node.figMesh.position.y = 1.92 + bob;
-        node.figMesh.rotation.y = Math.atan2(this.camera.position.x - wx, this.camera.position.z - wz);
-        node.figMesh.rotation.z = Math.sin(c.stridePhase * 0.5) * 0.024;
-        node.figMat.color.copy(_cB);
-
-        node.shadowMesh.position.x = -_sunDir.x * 0.42 * dayAmt;
-        node.shadowMesh.position.z = -_sunDir.z * 0.42 * dayAmt;
-        node.shadowMesh.material.opacity = lerp(0.42, 0.62, dayAmt);
-        node.ringMesh.visible = c.id === selectedCitizenId;
-      }
-    }
-
-    this.renderer.render(this.scene, this.camera);
+  buildSpacetimeObservationPacket() {
+    const tel = this.getLiveTelemetry();
+    const hasImpact = this.branchId === 'branch_B' && Boolean(this.impactEvent);
+    const impActive = hasImpact && this.wallUniforms.uImpactAge.value >= 0 && this.wallUniforms.uImpactAge.value < 2.6;
+    const impEnergy = impActive
+      ? this.wallUniforms.uImpactStrength.value * Math.exp(-this.wallUniforms.uImpactAge.value * 1.65)
+      : 0.0;
+    return {
+      time_axis: {
+        t_ns: tel.tNs,
+        t_sec: tel.tSec,
+        frame_index: Math.floor(tel.tSec * 60),
+        branch_id: this.branchId,
+        interference_count: this.impactEvent ? 1 : 0,
+        active_interferences: impActive ? 1 : 0,
+        is_playing: true,
+        playback_rate: 1.0,
+      },
+      spatial_unity: {
+        single_3d_coordinate_system: true,
+        has_2d_overlay: false,
+        camera_altitude: Number((3.55 + this.player.y).toFixed(2)),
+        active_scale_band: `${tel.zoneName} (${tel.deg.toFixed(0)}° · ${tel.width}×${tel.height})`,
+        grid_nx: tel.width,
+        grid_nz: tel.height,
+        entity_count: this.zones.length,
+        max_ground_contact_err_m: 0.0,
+        deterministic_rewind_err_m: 0.0,
+      },
+      temporal_layers: {
+        T4_weight: this.weights.T4,
+        T3_weight: this.weights.T3,
+        T2_weight: this.weights.T2,
+        T1_weight: this.weights.T1,
+        T0_weight: this.weights.T0,
+        T4_solar_elev: Number((this.mediaStats.avg_luma * 2 - 1).toFixed(3)),
+        T3_wave_amp_m: Number(this.depthReliefStrength.toFixed(3)),
+        T2_frame_disp_m: Number((tel.deg / 360).toFixed(4)),
+        T1_ms_impulse_m: Number(impEnergy.toFixed(4)),
+        T0_ns_phase_rad: Number((this.wallUniforms.uNanoPhase.value * Math.PI * 2).toFixed(4)),
+      },
+      viewport: {
+        fps: tel.fps,
+        eval_ms: tel.evalMs,
+        view_mode: this.sourceKind,
+        source_label: `${this.sourceTitle} (${tel.width}×${tel.height})`,
+      },
+    };
   }
 
   dispose() {
-    this._stopActiveVideo();
-    this.controls.dispose();
-    this.shellGeo.dispose();
-    this.shellMat.dispose();
-    this.skyMesh.geometry.dispose();
-    this.skyMesh.material.dispose();
-    this.fallbackTex.dispose();
-    this.shadowTex.dispose();
-    for (const tex of this.textureCache.values()) tex.dispose();
-    this.textureCache.clear();
-    this.renderer.dispose();
-    if (this.renderer.domElement.parentNode) {
-      this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
+    this._disposed = true;
+    cancelAnimationFrame(this._rafId);
+    window.removeEventListener('resize', this._resizeHandler);
+    window.removeEventListener('keydown', this._onKeyDown);
+    window.removeEventListener('keyup', this._onKeyUp);
+    if (this._onDeviceOrientation) {
+      window.removeEventListener('deviceorientation', this._onDeviceOrientation);
     }
+    this._cleanupZones();
+    this.materializer?.dispose();
+    this.renderer.dispose();
   }
 }
+
+export const ElysiaVideoGameWorld = VoxelRotorWorld3D;

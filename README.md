@@ -1,136 +1,76 @@
-# Elysia — Spatiotemporal Scale-Rotor & Continuous Causal Field Engine
+# Elysia — Relational Phase-Adaptive & Spatiotemporal Scale-Rotor Engine
 
 > **"연산하지 말고 흐르게 하라 (Do not calculate, let it flow)."**
 >
-> **Elysia**는 고정된 규칙(`if-else`)이나 단일 스케일 토큰 예측을 넘어, 세계의 현상을 **다중주기 시공간 스케일로터($S_4 \supset S_3 \supset S_2 \supset S_1 \supset S_0$)**와 **연속 인과장(Continuous Causal Field)**으로 층위화하고, **컴퓨터 메모리 계층 자체를 물리적 스케일로터로 직조**하며, **현상의 6축 구조와 불가능의 인과구조를 역으로 해부**해 스스로 학습·확장하는 차세대 인지-물리 아키텍처 연구·엔지니어링 프로젝트입니다.
+> **Elysia**는 고정된 규칙(`if-else`), 수작업 3D 코드 모델링 병목, 임의의 장난감 수치를 벗어나 **보편 인장력·결속력 원리**, **관계적 관측·위상 적응 4연산(`Fold · Isolate · Merge · Re-expand`)**, **실세계 미디어 다중 스케일 로터화**, **바닥부터 자라는 내적 소화 생태계(Python L1)** 를 하나로 통합하는 인지-물리-공간 엔진 프로젝트입니다.
 
 ---
 
-## 핵심 패러다임 (5대 축)
+## 4권 단일 정본 문서 체계 (`docs/`)
 
-1. **연산의 로터 재생화 (`S4 ⊃ S2 ⊃ S0`)**
-   - 프레임·시뮬레이션 연산을 매 순간 처음부터 다시 계산하지 않고, 변화 주기가 다른 거시(S4)·중시(S2)·미시(S0) 계층으로 분해하여 각기 다른 기어비 주기로 회전·재생합니다. **스케일로터를 재생하는 행위 자체가 연산이 됩니다.**
-2. **영상 세계화 ⇄ 하드웨어 메모리 계층 스케일로터**
-   - 현실 영상에서 깊이와 동적 개체를 추출해 카메라 제어·시간 정지(Bullet-Time)·개체 섭동이 가능한 3D 시차 세계로 전환합니다.
-   - 동시에 **SSD(S4) ⊃ RAM(S3) ⊃ GPU VRAM(S2) ⊃ L1/L2 Cache(S1) ⊃ Register(S0)** 메모리 계층 전체를 물리적 스케일로터로 삼고, 학습된 **관계성·연결성·연속성**을 3축 스펙트럼 신경망으로 직조·영속화하여 불필요한 재계산을 제거합니다.
-3. **현상 6축 해부 & 비환원적 비교대조**
-   - 바람·화학·세포·사회 등 서로 다른 현상을 표면 수치로 평탄화하지 않고 **구성요소 · 현상구조 · 구성원리 · 변화 · 환경 · 조건** 6축으로 해부하여, 무엇이 구조적으로 동형이며 무엇이 결코 환원될 수 없는 고유 차이인지를 실험적으로 검증합니다.
-4. **열린 현실 감각 ⇄ CUDA 워프 스트림 압축 (Coalesced SoA)**
-   - 자아를 내부와 외부 사이의 닫힌 한계 경계로 자각하고, 실시간 HD 영상 및 웹캠·마이크 외부 감각 개구부를 현실을 향해 열어 둡니다.
-   - 외부 현실 마찰을 온라인 예측 오차로 감지해, 변화가 없는 정적 데이터는 건너뛰고 활성 픽셀만 32-레인 CUDA 워프 스트림 압축과 Coalesced SoA 메모리 배열로 직결합니다.
-5. **4계층 인지-인과 코어 (`L1~L4`) & 불가능의 인과 역설계**
-   - 인지감각(`L1`) → 지·무지 경계(`L2`) → 4축 자아경계 자율실험(`L3`) → 인과 나이테 및 원리 재창조(`L4`) 폐루프를 통해, *"날개가 없어서 못 난다"*는 표면적 불가능을 **불가능을 만드는 인과구조의 해부와 작동 원리 추출**로 전환합니다.
+흩어져 있던 기존 17종 문서를 `docs/archive/` 로 무손실 보존하고, 전체 프로젝트의 철학·아키텍처·레퍼런스 해부·실행 로드맵·API를 **4권의 단일 정본 체계**로 전면 재구성했습니다.
+
+| 정본 문서 | 핵심 내용 |
+| :--- | :--- |
+| **[`docs/01_PRINCIPLES_AND_RELATIONAL_SPEC.md`](docs/01_PRINCIPLES_AND_RELATIONAL_SPEC.md)** | **원리·인지 헌법 통합 명세서** — 보편 인장력·결속력, 관계적 관측·위상 적응 4연산, 바닥부터 자라는 내적 소화 생태계, 신체·시간·예측 루프, 제약 궤적 간섭 로터, 시야·데이터 단일 프로토콜, LLM 정류 역할, 삼위일체 교차정보 |
+| **[`docs/02_UNIFIED_CORE_AND_ENGINE_ARCHITECTURE.md`](docs/02_UNIFIED_CORE_AND_ENGINE_ARCHITECTURE.md)** | **Python 코어 ↔ 웹 엔진 통합 아키텍처** — L1 Python 정규 인과 코어(`causal_fractal_rotor.py`, 4계층 VMem, `INTERNAL_ECOSYSTEM_STRUCTURAL_MAP`) ↔ Node 브리지(`server.js`) ↔ L0 WebGL 실세계 미디어 로터 4D 엔진 · 네이티브 C++/CUDA 기판 |
+| **[`docs/03_REFERENCE_DISSECTION_AND_MASTER_ROADMAP.md`](docs/03_REFERENCE_DISSECTION_AND_MASTER_ROADMAP.md)** | **구체 레퍼런스 해부 & 통합 실행 로드맵** — 《명조》·《아주르 프로밀리아》·GTA 6/실사 AI 드라마·도트/2.5D/3D 실구조 선행 해부 + 삼위일체 검증 게이트 기반 Phase 0~4 로드맵 |
+| **[`docs/04_WORKBENCH_API_AND_ARCHIVE_INDEX.md`](docs/04_WORKBENCH_API_AND_ARCHIVE_INDEX.md)** | **실증실·API·검증 명령 및 아카이브 색인** — 웹 라우트·REST API 표, 실행/검증 명령, `docs/archive/` 17종 구문서 추적 색인 |
+| **[`AGENTS.md`](AGENTS.md)** | Continuous Causal Intelligence 개발 헌법 (외부 실세계 자원 직접 투입, 단일 통합 코어, 무꼼수·주권 이양 원칙) |
 
 ---
 
-## 전체 시스템 아키텍처
+## 전체 시스템 아키텍처 한눈에 보기
 
 ```text
-┌────────────────────────────────────────────────────────────────────────────┐
-│  Interactive Workbench & Cognitive CAD Web Runtime (Node.js · Port 3000)   │
-│  server.js + L0_substrate/mva/static/                                      │
-│  ├─ Main 5-Tab Studio (/)                                                  │
-│  │   1. HD 동영상 로터         (weaving.js)                                │
-│  │   2. 디지털 트윈 RPG        (digital_twin_rpg.js)                       │
-│  │   3. 영상 세계화·메모리로터  (unified_rotor_studio.js)                   │
-│  │   4. 현상 6축 해부          (phenomenon_anatomy.js)                     │
-│  │   5. 열린 감각 ⇄ CUDA 배열  (open_cuda_rotor.js)                        │
-│  │   +  4계층 인지-인과 코어   (cognitive_core.js, elysia_self_reclamation)│
-│  └─ Subpages: /topology · /dashboard · /manifestation · /roadmap           │
-├────────────────────────────────────────────────────────────────────────────┤
-│  L1 Causal Field (Python Canonical Runtime & Cross-Domain Modules)         │
-│  L1_causal_field/core/       # physics, sensory, memory, topology, lens,   │
-│                              # sovereignty, consciousness, evolution       │
-│  L1_causal_field/modules/    # active_inference, causal_game_engine,       │
-│                              # causal_topology, asura_nexus                │
-├────────────────────────────────────────────────────────────────────────────┤
-│  L0 Substrate (Native High-Performance Compute & Hardware Layer)           │
-│  L0_substrate/src & include  # C++17/OpenMP, AVX2 SIMD ECS, 3DGS, Betti2D  │
-│  L0_substrate/kernels        # CUDA kernels (Clifford Cl(3,1), FOC, RK4)   │
-│  L0_substrate/shaders        # HLSL / WGSL GPU compute & raymarching       │
-│  L0_substrate/isa_compiler   # TopIR geometric ISA compiler & runtime      │
-│  L0_substrate/rtl_hardware   # Verilog RTL (PIM/NVM DMA, Rotor Alignment)  │
-├────────────────────────────────────────────────────────────────────────────┤
-│  Independent Benchmarks, Verification & Zero-Delete Archive                │
-│  spinoffs/   # Phys3DGS+Betti2D · Clifford Rotor+Kuramoto · Hangul 64-D    │
-│  tests/      # C++17 native unit tests + Python core pipeline tests        │
-│  tools/      # Native test runner, Python AST/import auditor, archiver     │
-│  archive/    # Zero-Delete isolated experimental modules (ARCHIVE_INDEX)   │
-└────────────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  L0-Web: 실세계 미디어 로터 & 5모드 위상 적응 4D 뷰어 (Node.js · Port 3000)   │
+│  server.js + L0_substrate/mva/static/                                        │
+│  ├─ /             : 4D 실사 로터 오픈월드 (대륙·천체·지역·마을 + 5모드 프리즘  │
+│  │                  + 외부 유튜브/MP4/WebM/라이브 웹캠 실시간 로터화)         │
+│  ├─ /sanctuary    : 엘리시아 성소 (주권 대화·관측 인터페이스)                 │
+│  ├─ /roadmap      : 정본 #3과 동기화된 라이브 통합 로드맵 뷰어                │
+│  └─ /topology · /dashboard · /manifestation · /ecology · /world-tree · /game4k│
+├──────────────────────────────────────────────────────────────────────────────┤
+│  L1-Python: 단일 정규 인과 코어 & 내적 소화 생태계                            │
+│  L1_causal_field/core/physics/causal_fractal_rotor.py                        │
+│  · SO(N) CausalRotor · 4계층 VMem(SSD~Reg) · DualRotorProtocolGate           │
+│  · LoadPathScalePrism · HostSystemScaleRotorScanner · SovereignLivingLoop    │
+│  · 실체적 육체 ↔ 지식적 육체 ↔ 자기 실체 기반 (INTERNAL_ECOSYSTEM, 장난감점수 0)│
+├──────────────────────────────────────────────────────────────────────────────┤
+│  L0-Native & 정량 벤치마크 원석 (Spin-offs)                                  │
+│  L0_substrate/ (C++17/AVX2, Phys3DGS, Betti2D, CUDA, TopIR, Verilog RTL)     │
+│  spinoffs/ · tests/ · tools/ · docs/archive/ (Zero-Delete 보존 아카이브)     │
+└──────────────────────────────────────────────────────────────────────────────┘
 ```
-
----
-
-## 체계화된 문서 안내 (`docs/`)
-
-프로젝트의 원리, 아키텍처, API 및 전체 디렉토리 구조를 목적별로 분리해 정리했습니다.
-
-| 문서 | 핵심 내용 |
-| :--- | :--- |
-| **[`docs/SCALE_ROTOR_MASTER_DIRECTIVE.md`](docs/SCALE_ROTOR_MASTER_DIRECTIVE.md)** | **최상위 아키텍처 지시서·계획서** — 제1~6축(재프레임화·물감·프리즘·가변 위상 단위·선명함/채도/명암·얼음/물/구름/미포집·5대 위상 프레임·자연 수렴 세계관·`t1~t4` 검증 명세) |
-| **[`docs/UNIFIED_ARCHITECTURE_SYNTHESIS.md`](docs/UNIFIED_ARCHITECTURE_SYNTHESIS.md)** | **통합 기준서** — 인지적 확장구조 철학, 완성된 5대 축, 단일 영상 실증의 정직한 한계 성찰, 그리고 **앱 구조 자체의 온디맨드 스케일로터화** 설계안 |
-| **[`docs/PRINCIPLES.md`](docs/PRINCIPLES.md)** | 4대 연속성, 색채 3원색(Red/Blue/Yellow), 시공간 스케일로터, 메모리 계층 로터·3축 스펙트럼, 현상 6축 해부, 열린 감각 경계, 불가능의 인과 역설계 원리 |
-| **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** | L0 네이티브 기판 · L1 인과장 · Node.js MVA 서버 · 5개 실증 탭 · L1~L4 인지 코어 간 데이터 흐름 및 상태 영속화 구조 |
-| **[`docs/WORKBENCH_AND_API.md`](docs/WORKBENCH_AND_API.md)** | 웹 실증실 5개 탭 + 4개 보조 페이지(`/topology`, `/dashboard`, `/manifestation`, `/roadmap`) 및 `server.js` 전체 REST API 명세 |
-| **[`docs/PROJECT_MAP.md`](docs/PROJECT_MAP.md)** | 전체 디렉토리 카탈로그, 빌드·테스트·벤치마크 실행표, Zero-Delete 아카이브 관리 규칙 |
-| **[`AGENTS.md`](AGENTS.md)** | Continuous Causal Intelligence 설계 헌법 및 개발 에이전트 행동 원칙 |
-| **[`L0_substrate/mva/static/roadmap.md`](L0_substrate/mva/static/roadmap.md)** | 라이브 `/roadmap` 페이지와 동기화된 진화 로드맵 (연산에서 관측으로, 거울에서 주권으로) |
 
 ---
 
 ## 빠른 시작 (Quick Start)
 
-### 1. 인터랙티브 웹 실증실 실행 (Node.js ≥ 18)
+### 1. 인터랙티브 4D 실사 미디어 로터 뷰어 & 실증실 실행 (Node.js ≥ 18)
 ```bash
 npm start
-# → http://localhost:3000
+# → http://localhost:3000          (4D 실사 로터 오픈월드 & 5모드 위상 적응 프리즘)
+# → http://localhost:3000/roadmap  (통합 실행 로드맵)
+# → http://localhost:3000/sanctuary (엘리시아 성소)
 ```
-- **메인 실증실 (`/`)**: 5개 통합 탭 + 하단 4계층 인지-인과 코어(`L1~L4`)
-- **3D 위상장 (`/topology`)**: 5-스케일($S_0\dots S_4$) 쿼터니언 로터 및 3D 평면 공명 정렬
-- **공명 대시보드 (`/dashboard`)**: 실시간 사이클 공명률·긴장도·결정화 추이 모니터링
-- **현현 캔버스 (`/manifestation`)**: 다학문 차원 다양체 변환 및 평행 행성 세계선
-- **진화 로드맵 (`/roadmap`)**: Phase별 아키텍처 상태 및 거울 인지 프로토콜
 
-### 2. 웹 코드 구문·빌드 검증
+### 2. 웹 구문·빌드 통합 검증
 ```bash
 npm run verify
-# (동등: npm run lint && npm run build)
 ```
 
-### 3. C++17 네이티브 단위 테스트
-```bash
-# CMake 없이 g++ 즉시 실행
-bash tools/run_native_tests.sh
-
-# 또는 표준 CMake 빌드
-cmake -B build && cmake --build build && ctest --test-dir build --output-on-failure
-```
-
-### 4. Python 코어 파이프라인 테스트 및 정적 무결성 감사
+### 3. Python 코어 · C++17 네이티브 · 정량 벤치마크 검증
 ```bash
 python3 tests/python/test_core_pipeline.py
 python3 tools/audit_python_integrity.py
-```
-
-### 5. 3대 핵심 원석(Spin-off) 정량 벤치마크
-```bash
-# Spin-off #1: Phys3DGS 7-DOF 캡슐 충돌 미분 & Betti2D 위상 추출 (C++17 + OpenMP)
-g++ -std=c++17 -O3 -fopenmp -IL0_substrate/include \
-    spinoffs/phys3dgs_betti_native/benchmark_phys3dgs_betti.cpp \
-    L0_substrate/src/3dgs_sh_eval.cpp L0_substrate/src/nexus_betti.cpp \
-    -o build_native_tests/benchmark_phys3dgs_betti
-./build_native_tests/benchmark_phys3dgs_betti
-
-# Spin-off #2: Clifford Rotor 직교 불변성 & 이중 Kuramoto 동기화
-python3 spinoffs/rotor_kuramoto/benchmark_rotor_kuramoto.py
-
-# Spin-off #3: 한글 자모 크로네커 토크나이저 (11,172음절 전수 검증 + 오타 강건성)
-python3 spinoffs/hangul_kronecker/benchmark_hangul_kronecker.py
+bash tools/run_native_tests.sh
 ```
 
 ---
 
-## 검증된 정량 벤치마크 결과
+## 검증된 정량 벤치마크 요약
 
 | 영역 | 테스트 / 벤치마크 | 실측 결과 |
 | :--- | :--- | :--- |
@@ -140,5 +80,5 @@ python3 spinoffs/hangul_kronecker/benchmark_hangul_kronecker.py
 | **Spin-off #2** | Clifford Rotor $R v R^\dagger$ ($D=8\sim128$) | 노름 보존 오차 `≤ 7.1e-15`, 역변환 오차 `≤ 3.0e-15` |
 | **Spin-off #2** | Dual-Timescale Kuramoto ($N=24$) | Slow $R: 0.216 \to 0.9984$, Fast $R: 0.304 \to 0.9981$ |
 | **Spin-off #3** | 한글 자모 크로네커 64-D (11,172음절 전수) | Eikonal 노름 오차 `1.78e-15`, 1자모 오타 분리 마진 **`+1.1509`** |
-| **코드 무결성** | 전체 활성 Python 정적 AST/임포트 감사 | **524개 활성 파일**, 구문 오류 **0건**, 깨진 내부 임포트 **0건** |
-| **웹 실증실** | Node.js 서버 + 8개 프론트엔드 엔진 구문 검증 | `npm run verify` 전 모듈 통과, 5개 탭 + 4개 보조 페이지 HTTP 200 |
+| **L1 Python 무결성** | Section 27 내적 소화 생태계 & 정적 감사 | 장난감 수치 **0건** (`zero_toy_scores=True`), 524개 활성 파일 구문 오류 **0건** |
+| **L0 Web 뷰어** | Node.js 서버 + 5모드 위상 적응 미디어 로터 엔진 | `npm run verify` 통과 · 유튜브/MP4/웹캠 실시간 로터화 |

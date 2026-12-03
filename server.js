@@ -79,9 +79,13 @@ class PersistentVRRotorDaemon {
     this.proc.on('exit', () => {
       this.proc = null;
       this.ready = false;
+      const err = new Error('VR rotor daemon exited');
       if (this.inflight) {
-        this.inflight.reject(new Error('VR rotor daemon exited'));
+        this.inflight.reject(err);
         this.inflight = null;
+      }
+      while (this.queue.length > 0) {
+        this.queue.shift().reject(err);
       }
     });
   }
@@ -2333,16 +2337,23 @@ async function ingestExternalData(rawUrl) {
     const mime = imgRes.contentType.split(';')[0].trim().toLowerCase();
     if (!SAFE_IMAGE_MIMES.has(mime)) throw new Error('유튜브 썸네일 이미지를 가져오지 못했습니다.');
 
+    const mainDataUrl = `data:${mime};base64,${imgRes.buffer.toString('base64')}`;
     const textSeed = `${meta.title || ''} ${meta.author_name || ''}`.trim();
     const lawReport = runUniversalManifoldTransform({ text: textSeed, domain: 'youtube' });
 
     return {
       status: 'ok',
       kind: 'youtube',
+      media_kind: 'youtube_embed_and_hd_frame',
+      video_id: vid,
+      embed_url: `https://www.youtube-nocookie.com/embed/${vid}?autoplay=1&rel=0&modestbranding=1`,
+      resolution_label: chosenResLabel,
+      note_ko: '유튜브는 서버 직접 mp4 추출을 차단하므로 고해상도 키프레임 + 원본 스트림으로 연결됩니다. 실제 60fps 유튜브 영상 픽셀을 그대로 3D 게임 월드로 투입하려면 [화면·유튜브 탭 실시간 캡처] 또는 로컬 4K .mp4 파일을 사용하세요.',
       title: String(meta.title || `YouTube (${vid})`),
       subtitle: `YouTube ${chosenResLabel} · ${String(meta.author_name || 'Creator')} · ${(imgRes.buffer.byteLength / 1024).toFixed(0)} KB`,
       source_url: `https://www.youtube.com/watch?v=${vid}`,
-      image_data_url: `data:${mime};base64,${imgRes.buffer.toString('base64')}`,
+      image_data_url: mainDataUrl,
+      keyframes_data_urls: [mainDataUrl],
       theta1: lawReport.theta1,
       cross_domain: lawReport.cross_domain,
     };
@@ -2415,6 +2426,7 @@ async function ingestExternalData(rawUrl) {
     return {
       status: 'ok',
       kind: 'video',
+      media_kind: 'video',
       title: fileName,
       subtitle: `HD Video · ${host} · ${(vidEntry.buffer.byteLength / (1024 * 1024)).toFixed(2)} MB · ${vidEntry.mime}`,
       source_url: u.toString(),
@@ -4457,6 +4469,12 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/voxel_world_3d.mjs') {
       return sendFile(res, path.join(STATIC_DIR, 'voxel_world_3d.mjs'));
     }
+    if (method === 'GET' && pathname === '/scale_sr_lab.mjs') {
+      return sendFile(res, path.join(STATIC_DIR, 'scale_sr_lab.mjs'));
+    }
+    if (method === 'GET' && pathname === '/video_world_materializer.mjs') {
+      return sendFile(res, path.join(STATIC_DIR, 'video_world_materializer.mjs'));
+    }
     if (method === 'GET' && pathname === '/sovereign_elysia.js') {
       return sendFile(res, path.join(STATIC_DIR, 'sovereign_elysia.js'));
     }
@@ -6403,6 +6421,469 @@ const server = http.createServer(async (req, res) => {
         return res.end(fs.readFileSync(p));
       }
       return sendJson(res, 404, { status: 'error', message: 'self_corrected_multiscale_harbor.png not generated yet' });
+    }
+
+    if (method === 'POST' && (pathname === '/api/spacetime-rotor/evaluate' || pathname === '/api/scale-rotor/observe-continuity')) {
+      try {
+        const body = await readJsonBody(req);
+        const src = body && typeof body.packet === 'object' && body.packet !== null ? body.packet : (body || {});
+        const rawTa = typeof src.time_axis === 'object' && src.time_axis !== null ? src.time_axis : {};
+        const rawSu = typeof src.spatial_unity === 'object' && src.spatial_unity !== null ? src.spatial_unity : {};
+        const rawTl = typeof src.temporal_layers === 'object' && src.temporal_layers !== null ? src.temporal_layers : {};
+        const rawVp = typeof src.viewport === 'object' && src.viewport !== null ? src.viewport : {};
+        const clampNum = (v, lo, hi, fallback = 0) => {
+          const n = Number(v);
+          return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fallback;
+        };
+        const safeStr = (v, maxLen = 80, fallback = '') =>
+          (typeof v === 'string' ? v.trim().slice(0, maxLen) : fallback);
+        const safeNsStr = (v) => {
+          const s = String(v ?? '0').trim();
+          return /^-?\d{1,20}$/.test(s) ? s : '0';
+        };
+
+        const packet = {
+          time_axis: {
+            t_ns: safeNsStr(rawTa.t_ns),
+            branch_id: safeStr(rawTa.branch_id, 40, 'baseline'),
+            interference_count: clampNum(rawTa.interference_count, 0, 256, 0),
+            active_interferences: clampNum(rawTa.active_interferences, 0, 256, 0),
+            is_playing: Boolean(rawTa.is_playing),
+            playback_rate: clampNum(rawTa.playback_rate, 0, 100, 1),
+          },
+          spatial_unity: {
+            single_3d_coordinate_system: Boolean(rawSu.single_3d_coordinate_system),
+            has_2d_overlay: Boolean(rawSu.has_2d_overlay),
+            camera_altitude: clampNum(rawSu.camera_altitude, 0, 2000, 40),
+            active_scale_band: safeStr(rawSu.active_scale_band, 64, 'region'),
+            grid_nx: clampNum(rawSu.grid_nx, 0, 8192, 96),
+            grid_nz: clampNum(rawSu.grid_nz, 0, 8192, 96),
+            entity_count: clampNum(rawSu.entity_count, 0, 256, 0),
+            max_ground_contact_err_m: clampNum(rawSu.max_ground_contact_err_m, 0, 50, 0),
+            deterministic_rewind_err_m: clampNum(rawSu.deterministic_rewind_err_m, 0, 50, 0),
+          },
+          temporal_layers: {
+            T4_weight: clampNum(rawTl.T4_weight, 0, 1, 1),
+            T3_weight: clampNum(rawTl.T3_weight, 0, 1, 1),
+            T2_weight: clampNum(rawTl.T2_weight, 0, 1, 1),
+            T1_weight: clampNum(rawTl.T1_weight, 0, 1, 1),
+            T0_weight: clampNum(rawTl.T0_weight, 0, 1, 1),
+            T4_solar_elev: clampNum(rawTl.T4_solar_elev, -1, 1, 0.5),
+            T3_wave_amp_m: clampNum(rawTl.T3_wave_amp_m, 0, 20, 0),
+            T2_frame_disp_m: clampNum(rawTl.T2_frame_disp_m, 0, 50, 0),
+            T1_ms_impulse_m: clampNum(rawTl.T1_ms_impulse_m, 0, 20, 0),
+            T0_ns_phase_rad: clampNum(rawTl.T0_ns_phase_rad, -10, 10, 0),
+          },
+          viewport: {
+            view_mode: safeStr(rawVp.view_mode, 32, 'region'),
+            source_label: safeStr(rawVp.source_label, 120, 'Unified 3D Spatial Array'),
+            fps: clampNum(rawVp.fps, 0, 240, 60),
+          },
+        };
+
+        const t0 = Date.now();
+        const result = await Promise.race([
+          vrRotorDaemon.send({ op: 'evaluate_spacetime_rotor', packet }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('Python L1 시공간 로터 브리지 응답 시간 초과')), 9000)),
+        ]);
+        const bridgeMs = Date.now() - t0;
+        return sendJson(res, 200, {
+          ...(result && typeof result === 'object' ? result : {}),
+          bridge_roundtrip_ms: bridgeMs,
+        });
+      } catch (err) {
+        return sendJson(res, 500, {
+          status: 'error',
+          message: err instanceof Error ? err.message : '시공간 로터 관측 브리지 오류',
+        });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/director/plan') {
+      try {
+        const body = await readJsonBody(req);
+        const clampNum = (v, lo, hi, fallback = 0) => {
+          const n = Number(v);
+          return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fallback;
+        };
+        const safeStr = (v, maxLen = 240, fallback = '') =>
+          (typeof v === 'string' ? v.trim().slice(0, maxLen) : fallback);
+        const rawStats = body && typeof body.media_stats === 'object' && body.media_stats !== null ? body.media_stats : {};
+        const rawCuts = Array.isArray(rawStats.cut_degrees) ? rawStats.cut_degrees.slice(0, 24).map((d) => clampNum(d, 0, 360, 0)) : [];
+
+        const packet = {
+          intent_ko: safeStr(body?.intent_ko, 240, ''),
+          source_title: safeStr(body?.source_title, 120, '실사 영상'),
+          source_kind: safeStr(body?.source_kind, 32, 'video'),
+          media_stats: {
+            avg_luma: clampNum(rawStats.avg_luma, 0, 1, 0.5),
+            contrast: clampNum(rawStats.contrast, 0, 1, 0.25),
+            warmth: clampNum(rawStats.warmth, -1, 1, 0),
+            motion_energy: clampNum(rawStats.motion_energy, 0, 1, 0.2),
+            edge_density: clampNum(rawStats.edge_density, 0, 1, 0.3),
+            focus_x: clampNum(rawStats.focus_x, 0.05, 0.95, 0.5),
+            focus_y: clampNum(rawStats.focus_y, 0.05, 0.95, 0.45),
+            duration_sec: clampNum(rawStats.duration_sec, 1, 7200, 30),
+            cut_degrees: rawCuts,
+          },
+        };
+        const t0 = Date.now();
+        const result = await Promise.race([
+          vrRotorDaemon.send({ op: 'direct_video_rotor', packet }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('Python L1 자율 연출 엔진 응답 시간 초과')), 9000)),
+        ]);
+        return sendJson(res, 200, {
+          ...(result && typeof result === 'object' ? result : {}),
+          bridge_roundtrip_ms: Date.now() - t0,
+        });
+      } catch (err) {
+        return sendJson(res, 500, {
+          status: 'error',
+          message: err instanceof Error ? err.message : '자율 연출 생성 오류',
+        });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/cognition/av-cycle') {
+      try {
+        const body = await readJsonBody(req);
+        const clampNum = (v, lo, hi, fallback = 0) => {
+          const n = Number(v);
+          return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fallback;
+        };
+        const safeStr = (v, maxLen = 120, fallback = '') =>
+          (typeof v === 'string' ? v.trim().slice(0, maxLen) : fallback);
+
+        const rawVis = body && typeof body.vision_stats === 'object' && body.vision_stats !== null ? body.vision_stats : {};
+        const rawAud = body && typeof body.audio_stats === 'object' && body.audio_stats !== null ? body.audio_stats : {};
+        const rawCtx = body && typeof body.world_context === 'object' && body.world_context !== null ? body.world_context : {};
+
+        const packet = {
+          vision_stats: {
+            avg_luma: clampNum(rawVis.avg_luma, 0, 1, 0.48),
+            contrast: clampNum(rawVis.contrast, 0, 1, 0.35),
+            warmth: clampNum(rawVis.warmth, -1, 1, 0.05),
+            motion_energy: clampNum(rawVis.motion_energy, 0, 1, 0.1),
+            edge_density: clampNum(rawVis.edge_density, 0, 1, 0.34),
+            focus_x: clampNum(rawVis.focus_x, 0.05, 0.95, 0.5),
+            focus_y: clampNum(rawVis.focus_y, 0.05, 0.95, 0.48),
+            video_width: clampNum(rawVis.video_width, 64, 8192, 3840),
+            video_height: clampNum(rawVis.video_height, 64, 8192, 2160),
+          },
+          audio_stats: {
+            audio_active: Boolean(rawAud.audio_active),
+            bass_bgm: clampNum(rawAud.bass_bgm, 0, 1, 0),
+            voice_mid: clampNum(rawAud.voice_mid, 0, 1, 0),
+            ambient_high: clampNum(rawAud.ambient_high, 0, 1, 0),
+            rms_energy: clampNum(rawAud.rms_energy, 0, 1, 0),
+            spectral_centroid: clampNum(rawAud.spectral_centroid, 0, 1, 0.35),
+            onset_flux: clampNum(rawAud.onset_flux, 0, 1, 0),
+          },
+          world_context: {
+            zone_name: safeStr(rawCtx.zone_name, 80, '3D 영상 월드'),
+            source_title: safeStr(rawCtx.source_title, 100, '실사 영상'),
+            action_label: safeStr(rawCtx.action_label, 60, '시청각 학습 순환'),
+            rotor_deg: clampNum(rawCtx.rotor_deg, 0, 360, 0),
+            branch_id: safeStr(rawCtx.branch_id, 32, 'baseline_A'),
+          },
+        };
+        const t0 = Date.now();
+        const result = await Promise.race([
+          vrRotorDaemon.send({ op: 'learn_reclassify_recombine_av', packet }),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('Python L1 시청각 학습 코어 응답 시간 초과')), 9000)),
+        ]);
+        return sendJson(res, 200, {
+          ...(result && typeof result === 'object' ? result : {}),
+          bridge_roundtrip_ms: Date.now() - t0,
+        });
+      } catch (err) {
+        return sendJson(res, 500, {
+          status: 'error',
+          message: err instanceof Error ? err.message : '시청각 학습·재분류 브리지 오류',
+        });
+      }
+    }
+
+    if (method === 'GET' && pathname === '/api/hierarchy/ledger') {
+      try {
+        const ledgerPath = path.join(DATA_DIR, 'hierarchy_perceptual_ledger.json');
+        let ledger = {
+          totals: { S4: 0, S3: 0, S2: 0, S1: 0 },
+          class_counts: {},
+          recent: { S4: [], S3: [], S2: [], S1: [] },
+          updated_at: null,
+        };
+        if (fs.existsSync(ledgerPath)) {
+          const parsed = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
+          if (parsed && typeof parsed === 'object') ledger = parsed;
+        }
+        return sendJson(res, 200, { status: 'ok', ledger });
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err instanceof Error ? err.message : '계층 수집 원장 조회 오류' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/hierarchy/collect') {
+      try {
+        const body = await readJsonBody(req);
+        const clampNum = (v, lo, hi, fb = 0) => {
+          const n = Number(v);
+          return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fb;
+        };
+        const safeStr = (v, maxLen = 80, fb = '') =>
+          (typeof v === 'string' ? v.trim().slice(0, maxLen) : fb);
+
+        const ledgerPath = path.join(DATA_DIR, 'hierarchy_perceptual_ledger.json');
+        if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+        let ledger = {
+          totals: { S4: 0, S3: 0, S2: 0, S1: 0 },
+          class_counts: {},
+          recent: { S4: [], S3: [], S2: [], S1: [] },
+          updated_at: null,
+        };
+        if (fs.existsSync(ledgerPath)) {
+          try {
+            const parsed = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
+            if (parsed && parsed.totals && parsed.recent) ledger = parsed;
+          } catch (_) {}
+        }
+
+        const nowIso = new Date().toISOString();
+        const sourceTitle = safeStr(body?.source_title, 100, '실사 동영상');
+
+        // S4: Macro Atmosphere, Air-Light & Horizon Law Observation
+        if (body?.S4 && typeof body.S4 === 'object') {
+          const s4 = {
+            ts: nowIso,
+            source: sourceTitle,
+            horizon_pct: clampNum(body.S4.horizon_pct, 10, 90, 50),
+            airlight_luma: clampNum(body.S4.airlight_luma, 0, 1, 0.6),
+            haze_beta: clampNum(body.S4.haze_beta, 0, 1, 0.2),
+            audio_rms: clampNum(body.S4.audio_rms, 0, 1, 0),
+          };
+          ledger.totals.S4 = (ledger.totals.S4 || 0) + 1;
+          ledger.recent.S4 = [s4, ...(ledger.recent.S4 || [])].slice(0, 40);
+        }
+
+        // S3: Continuous Depth-Field, Optical-Flow Parallax & Occlusion Ordering Observation
+        if (body?.S3 && typeof body.S3 === 'object') {
+          const s3 = {
+            ts: nowIso,
+            source: sourceTitle,
+            near_m: clampNum(body.S3.near_m, 1, 100, 4.5),
+            far_m: clampNum(body.S3.far_m, 5, 200, 45.0),
+            flow_parallax: clampNum(body.S3.flow_parallax, 0, 10, 0),
+            occlusion_events: clampNum(body.S3.occlusion_events, 0, 500, 0),
+          };
+          ledger.totals.S3 = (ledger.totals.S3 || 0) + 1;
+          ledger.recent.S3 = [s3, ...(ledger.recent.S3 || [])].slice(0, 40);
+        }
+
+        // S2: Organic Contour Entities (Boundary + 4-Cue Metric Distance + Causal Class)
+        const s2Items = Array.isArray(body?.S2) ? body.S2.slice(0, 12) : [];
+        for (const item of s2Items) {
+          if (!item || typeof item !== 'object') continue;
+          const cls = safeStr(item.class_ko, 32, '미분류 개체');
+          const rec = {
+            ts: nowIso,
+            source: sourceTitle,
+            entity_id: clampNum(item.id, 0, 999999, 0),
+            class_ko: cls,
+            dist_m: clampNum(item.dist_m, 0.5, 150, 12),
+            cue_flow_m: clampNum(item.cue_flow_m, 0, 150, 0),
+            cue_atm_m: clampNum(item.cue_atm_m, 0, 150, 0),
+            cue_ground_m: clampNum(item.cue_ground_m, 0, 150, 0),
+            cue_tex_m: clampNum(item.cue_tex_m, 0, 150, 0),
+            compactness: clampNum(item.compactness, 0, 1.5, 0.5),
+            contour_pts: clampNum(item.contour_pts, 3, 256, 12),
+            occludes_bg: Boolean(item.occludes_bg),
+          };
+          ledger.totals.S2 = (ledger.totals.S2 || 0) + 1;
+          ledger.class_counts[cls] = (ledger.class_counts[cls] || 0) + 1;
+          ledger.recent.S2 = [rec, ...(ledger.recent.S2 || [])].slice(0, 60);
+        }
+
+        // S1: Micro-Texture, Articulation & Rigid/Deformable Kinematics Invariant
+        const s1Items = Array.isArray(body?.S1) ? body.S1.slice(0, 12) : [];
+        for (const item of s1Items) {
+          if (!item || typeof item !== 'object') continue;
+          const rec = {
+            ts: nowIso,
+            source: sourceTitle,
+            class_ko: safeStr(item.class_ko, 32, '개체'),
+            kinematics: safeStr(item.kinematics, 24, '강체'),
+            internal_var: clampNum(item.internal_var, 0, 10, 0),
+            hf_texture: clampNum(item.hf_texture, 0, 1, 0),
+            speed_px: clampNum(item.speed_px, 0, 100, 0),
+          };
+          ledger.totals.S1 = (ledger.totals.S1 || 0) + 1;
+          ledger.recent.S1 = [rec, ...(ledger.recent.S1 || [])].slice(0, 60);
+        }
+
+        ledger.updated_at = nowIso;
+        fs.writeFileSync(ledgerPath, JSON.stringify(ledger, null, 2), 'utf8');
+        return sendJson(res, 200, { status: 'ok', ledger });
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err instanceof Error ? err.message : '계층 수집 저장 오류' });
+      }
+    }
+
+    if (method === 'GET' && pathname === '/api/brain/state') {
+      try {
+        const brainPath = path.join(DATA_DIR, 'elysia_learned_brain.json');
+        if (!fs.existsSync(brainPath)) {
+          return sendJson(res, 200, { status: 'ok', brain: null });
+        }
+        const brain = JSON.parse(fs.readFileSync(brainPath, 'utf8'));
+        return sendJson(res, 200, { status: 'ok', brain });
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err instanceof Error ? err.message : '학습 기억 로드 오류' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/brain/state') {
+      try {
+        const body = await readJsonBody(req);
+        if (!body || typeof body !== 'object') {
+          return sendJson(res, 400, { status: 'error', message: '유효한 학습 상태가 필요합니다.' });
+        }
+        if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+        const brainPath = path.join(DATA_DIR, 'elysia_learned_brain.json');
+        const safeNum = (v, lo, hi, fb = 0) => {
+          const n = Number(v);
+          return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fb;
+        };
+        const sceneProfiles = Array.isArray(body.scene_profiles)
+          ? body.scene_profiles.slice(-24).map((sp) => ({
+              id: String(sp?.id || '').slice(0, 48),
+              label: String(sp?.label || '').slice(0, 80),
+              samples: safeNum(sp?.samples, 0, 1e6, 0),
+              mean_z: Array.isArray(sp?.mean_z) ? sp.mean_z.slice(0, 10).map((x) => Number(safeNum(x, -5, 5, 0).toFixed(4))) : [],
+              corr: Array.isArray(sp?.corr) ? sp.corr.slice(0, 100).map((x) => Number(safeNum(x, -1, 1, 0).toFixed(4))) : [],
+              lag_corr: Array.isArray(sp?.lag_corr) ? sp.lag_corr.slice(0, 100).map((x) => Number(safeNum(x, -1, 1, 0).toFixed(4))) : [],
+            }))
+          : [];
+        const globalWeights = Array.isArray(body.global_weights)
+          ? body.global_weights.slice(0, 100).map((x) => Number(safeNum(x, -5, 5, 0).toFixed(4)))
+          : [];
+        const falsifications = Array.isArray(body.falsifications)
+          ? body.falsifications.slice(-40).map((f) => ({
+              pair: String(f?.pair || '').slice(0, 80),
+              from_scene: String(f?.from_scene || '').slice(0, 60),
+              new_scene: String(f?.new_scene || '').slice(0, 60),
+              r_before: Number(safeNum(f?.r_before, -1, 1, 0).toFixed(3)),
+              r_after: Number(safeNum(f?.r_after, -1, 1, 0).toFixed(3)),
+              lesson: String(f?.lesson || '').slice(0, 140),
+            }))
+          : [];
+        const brain = {
+          version: Number(body.version) || 4,
+          saved_at: new Date().toISOString(),
+          total_unique_frames: safeNum(body.total_unique_frames ?? body.total_frames_observed, 0, 1e9, 0),
+          environments_experienced: sceneProfiles.length,
+          transfer_score_pct: Number(safeNum(body.transfer_score_pct, 0, 100, 0).toFixed(1)),
+          scene_profiles: sceneProfiles,
+          global_weights: globalWeights,
+          falsifications,
+        };
+        fs.writeFileSync(brainPath, JSON.stringify(brain), 'utf8');
+        return sendJson(res, 200, {
+          status: 'ok',
+          saved_at: brain.saved_at,
+          total_unique_frames: brain.total_unique_frames,
+          environments_experienced: brain.environments_experienced,
+        });
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err instanceof Error ? err.message : '학습 기억 저장 오류' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/experiment/yt-120x90') {
+      try {
+        const body = await readJsonBody(req);
+        const rawUrl = typeof body?.url === 'string' ? body.url.trim() : '';
+        if (!rawUrl || rawUrl.length > 512) {
+          return sendJson(res, 400, { status: 'error', message: '유효한 유튜브 링크를 입력해 주세요.' });
+        }
+        let parsedUrl;
+        try {
+          parsedUrl = new URL(rawUrl);
+        } catch {
+          return sendJson(res, 400, { status: 'error', message: '올바른 URL 형식이 아닙니다.' });
+        }
+        const host = parsedUrl.hostname.toLowerCase();
+        let vid = '';
+        if (host === 'youtu.be') {
+          vid = parsedUrl.pathname.replace(/^\/+/, '').split('/')[0] || '';
+        } else if (host === 'youtube.com' || host === 'www.youtube.com' || host === 'm.youtube.com') {
+          vid = parsedUrl.searchParams.get('v') || '';
+          if (!vid && parsedUrl.pathname.startsWith('/shorts/')) {
+            vid = parsedUrl.pathname.split('/')[2] || '';
+          }
+          if (!vid && parsedUrl.pathname.startsWith('/embed/')) {
+            vid = parsedUrl.pathname.split('/')[2] || '';
+          }
+        }
+        if (!/^[A-Za-z0-9_-]{11}$/.test(vid)) {
+          return sendJson(res, 400, { status: 'error', message: '유튜브 영상 ID(11자)를 찾을 수 없습니다.' });
+        }
+
+        let title = `YouTube (${vid})`;
+        try {
+          const oRes = await safeFetchBuffer(
+            `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${vid}`)}&format=json`,
+            { headers: { Accept: 'application/json' } }
+          );
+          const meta = JSON.parse(oRes.buffer.toString('utf8'));
+          if (meta?.title) title = String(meta.title);
+        } catch {}
+
+        // Experiment-only: fetch BOTH real 120x90 thumbnail (1.jpg) AND high-res HD reference
+        const thumbRes = await safeFetchBuffer(`https://i.ytimg.com/vi/${vid}/1.jpg`, {
+          headers: { Accept: 'image/jpeg,image/png,image/webp' },
+        });
+        const thumbMime = thumbRes.contentType.split(';')[0].trim().toLowerCase();
+        if (!SAFE_IMAGE_MIMES.has(thumbMime)) {
+          throw new Error('120×90 썸네일 이미지 형식이 유효하지 않습니다.');
+        }
+
+        const hdCandidates = [
+          { url: `https://i.ytimg.com/vi/${vid}/maxresdefault.jpg`, label: '1280×720 HD' },
+          { url: `https://i.ytimg.com/vi/${vid}/sddefault.jpg`, label: '640×480 SD' },
+          { url: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`, label: '480×360 HQ' },
+        ];
+        let hdRes = null;
+        let hdLabel = '1280×720 HD';
+        for (const cand of hdCandidates) {
+          try {
+            hdRes = await safeFetchBuffer(cand.url, { headers: { Accept: 'image/jpeg,image/png,image/webp' } });
+            hdLabel = cand.label;
+            break;
+          } catch {}
+        }
+        if (!hdRes) throw new Error('참조 고해상도 이미지를 가져오지 못했습니다.');
+        const hdMime = hdRes.contentType.split(';')[0].trim().toLowerCase();
+        if (!SAFE_IMAGE_MIMES.has(hdMime)) {
+          throw new Error('참조 고해상도 이미지 형식이 유효하지 않습니다.');
+        }
+
+        return sendJson(res, 200, {
+          status: 'ok',
+          video_id: vid,
+          title,
+          thumb_label: '120×90 (YouTube 1.jpg)',
+          thumb_bytes: thumbRes.buffer.byteLength,
+          thumb_120x90_data_url: `data:${thumbMime};base64,${thumbRes.buffer.toString('base64')}`,
+          hd_label: hdLabel,
+          hd_bytes: hdRes.buffer.byteLength,
+          hd_reference_data_url: `data:${hdMime};base64,${hdRes.buffer.toString('base64')}`,
+        });
+      } catch (err) {
+        return sendJson(res, 500, {
+          status: 'error',
+          message: err instanceof Error ? err.message : '유튜브 120×90 실험 데이터 수집 오류',
+        });
+      }
     }
 
     if (pathname.startsWith('/api/vr-rotor-world/')) {
