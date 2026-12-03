@@ -3316,6 +3316,24 @@ def test_phase6_6dof_3dgs_and_temporal_scale_rotor() -> None:
     )
 
 
+def test_phase7_cognitive_asset_scale_rotor_synthesis() -> None:
+    from core.physics.causal_fractal_rotor import run_cognitive_asset_scale_rotor_synthesis_proof
+
+    rep = run_cognitive_asset_scale_rotor_synthesis_proof()
+    assert rep["cognitive_asset_rotor_verified"] is True, f"Phase 7 Cognitive Asset Rotor failed: {rep}"
+    hd = rep["harbor_day_digest"]
+    rec = rep["native_rotor_reconstruction"]
+    assert hd["compression_ratio_x"] >= 16.0
+    assert rec["psnr_db"] >= 26.5
+    assert rep["sharpness_gain_vs_64x64_mush_x"] >= 100.0
+    print(
+        f"[PASS] Phase7 CognitiveWorldAssetRotor (raw={hd['raw_rgb_kb']}KB -> rotor={hd['cognitive_rotor_kb']}KB "
+        f"[{hd['compression_ratio_x']}x], psnr={rec['psnr_db']}dB, "
+        f"sharpness_gain={rep['sharpness_gain_vs_64x64_mush_x']}x vs 64x64 mush, "
+        f"reconstruct={rec['reconstruct_ms']}ms)"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3397,6 +3415,7 @@ def main() -> int:
     test_unified_wave_light_texture_sound_motion_rotor()
     test_scale_world_object_and_map_separator()
     test_phase6_6dof_3dgs_and_temporal_scale_rotor()
+    test_phase7_cognitive_asset_scale_rotor_synthesis()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
