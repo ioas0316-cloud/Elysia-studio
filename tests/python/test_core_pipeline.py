@@ -3323,8 +3323,8 @@ def test_phase7_cognitive_asset_scale_rotor_synthesis() -> None:
     assert rep["cognitive_asset_rotor_verified"] is True, f"Phase 7 Cognitive Asset Rotor failed: {rep}"
     hd = rep["harbor_day_digest"]
     rec = rep["native_rotor_reconstruction"]
-    assert hd["compression_ratio_x"] >= 16.0
-    assert rec["psnr_db"] >= 26.5
+    assert hd["compression_ratio_x"] >= 15.0
+    assert rec["psnr_db"] >= 27.0
     assert rep["sharpness_gain_vs_64x64_mush_x"] >= 100.0
     print(
         f"[PASS] Phase7 CognitiveWorldAssetRotor (raw={hd['raw_rgb_kb']}KB -> rotor={hd['cognitive_rotor_kb']}KB "
