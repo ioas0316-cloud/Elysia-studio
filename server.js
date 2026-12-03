@@ -6506,6 +6506,20 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (method === 'POST' && pathname === '/api/self-spectrum/interact') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await vrRotorDaemon.send({
+          op: 'self_spectrum_interact',
+          utterance: String(body.utterance || body.text || ''),
+          image: String(body.image || ''),
+        });
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
+    }
+
     if (method === 'GET' && pathname === '/api/vmem-blueprint/status') {
       const bpPath = path.join(ROOT_DIR, 'data', 'open_sandbox', 'elysia_vmem_blueprint.bin');
       if (!fs.existsSync(bpPath)) {

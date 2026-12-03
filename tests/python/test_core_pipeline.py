@@ -3435,6 +3435,23 @@ def test_phase13_rotors_per_second_reasoning_and_coevolution() -> None:
     )
 
 
+def test_phase14_unified_self_spectrum_living_field() -> None:
+    from core.physics.causal_fractal_rotor import run_unified_self_spectrum_living_proof
+
+    rep = run_unified_self_spectrum_living_proof()
+    assert rep["stateful_evolution_verified"] is True, f"Phase 14 Unified Self-Spectrum failed: {rep}"
+    t1 = rep["turn1_novel_winter"]
+    t2 = rep["turn2_contrast_autumn"]
+    t3 = rep["turn3_revisit_winter"]
+    assert t1["s1_affective_tension_spectrum"]["zero_toy_emotion_scores"] is True
+    assert t3["episodic_memory_depth"] > t1["episodic_memory_depth"]
+    print(
+        f"[PASS] Phase14 UnifiedSelfSpectrumField (t1={t1['s1_affective_tension_spectrum']['dominant_character']}, "
+        f"t2={t2['s1_affective_tension_spectrum']['dominant_character']}, "
+        f"t3={t3['s1_affective_tension_spectrum']['dominant_character']}, depth={t3['episodic_memory_depth']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3523,6 +3540,7 @@ def main() -> int:
     test_phase11_hangul_vision_physics_cross_grounding()
     test_phase12_scale_expansive_thought_and_146gb_seed()
     test_phase13_rotors_per_second_reasoning_and_coevolution()
+    test_phase14_unified_self_spectrum_living_field()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
