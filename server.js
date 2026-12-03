@@ -6482,6 +6482,30 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { status: 'error', message: 'Generated world not found' });
     }
 
+    if (method === 'GET' && pathname.startsWith('/api/hd-rpg/self-made/sprites/')) {
+      const safeName = path.basename(pathname.slice('/api/hd-rpg/self-made/sprites/'.length));
+      const fullPath = path.join(ROOT_DIR, 'data', 'open_sandbox', 'elysia_self_made_game', 'sprites', safeName);
+      if (fs.existsSync(fullPath)) {
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+        return res.end(fs.readFileSync(fullPath));
+      }
+      return sendJson(res, 404, { status: 'error', message: 'Sprite not found' });
+    }
+
+    if (method === 'POST' && pathname === '/api/hd-rpg/elysia-create-game') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await vrRotorDaemon.send({
+          op: 'elysia_create_game',
+          target_scale: String(body.target_scale || 'hd'),
+          goal: String(body.goal || 'HD Quarter-View Action RPG 1-Stage'),
+        });
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
+    }
+
     if (method === 'GET' && pathname === '/api/vmem-blueprint/status') {
       const bpPath = path.join(ROOT_DIR, 'data', 'open_sandbox', 'elysia_vmem_blueprint.bin');
       if (!fs.existsSync(bpPath)) {

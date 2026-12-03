@@ -138,6 +138,15 @@ let stageVideo = null;
 let useVideoStage = false;
 let showCollisionOverlay = false;
 
+// Elysia-forged RGBA character & enemy sprites (replaces flat circles!)
+const entitySprites = {};
+for (const key of ['hero', 'raider', 'shield', 'siege']) {
+  const sp = new Image();
+  sp.crossOrigin = 'anonymous';
+  sp.src = `/api/hd-rpg/self-made/sprites/${key}.png`;
+  entitySprites[key] = sp;
+}
+
 // 172x96 NavGrid (1 cell = 8x8 HD pixels)
 const GW = 172;
 const GH = 96;
@@ -794,14 +803,25 @@ function renderScene() {
       ctx.stroke();
     }
 
-    // Body
-    ctx.fillStyle = e.state === 'staggered' ? '#fde047' : e.color;
-    ctx.beginPath();
-    ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = '#0f172a';
-    ctx.stroke();
+    // Body (Elysia-forged RGBA Sprite if loaded, fallback circle)
+    const eSprite = entitySprites[e.type];
+    if (eSprite && eSprite.complete && eSprite.naturalWidth > 0) {
+      ctx.save();
+      ctx.translate(e.x, e.y);
+      ctx.rotate(e.angle);
+      const sz = e.radius * 2.55;
+      if (e.state === 'staggered') ctx.filter = 'brightness(1.45) sepia(0.8)';
+      ctx.drawImage(eSprite, -sz / 2, -sz / 2, sz, sz);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = e.state === 'staggered' ? '#fde047' : e.color;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#0f172a';
+      ctx.stroke();
+    }
 
     // Weapon direction indicator
     ctx.strokeStyle = '#f8fafc';
@@ -833,13 +853,23 @@ function renderScene() {
     ctx.stroke();
   }
 
-  ctx.fillStyle = player.invuln > 0 ? '#7dd3fc' : '#e0f2fe';
-  ctx.beginPath();
-  ctx.arc(player.x, player.y, 18, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#0284c7';
-  ctx.stroke();
+  const hSprite = entitySprites.hero;
+  if (hSprite && hSprite.complete && hSprite.naturalWidth > 0) {
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    ctx.rotate(player.angle);
+    if (player.invuln > 0) ctx.filter = 'brightness(1.4)';
+    ctx.drawImage(hSprite, -26, -26, 52, 52);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = player.invuln > 0 ? '#7dd3fc' : '#e0f2fe';
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#0284c7';
+    ctx.stroke();
+  }
 
   // Hero Spectral Blade
   ctx.strokeStyle = '#38bdf8';
