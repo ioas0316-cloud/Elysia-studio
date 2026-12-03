@@ -111,6 +111,12 @@ const ROOM_360_FRAG = /* glsl */ `
   uniform float uImpactStrength;
   uniform float uMirrorSpan;
 
+  // Single-Pass Spectral Optical Scale-Rotor Uniforms (16 bytes!)
+  uniform float uSpectralEnable;
+  uniform float uSolarElevDeg;
+  uniform float uAtmoScatter;
+  uniform float uObserverConeMode;
+
   varying vec3 vWorldPos;
   varying vec3 vNormalDir;
 
@@ -177,13 +183,44 @@ const ROOM_360_FRAG = /* glsl */ `
     col *= mix(1.0, 0.92, isFloor * 0.45);
     col *= mix(1.0, 0.96, isCeil * 0.25);
 
-    // T4 Atmospheric Lighting
+    // T4 Atmospheric Lighting (with optional First-Principles Spectral Scale-Rotor Pass)
     if (uWT4 > 0.01) {
-      vec3 g = col * uMoodTint + uMoodLift;
-      float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
-      g = mix(vec3(l), g, uSaturation);
-      g = (g - 0.5) * uContrast + 0.5;
-      col = mix(col, g, uWT4);
+      if (uSpectralEnable > 0.01) {
+        // Beer-Lambert + Kasten-Young airmass + Rayleigh (550nm / lambda)^4 for [640nm, 540nm, 450nm]
+        float elev = uSolarElevDeg;
+        float eClamp = max(0.5, elev);
+        float airmass = elev > -0.5
+          ? min(24.0, 1.0 / (sin(radians(eClamp)) + 0.15 * pow(eClamp + 3.885, -1.253)))
+          : 26.0;
+        float directFade = clamp((elev + 0.5) / 6.0, 0.0, 1.0);
+        // Mode 2 switches from Earth Rayleigh (lambda^-4) to Mars/Dust Mie-dominant (lambda^-1.2)
+        vec3 rayleighK = uObserverConeMode > 1.5
+          ? vec3(0.08, 0.12, 0.24) * uAtmoScatter
+          : vec3(0.079, 0.156, 0.324) * uAtmoScatter;
+        vec3 directLms = exp(-rayleighK * airmass) * directFade;
+        float slabFlux = elev > 0.0 ? sin(radians(elev)) : 0.0;
+        float twiRes = clamp(exp(-max(0.0, -elev) * 0.75) * 0.14, 0.02, 0.16);
+        vec3 skyLms = (vec3(1.0) - exp(-rayleighK * min(airmass, 6.0))) * (0.45 * slabFlux + twiRes);
+        float sunExp = 1.0 + 1.8 * clamp((25.0 - max(0.0, elev)) / 25.0, 0.0, 1.0);
+
+        vec3 linCol = pow(max(col, vec3(0.0)), vec3(2.2));
+        float ndotl = clamp(dot(normalize(vNormalDir), normalize(vec3(-0.4, max(0.15, sin(radians(max(1.0, elev)))), 0.7))), 0.2, 1.0);
+        vec3 specLit = linCol * (directLms * sunExp * (0.35 + 1.15 * ndotl) + skyLms * 0.95);
+        // Mode 1: Human Night Scotopic Purkinje Shift (Rod peak ~498nm blue-cyan, reduced red)
+        if (uObserverConeMode > 0.5 && uObserverConeMode < 1.5) {
+          float rodLuma = dot(specLit, vec3(0.08, 0.54, 0.38));
+          specLit = mix(specLit, vec3(rodLuma * 0.55, rodLuma * 0.92, rodLuma * 1.18), 0.72);
+        }
+        specLit = specLit / (vec3(1.0) + 0.35 * specLit);
+        vec3 specSrgb = pow(clamp(specLit, 0.0, 1.0), vec3(1.0 / 2.2));
+        col = mix(col, specSrgb, clamp(uSpectralEnable, 0.0, 1.0) * uWT4);
+      } else {
+        vec3 g = col * uMoodTint + uMoodLift;
+        float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
+        g = mix(vec3(l), g, uSaturation);
+        g = (g - 0.5) * uContrast + 0.5;
+        col = mix(col, g, uWT4);
+      }
     }
 
     col += vec3(0.40, 0.84, 1.0) * ringGlow;
@@ -441,6 +478,10 @@ export class VoxelRotorWorld3D {
       uNanoPhase: { value: 0.0 },
       uMirrorSpan: { value: 0.55 },
       uAudioBass: { value: 0.0 },
+      uSpectralEnable: { value: 0.0 },
+      uSolarElevDeg: { value: 45.0 },
+      uAtmoScatter: { value: 1.0 },
+      uObserverConeMode: { value: 0.0 },
     };
 
     // Single Unified Hierarchical 360° VR Depth-Dome Stage (zero unused extra geometries!)
@@ -451,6 +492,21 @@ export class VoxelRotorWorld3D {
     this.raycaster = new THREE.Raycaster();
     this.ndcVec = new THREE.Vector2();
     this._applySpatialModeVisibility();
+  }
+
+  /**
+   * Controls the Single-Pass Spectral Optical Scale-Rotor directly on GPU (16 bytes uniform):
+   *   - enable: 0..1 blend (0 = legacy mood tint, 1 = pure Planck/Rayleigh/LMS causal light)
+   *   - solarElevDeg: -5..75 (Noon 65° -> Golden Sunset 6° -> Blue-Hour Twilight -1.5°)
+   *   - atmoScatter: 0.5..2.5 atmospheric density multiplier
+   *   - observerConeMode: 0 = Human Daylight LMS, 1 = Night Rod Purkinje Shift, 2 = Mars/Dust Mie
+   */
+  setSpectralRotor({ enable, solarElevDeg, atmoScatter, observerConeMode } = {}) {
+    if (!this.wallUniforms) return;
+    if (typeof enable === 'number') this.wallUniforms.uSpectralEnable.value = clamp(enable, 0, 1);
+    if (typeof solarElevDeg === 'number') this.wallUniforms.uSolarElevDeg.value = clamp(solarElevDeg, -10, 85);
+    if (typeof atmoScatter === 'number') this.wallUniforms.uAtmoScatter.value = clamp(atmoScatter, 0.3, 3.0);
+    if (typeof observerConeMode === 'number') this.wallUniforms.uObserverConeMode.value = clamp(observerConeMode, 0, 2);
   }
 
   _applySpatialModeVisibility() {
