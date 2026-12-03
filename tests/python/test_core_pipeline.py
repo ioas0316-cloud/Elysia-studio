@@ -3176,6 +3176,25 @@ def test_l0_l1_unified_observation_protocol_bridge() -> None:
     )
 
 
+def test_phase2_constrained_trajectory_interference_rotor() -> None:
+    from core.physics.causal_fractal_rotor import run_constrained_trajectory_interference_proof
+
+    rep = run_constrained_trajectory_interference_proof()
+    assert rep["phase2_triadic_verified"] is True
+    ta = rep["track_a_wuthering_combat_interference"]
+    tb = rep["track_b_azur_locomotion_and_flight"]
+    assert ta["clean_parry"]["max_bone_length_error"] < 1e-10
+    assert ta["off_axis_glancing_deflection"]["emergent_regime"] == "OFF_AXIS_GLANCING_DEFLECTION"
+    assert ta["terrain_poise_stagger_break"]["stagger_break"] is True
+    assert tb["real_video_visual_calibration"]["residual_reduced"] is True
+    print(
+        f"[PASS] Phase2ConstrainedTrajectoryRotor (parry_dil={ta['clean_parry']['hitstop_time_dilation']}, "
+        f"glance_cos={ta['off_axis_glancing_deflection']['incidence_cos']}, "
+        f"stagger_com={ta['terrain_poise_stagger_break']['com_shift_m']}m, "
+        f"gait_cal={tb['real_video_visual_calibration']['initial_rmse']}->{tb['real_video_visual_calibration']['calibrated_rmse']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3250,6 +3269,7 @@ def main() -> int:
     test_top_level_language_causal_map_known_vs_unknown()
     test_sovereign_living_loop_unknown_growth_and_human_inquiry()
     test_l0_l1_unified_observation_protocol_bridge()
+    test_phase2_constrained_trajectory_interference_rotor()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
