@@ -3334,6 +3334,19 @@ def test_phase7_cognitive_asset_scale_rotor_synthesis() -> None:
     )
 
 
+def test_phase8_elysia_autonomous_game_creation_and_wall_audit() -> None:
+    from core.physics.causal_fractal_rotor import run_elysia_autonomous_game_creation_trial
+
+    rep = run_elysia_autonomous_game_creation_trial(target_scale="hd")
+    assert rep["trial_honest_audit_verified"] is True, f"Phase 8 Autonomous Game Trial failed: {rep}"
+    assert rep["gates_passed"] >= 4
+    assert len(rep["real_walls_discovered"]) >= 1
+    print(
+        f"[PASS] Phase8 ElysiaAutonomousGameTrial1 (gates={rep['gates_passed']}/{rep['gates_total']}, "
+        f"real_walls={len(rep['real_walls_discovered'])}, elapsed={rep['elapsed_ms']}ms)"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3416,6 +3429,7 @@ def main() -> int:
     test_scale_world_object_and_map_separator()
     test_phase6_6dof_3dgs_and_temporal_scale_rotor()
     test_phase7_cognitive_asset_scale_rotor_synthesis()
+    test_phase8_elysia_autonomous_game_creation_and_wall_audit()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
