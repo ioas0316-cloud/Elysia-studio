@@ -3247,6 +3247,28 @@ def test_spectral_optical_causal_rotor_and_8k_cuda() -> None:
     )
 
 
+def test_unified_wave_light_texture_sound_motion_rotor() -> None:
+    from core.physics.causal_fractal_rotor import run_unified_light_texture_sound_motion_proof
+
+    rep = run_unified_light_texture_sound_motion_proof()
+    assert rep["unified_wave_physics_verified"] is True
+    mm = rep["modal_material_law"]
+    tf = rep["visual_texture_to_friction_sound"]
+    dp = rep["doppler_law"]
+    da = rep["distance_air_absorption"]
+    sa = rep["solar_coupled_ambient_harmony"]
+    assert mm["steel_centroid_hz"] > mm["wood_centroid_hz"] * 2.0
+    assert tf["fast_slide_2_6ms_hz"] > tf["slow_slide_0_8ms_hz"] * 2.0
+    assert dp["approach_25ms_hz"] > dp["recede_neg25ms_hz"]
+    assert da["near_2m_hf_ratio"] > da["far_45m_hf_ratio"]
+    assert sa["noon_65deg_hz"] > sa["twilight_neg1_5deg_hz"]
+    print(
+        f"[PASS] UnifiedWaveOpticsAcousticsRotor (steel={mm['steel_centroid_hz']}Hz > wood={mm['wood_centroid_hz']}Hz, "
+        f"tex_k={tf['extracted_texture_spatial_k']}: {tf['slow_slide_0_8ms_hz']}->{tf['fast_slide_2_6ms_hz']}Hz, "
+        f"doppler={dp['approach_25ms_hz']}/{dp['recede_neg25ms_hz']}Hz, wav={rep['wav_bytes']}B)"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3325,6 +3347,7 @@ def main() -> int:
     test_phase3_recursive_self_observation_and_llm_rectifier()
     test_phase4_camera_fov_scale_law_4d_reprojection()
     test_spectral_optical_causal_rotor_and_8k_cuda()
+    test_unified_wave_light_texture_sound_motion_rotor()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 

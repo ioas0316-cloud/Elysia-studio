@@ -5167,6 +5167,9 @@ class ElysiaSovereignCore:
         if op == "spectral_optics":
             rep = run_spectral_optical_causal_rotor_proof(render_timelapse_mp4=bool(cmd.get("render_mp4", False)))
             return {"status": "ok", "op": "spectral_optics", "report": rep}
+        if op == "unified_wave_av":
+            rep = run_unified_light_texture_sound_motion_proof()
+            return {"status": "ok", "op": "unified_wave_av", "report": rep}
         if op in ("observe_scale_continuity", "evaluate_spacetime_rotor"):
             return self.observe_scale_continuity(cmd.get("packet") or cmd)
         if op == "direct_video_rotor":
@@ -11925,6 +11928,230 @@ def run_spectral_optical_causal_rotor_proof(render_timelapse_mp4: bool = False) 
             m_sunset["emergent_red_to_blue_warmth"] > m_noon["emergent_red_to_blue_warmth"] * 1.15
             and m_twilight["emergent_red_to_blue_warmth"] < m_sunset["emergent_red_to_blue_warmth"] * 0.75
             and m_twilight["mean_luminance"] < m_noon["mean_luminance"] * 0.65
+        ),
+    }
+
+
+# =============================================================================
+# SECTION 33: UNIFIED WAVE-ROTOR ENGINE (LIGHT + TEXTURE + MOTION + MODAL SOUND)
+#             ZERO PRE-RECORDED .WAV FILES — ONE PHYSICAL EVENT -> OPTICS + AUDIO
+# =============================================================================
+class UnifiedWaveModalOpticsAcousticsRotor:
+    """
+    Unifies Optics (Light/Color), Spatial Texture (k), Physical Motion/Impact (Phase 2),
+    and Real PCM16 Audio Synthesis under ONE Wave-Rotor Physics Law:
+      1. Modal Impact Audio: Phase 2 impact energy `E_impact` excites material natural
+         resonance modes `f_n` (`steel_blade` vs `wood_shield` vs `stone_wall`),
+         modulated by Doppler shift `f' = f * c / (c - v_rel)` and distance air
+         high-frequency absorption `exp(-alpha * f * Z)`.
+      2. Visual Texture -> Tactile Friction Sound (`f_friction = k_texture * v_motion`):
+         Extracts actual spatial frequency `k` from intact `harbor_day.jpg` stone/water
+         pixels via 2D FFT; faster motion across the SAME visual texture physically
+         shifts friction sound centroid upward proportionally!
+      3. Solar-Rotor-Coupled Ambient Harmony:
+         The SAME `solar_elev_deg` driving `SpectralOpticalCausalRotor` continuously
+         modulates harmonic brightness of the ambient acoustic field!
+    """
+
+    SAMPLE_RATE: int = 22050
+    SOUND_SPEED_MS: float = 343.0
+
+    MATERIAL_MODES: Dict[str, Dict[str, Any]] = {
+        "steel_blade": {"modes_hz": [820.0, 1480.0, 2650.0, 4120.0, 5890.0], "amps": [1.0, 0.85, 0.72, 0.55, 0.38], "decay_s": 0.55},
+        "wood_shield": {"modes_hz": [190.0, 410.0, 740.0, 1180.0], "amps": [1.0, 0.75, 0.42, 0.20], "decay_s": 0.14},
+        "stone_wall":  {"modes_hz": [520.0, 1120.0, 1950.0, 3100.0], "amps": [1.0, 0.70, 0.45, 0.25], "decay_s": 0.22},
+    }
+
+    @classmethod
+    def spectral_centroid_hz(cls, pcm: np.ndarray) -> float:
+        spec = np.abs(np.fft.rfft(pcm.astype(np.float64)))
+        freqs = np.fft.rfftfreq(len(pcm), d=1.0 / cls.SAMPLE_RATE)
+        s = float(spec.sum())
+        if s < 1e-12:
+            return 0.0
+        return float((spec * freqs).sum() / s)
+
+    @classmethod
+    def high_freq_energy_ratio(cls, pcm: np.ndarray, cutoff_hz: float = 2000.0) -> float:
+        spec = np.abs(np.fft.rfft(pcm.astype(np.float64))) ** 2
+        freqs = np.fft.rfftfreq(len(pcm), d=1.0 / cls.SAMPLE_RATE)
+        tot = float(spec.sum()) + 1e-12
+        return float(spec[freqs >= cutoff_hz].sum() / tot)
+
+    @classmethod
+    def synthesize_modal_impact(
+        cls,
+        impact_energy_j: float,
+        material: str = "steel_blade",
+        distance_z_m: float = 2.0,
+        rel_vel_ms: float = 0.0,
+        duration_s: float = 0.65,
+    ) -> np.ndarray:
+        """Synthesizes real PCM float32 modal impact sound with Doppler shift & air absorption."""
+        spec = cls.MATERIAL_MODES.get(material, cls.MATERIAL_MODES["steel_blade"])
+        n_samp = int(cls.SAMPLE_RATE * duration_s)
+        t = np.arange(n_samp, dtype=np.float64) / cls.SAMPLE_RATE
+        doppler = cls.SOUND_SPEED_MS / max(50.0, cls.SOUND_SPEED_MS - float(rel_vel_ms))
+        dist_atten = 1.0 / (1.0 + 0.12 * max(0.0, float(distance_z_m)))
+        gain = math.tanh(max(0.1, float(impact_energy_j)) / 18.0) * dist_atten
+
+        sig = np.zeros(n_samp, dtype=np.float64)
+        for idx, (f0, a0) in enumerate(zip(spec["modes_hz"], spec["amps"])):
+            f_shift = f0 * doppler
+            # Air absorption attenuates higher frequencies exponentially with distance Z!
+            air_abs = math.exp(-3.5e-5 * f_shift * max(0.0, float(distance_z_m)))
+            # Higher modes decay slightly faster than fundamental
+            tau = spec["decay_s"] / (1.0 + 0.35 * idx)
+            env = np.exp(-t / max(0.015, tau))
+            sig += (a0 * air_abs) * env * np.sin(2.0 * math.pi * f_shift * t)
+
+        # Brief contact transient (~8ms) scaled by material hardness (bright clink on steel, soft thud on wood)
+        rng = np.random.default_rng(7)
+        t_amp = 0.22 if material == "steel_blade" else (0.10 if material == "stone_wall" else 0.03)
+        transient = rng.standard_normal(n_samp) * np.exp(-t / 0.008) * t_amp * math.exp(-0.08 * distance_z_m)
+        sig = (sig + transient) * gain
+        peak = float(np.max(np.abs(sig))) + 1e-8
+        return (sig / max(1.0, peak) * 0.85).astype(np.float32)
+
+    @classmethod
+    def extract_visual_texture_spatial_freq(cls, img_path: Path) -> float:
+        """Extracts real dominant spatial frequency `k` (cycles/patch) from intact real image pixels via 2D FFT."""
+        from PIL import Image
+        with Image.open(img_path) as im:
+            gray = np.asarray(im.convert("L").resize((128, 128)), dtype=np.float64) / 255.0
+        # Use lower-left stone/castle texture patch
+        patch = gray[64:128, 0:64]
+        patch = patch - patch.mean()
+        mag = np.abs(np.fft.fft2(patch))
+        fy = np.fft.fftfreq(64)[:, None]
+        fx = np.fft.fftfreq(64)[None, :]
+        fr = np.sqrt(fx * fx + fy * fy)
+        mag[0, 0] = 0.0
+        k_dom = float((mag * fr).sum() / (mag.sum() + 1e-8))
+        return round(k_dom * 64.0, 4)  # normalized cycles per patch (~10..25)
+
+    @classmethod
+    def synthesize_texture_friction_sound(
+        cls,
+        texture_k: float,
+        slide_velocity_ms: float,
+        duration_s: float = 0.45,
+    ) -> np.ndarray:
+        """
+        Physical Tactile-Acoustic Coupling (`f_friction = k_texture * v_motion`):
+          Sliding faster across the EXACT SAME visual texture raises acoustic frequency!
+        """
+        n_samp = int(cls.SAMPLE_RATE * duration_s)
+        t = np.arange(n_samp, dtype=np.float64) / cls.SAMPLE_RATE
+        base_f = max(120.0, float(texture_k) * max(0.1, float(slide_velocity_ms)) * 38.0)
+        # Band-concentrated harmonic grain synthesis around f_friction
+        sig = (
+            0.55 * np.sin(2.0 * math.pi * base_f * t)
+            + 0.30 * np.sin(2.0 * math.pi * (base_f * 1.47) * t + 0.4)
+            + 0.15 * np.sin(2.0 * math.pi * (base_f * 2.13) * t + 1.1)
+        )
+        # Smooth sliding envelope
+        env = np.sin(math.pi * np.clip(t / duration_s, 0.0, 1.0)) ** 0.6
+        return (sig * env * 0.7).astype(np.float32)
+
+    @classmethod
+    def synthesize_solar_ambient_chord(cls, solar_elev_deg: float, duration_s: float = 0.5) -> np.ndarray:
+        """Same `solar_elev_deg` that drives Rayleigh optics modulates ambient harmonic brightness."""
+        n_samp = int(cls.SAMPLE_RATE * duration_s)
+        t = np.arange(n_samp, dtype=np.float64) / cls.SAMPLE_RATE
+        # Bright open fifths at noon -> warm mellow lower overtones at sunset/twilight
+        brightness = float(np.clip((solar_elev_deg + 5.0) / 70.0, 0.05, 1.0))
+        sig = (
+            0.50 * np.sin(2.0 * math.pi * 220.0 * t)
+            + (0.30 + 0.15 * brightness) * np.sin(2.0 * math.pi * 330.0 * t)
+            + (0.05 + 0.35 * brightness) * np.sin(2.0 * math.pi * 660.0 * t)
+            + (0.02 + 0.25 * brightness) * np.sin(2.0 * math.pi * 990.0 * t)
+        )
+        env = np.sin(math.pi * np.clip(t / duration_s, 0.0, 1.0)) ** 0.5
+        return (sig * env * 0.5).astype(np.float32)
+
+    @classmethod
+    def write_pcm16_wav(cls, path: Path, pcm: np.ndarray) -> None:
+        import wave
+        path.parent.mkdir(parents=True, exist_ok=True)
+        clipped = np.clip(pcm, -1.0, 1.0)
+        int16 = (clipped * 32767.0).astype(np.int16)
+        with wave.open(str(path), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(cls.SAMPLE_RATE)
+            wf.writeframes(int16.tobytes())
+
+
+def run_unified_light_texture_sound_motion_proof() -> Dict[str, Any]:
+    """
+    End-to-end proof of Unified Wave-Rotor Physics (ZERO pre-recorded audio files!):
+      1. Phase 2 Combat Parry energy excites REAL modal PCM16 audio (`steel_blade` vs `wood_shield`).
+      2. Real visual texture spatial frequency `k` from `harbor_day.jpg` drives friction audio (`f = k * v`).
+      3. Distance air absorption (`2m` near vs `40m` far) & Doppler shift (`+25 m/s` vs `-25 m/s`).
+      4. Same `solar_elev_deg` (`65°` vs `-1.5°`) drives BOTH Rayleigh optics AND ambient audio brightness!
+      5. Saves real playable `data/open_sandbox/unified_wave_rotor_parry_vs_wood.wav`.
+    """
+    # 1. Phase 2 physical combat parry event -> modal audio
+    parry = ConstrainedTrajectoryInterferenceRotor.simulate_combat_interference(
+        incoming_vel=(-5.2, -0.4), incoming_mass=3.0, contact_normal=(1.0, 0.0), support_half_width=0.65
+    )
+    e_imp = float(parry["impact_energy_J"])
+    pcm_steel = UnifiedWaveModalOpticsAcousticsRotor.synthesize_modal_impact(e_imp, "steel_blade", distance_z_m=2.0)
+    pcm_wood = UnifiedWaveModalOpticsAcousticsRotor.synthesize_modal_impact(e_imp, "wood_shield", distance_z_m=2.0)
+    steel_hz = round(UnifiedWaveModalOpticsAcousticsRotor.spectral_centroid_hz(pcm_steel), 1)
+    wood_hz = round(UnifiedWaveModalOpticsAcousticsRotor.spectral_centroid_hz(pcm_wood), 1)
+
+    # 2. Distance air high-frequency absorption (`2m` vs `45m`) & Doppler (`+25 m/s` vs `-25 m/s`)
+    pcm_far = UnifiedWaveModalOpticsAcousticsRotor.synthesize_modal_impact(e_imp, "steel_blade", distance_z_m=45.0)
+    near_hf = round(UnifiedWaveModalOpticsAcousticsRotor.high_freq_energy_ratio(pcm_steel, 2000.0), 4)
+    far_hf = round(UnifiedWaveModalOpticsAcousticsRotor.high_freq_energy_ratio(pcm_far, 2000.0), 4)
+
+    pcm_app = UnifiedWaveModalOpticsAcousticsRotor.synthesize_modal_impact(e_imp, "steel_blade", distance_z_m=3.0, rel_vel_ms=25.0)
+    pcm_rec = UnifiedWaveModalOpticsAcousticsRotor.synthesize_modal_impact(e_imp, "steel_blade", distance_z_m=3.0, rel_vel_ms=-25.0)
+    doppler_app_hz = round(UnifiedWaveModalOpticsAcousticsRotor.spectral_centroid_hz(pcm_app), 1)
+    doppler_rec_hz = round(UnifiedWaveModalOpticsAcousticsRotor.spectral_centroid_hz(pcm_rec), 1)
+
+    # 3. Visual Texture Spatial Freq `k` (from real harbor_day.jpg) x Slide Velocity `v` -> Friction Sound
+    harbor_path = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "aaa_world" / "harbor_day.jpg"
+    tex_k = UnifiedWaveModalOpticsAcousticsRotor.extract_visual_texture_spatial_freq(harbor_path)
+    pcm_slow = UnifiedWaveModalOpticsAcousticsRotor.synthesize_texture_friction_sound(tex_k, slide_velocity_ms=0.8)
+    pcm_fast = UnifiedWaveModalOpticsAcousticsRotor.synthesize_texture_friction_sound(tex_k, slide_velocity_ms=2.6)
+    slow_hz = round(UnifiedWaveModalOpticsAcousticsRotor.spectral_centroid_hz(pcm_slow), 1)
+    fast_hz = round(UnifiedWaveModalOpticsAcousticsRotor.spectral_centroid_hz(pcm_fast), 1)
+
+    # 4. Solar-Rotor-Coupled Ambient Harmony (Noon 65° brighter than Twilight -1.5°)
+    amb_noon = UnifiedWaveModalOpticsAcousticsRotor.synthesize_solar_ambient_chord(65.0)
+    amb_twi = UnifiedWaveModalOpticsAcousticsRotor.synthesize_solar_ambient_chord(-1.5)
+    amb_noon_hz = round(UnifiedWaveModalOpticsAcousticsRotor.spectral_centroid_hz(amb_noon), 1)
+    amb_twi_hz = round(UnifiedWaveModalOpticsAcousticsRotor.spectral_centroid_hz(amb_twi), 1)
+
+    # Write real playable sequence WAV: [Steel Parry | Fast Friction | Wood Thud | Far Steel]
+    gap = np.zeros(int(UnifiedWaveModalOpticsAcousticsRotor.SAMPLE_RATE * 0.15), dtype=np.float32)
+    combined = np.concatenate([pcm_steel, gap, pcm_fast, gap, pcm_wood, gap, pcm_far])
+    out_wav = ROOT_DIR / "data" / "open_sandbox" / "unified_wave_rotor_parry_vs_wood.wav"
+    UnifiedWaveModalOpticsAcousticsRotor.write_pcm16_wav(out_wav, combined)
+
+    return {
+        "modal_material_law": {"impact_energy_J": e_imp, "steel_centroid_hz": steel_hz, "wood_centroid_hz": wood_hz},
+        "distance_air_absorption": {"near_2m_hf_ratio": near_hf, "far_45m_hf_ratio": far_hf},
+        "doppler_law": {"approach_25ms_hz": doppler_app_hz, "recede_neg25ms_hz": doppler_rec_hz},
+        "visual_texture_to_friction_sound": {
+            "source_image": harbor_path.name,
+            "extracted_texture_spatial_k": tex_k,
+            "slow_slide_0_8ms_hz": slow_hz,
+            "fast_slide_2_6ms_hz": fast_hz,
+        },
+        "solar_coupled_ambient_harmony": {"noon_65deg_hz": amb_noon_hz, "twilight_neg1_5deg_hz": amb_twi_hz},
+        "output_wav": str(out_wav),
+        "wav_bytes": out_wav.stat().st_size if out_wav.exists() else 0,
+        "unified_wave_physics_verified": bool(
+            steel_hz > wood_hz * 2.0
+            and near_hf > far_hf * 1.4
+            and doppler_app_hz > doppler_rec_hz * 1.08
+            and fast_hz > slow_hz * 2.0
+            and amb_noon_hz > amb_twi_hz * 1.15
+            and out_wav.exists() and out_wav.stat().st_size > 20000
         ),
     }
 
