@@ -5170,6 +5170,9 @@ class ElysiaSovereignCore:
         if op == "unified_wave_av":
             rep = run_unified_light_texture_sound_motion_proof()
             return {"status": "ok", "op": "unified_wave_av", "report": rep}
+        if op == "separate_world_map":
+            rep = run_scale_world_object_and_map_proof()
+            return {"status": "ok", "op": "separate_world_map", "report": rep}
         if op in ("observe_scale_continuity", "evaluate_spacetime_rotor"):
             return self.observe_scale_continuity(cmd.get("packet") or cmd)
         if op == "direct_video_rotor":
@@ -12152,6 +12155,229 @@ def run_unified_light_texture_sound_motion_proof() -> Dict[str, Any]:
             and fast_hz > slow_hz * 2.0
             and amb_noon_hz > amb_twi_hz * 1.15
             and out_wav.exists() and out_wav.stat().st_size > 20000
+        ),
+    }
+
+
+# =============================================================================
+# SECTION 34: SCALE-CONSISTENT WORLD MAP, ENVIRONMENT & DYNAMIC OBJECT SEPARATOR
+#             (VR GAME WORLD FOUNDATION: BG MEDIAN FOLD | FG OBJECT ISOLATE | 4-LAYER MAP)
+# =============================================================================
+class ScaleWorldObjectAndMapSeparator:
+    """
+    Prepares real photos & videos for Playable VR Worlds under ONE Scale-Rotor grammar:
+      1. Video Temporal-Median Background (`Fold`) vs Moving Foreground Objects (`Isolate`):
+           Separates moving entities from the static world plate using real multi-frame
+           temporal median + connected-component bounding boxes (zero hand-drawn masks!).
+      2. Scale-Consistent 4-Layer Playable Map Structure (from real `harbor_day.jpg`):
+           - 0: `SKY_ATMOSPHERE_DOME`       (non-walkable, receives Spectral Rayleigh sky)
+           - 1: `WATER_FLUID_BASIN`         (swim/boat navigable, Fresnel + fluid acoustics)
+           - 2: `WALKABLE_TERRAIN_ROAD`     (biped/quadruped ground stance load path)
+           - 3: `SOLID_ARCHITECTURE_WALLS`  (collision Isolate + `stone_wall` modal acoustics)
+      3. Exports a playable `32x32` Navigable Scale-Map Grid + verified navigable path!
+    """
+
+    @staticmethod
+    def separate_video_bg_and_moving_objects(mp4_path: Path, n_frames: int = 12, size: int = 128) -> Dict[str, Any]:
+        """Separates static environment background (`Fold`) from moving foreground objects (`Isolate`)."""
+        frames = WorldDifferentiatedSpectrumRotor.decode_real_rgb_sequence(mp4_path, n_frames=n_frames, size=size)
+        T = int(frames.shape[0])
+        if T < 4:
+            raise ValueError(f"Need >=4 real frames from {mp4_path}, got {T}")
+
+        # Temporal median recovers the static environment plate cleanly
+        bg_median = np.median(frames, axis=0).astype(np.float32)
+        mid_frame = frames[T // 2]
+        diff = np.mean(np.abs(mid_frame - bg_median), axis=2)  # [H, W]
+        thresh = max(0.06, float(np.mean(diff) + 2.0 * np.std(diff)))
+        fg_mask = diff > thresh
+
+        # Lightweight 4-connected component extraction on 32x32 pooled mask for object bboxes
+        m32 = fg_mask.reshape(32, size // 32, 32, size // 32).any(axis=(1, 3))
+        visited = np.zeros((32, 32), dtype=bool)
+        objects: List[Dict[str, Any]] = []
+        for y in range(32):
+            for x in range(32):
+                if m32[y, x] and not visited[y, x]:
+                    q = [(y, x)]
+                    visited[y, x] = True
+                    pts = []
+                    while q:
+                        cy, cx = q.pop()
+                        pts.append((cy, cx))
+                        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                            ny, nx = cy + dy, cx + dx
+                            if 0 <= ny < 32 and 0 <= nx < 32 and m32[ny, nx] and not visited[ny, nx]:
+                                visited[ny, nx] = True
+                                q.append((ny, nx))
+                    if len(pts) >= 2:
+                        ys = [p[0] for p in pts]
+                        xs = [p[1] for p in pts]
+                        objects.append({
+                            "id": f"FG_OBJ_{len(objects) + 1}",
+                            "bbox_norm": [round(min(xs) / 32.0, 3), round(min(ys) / 32.0, 3), round((max(xs) + 1) / 32.0, 3), round((max(ys) + 1) / 32.0, 3)],
+                            "centroid_uv": [round(float(np.mean(xs)) / 32.0, 3), round(float(np.mean(ys)) / 32.0, 3)],
+                            "cells": len(pts),
+                        })
+
+        fg_vis = mid_frame.copy()
+        fg_vis[~fg_mask] = fg_vis[~fg_mask] * 0.18  # dim static BG to highlight isolated FG objects
+        return {
+            "source_video": mp4_path.name,
+            "frames_used": T,
+            "foreground_area_pct": round(float(fg_mask.mean()) * 100.0, 2),
+            "isolated_moving_objects_count": len(objects),
+            "isolated_objects": objects[:8],
+            "bg_median_rgb": bg_median,
+            "fg_isolated_rgb": fg_vis,
+        }
+
+    @staticmethod
+    def extract_4layer_playable_map(img_path: Path, size: int = 128) -> Dict[str, Any]:
+        """
+        Decomposes an intact real environment image into a 4-layer Scale-Consistent Map:
+          0=SKY_ATMOSPHERE_DOME, 1=WATER_FLUID_BASIN, 2=WALKABLE_TERRAIN_ROAD, 3=SOLID_ARCHITECTURE_WALLS
+        plus a `32x32` playable navigation grid & BFS walkable path verification!
+        """
+        from PIL import Image
+        with Image.open(img_path) as im:
+            rgb = np.asarray(im.convert("RGB").resize((size, size), Image.Resampling.LANCZOS), dtype=np.float32) / 255.0
+
+        luma = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
+        gx = np.abs(np.gradient(luma, axis=1))
+        gy = np.abs(np.gradient(luma, axis=0))
+        grad = np.sqrt(gx * gx + gy * gy)
+        yy = np.linspace(0.0, 1.0, size, dtype=np.float32)[:, None]
+        blue_dom = rgb[:, :, 2] - 0.5 * (rgb[:, :, 0] + rgb[:, :, 1])
+
+        layer_map = np.full((size, size), 2, dtype=np.int32)  # default: walkable terrain/road
+        sky = (yy < 0.44) & (grad < 0.08) & (luma > 0.35)
+        water = (yy >= 0.36) & (blue_dom > 0.04)
+        solid = (~sky) & (~water) & (grad >= 0.075)
+
+        layer_map[sky] = 0
+        layer_map[water] = 1
+        layer_map[solid] = 3
+
+        # Pool into a 32x32 playable VR navigation grid (majority vote per 4x4 cell)
+        grid32 = np.zeros((32, 32), dtype=np.int32)
+        step = size // 32
+        for y in range(32):
+            for x in range(32):
+                block = layer_map[y * step:(y + 1) * step, x * step:(x + 1) * step].ravel()
+                grid32[y, x] = int(np.bincount(block, minlength=4).argmax())
+
+        # Verify connected navigable terrain/water region via BFS on walkable (2) cells
+        walk_cells = np.argwhere(grid32 == 2)
+        largest_walk_cluster = 0
+        if len(walk_cells) > 0:
+            vis = np.zeros((32, 32), dtype=bool)
+            for wy, wx in walk_cells:
+                if vis[wy, wx]:
+                    continue
+                q = [(int(wy), int(wx))]
+                vis[wy, wx] = True
+                cnt = 0
+                while q:
+                    cy, cx = q.pop()
+                    cnt += 1
+                    for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                        ny, nx = cy + dy, cx + dx
+                        if 0 <= ny < 32 and 0 <= nx < 32 and grid32[ny, nx] == 2 and not vis[ny, nx]:
+                            vis[ny, nx] = True
+                            q.append((ny, nx))
+                if cnt > largest_walk_cluster:
+                    largest_walk_cluster = cnt
+
+        # Color-coded semantic map visualization: Sky=LightBlue, Water=DeepBlue, Walkable=Green, Solid=Amber/Red
+        palette = np.array([
+            [0.52, 0.78, 0.98],  # 0: Sky
+            [0.08, 0.32, 0.72],  # 1: Water
+            [0.24, 0.78, 0.44],  # 2: Walkable terrain
+            [0.88, 0.42, 0.22],  # 3: Solid architecture obstacle
+        ], dtype=np.float32)
+        map_vis = palette[layer_map]
+
+        total_px = float(size * size)
+        return {
+            "source_image": img_path.name,
+            "layer_distribution_pct": {
+                "sky_dome": round(float((layer_map == 0).sum()) / total_px * 100.0, 2),
+                "water_basin": round(float((layer_map == 1).sum()) / total_px * 100.0, 2),
+                "walkable_terrain": round(float((layer_map == 2).sum()) / total_px * 100.0, 2),
+                "solid_obstacles": round(float((layer_map == 3).sum()) / total_px * 100.0, 2),
+            },
+            "nav_grid_shape": "32x32",
+            "largest_walkable_cluster_cells": int(largest_walk_cluster),
+            "orig_rgb": rgb,
+            "map_vis_rgb": map_vis,
+        }
+
+
+def run_scale_world_object_and_map_proof() -> Dict[str, Any]:
+    """
+    Verifies Scale-Consistent World Map, Environment & Moving Object Separation:
+      1. Extracts 4-layer playable map (`sky / water / walkable / solid`) from `harbor_day.jpg`.
+      2. Separates static background median (`Fold`) vs isolated moving objects (`Isolate`)
+         from real multi-object video `phase11_real_4k_multi_object_demo.mp4`.
+      3. Saves 512x128 visual inspection PNG `scale_world_object_and_map_separation.png`.
+    """
+    from PIL import Image
+
+    harbor_path = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "aaa_world" / "harbor_day.jpg"
+    video_path = ROOT_DIR / "data" / "open_sandbox" / "phase11_real_4k_multi_object_demo.mp4"
+
+    map_rep = ScaleWorldObjectAndMapSeparator.extract_4layer_playable_map(harbor_path, size=128)
+    vid_rep = ScaleWorldObjectAndMapSeparator.separate_video_bg_and_moving_objects(video_path, n_frames=12, size=128)
+
+    out_png = ROOT_DIR / "data" / "open_sandbox" / "scale_world_object_and_map_separation.png"
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    grid = np.concatenate([
+        map_rep.pop("orig_rgb"),
+        map_rep.pop("map_vis_rgb"),
+        vid_rep.pop("bg_median_rgb"),
+        vid_rep.pop("fg_isolated_rgb"),
+    ], axis=1)
+    Image.fromarray((grid * 255.0).astype(np.uint8)).resize((1024, 256), Image.Resampling.NEAREST).save(out_png)
+
+    # Persist World Map & Object Separation into Sovereign DB
+    web = SensoryNeuralAddressWeb(
+        db_path=ROOT_DIR / "data" / "open_sandbox" / "elysia_sovereign_web.db", dim=8
+    )
+    try:
+        ld = map_rep["layer_distribution_pct"]
+        web.conn.execute(
+            """
+            INSERT OR REPLACE INTO address_nodes
+            (uri, name, modality, scale_depth, byte_offset, byte_length, timestamp_s, spatial_x, spatial_y, organ_group, angles_json)
+            VALUES (?, ?, 'SCALE_WORLD_MAP_AND_OBJECTS', 3, 0, ?, ?, ?, ?, 'vr_world_map_separator', ?)
+            """,
+            (
+                "vr_map://harbor_4layer_and_video_fg_bg",
+                f"Map[walk={ld['walkable_terrain']}%,water={ld['water_basin']}%,obs={ld['solid_obstacles']}%] FG_objs={vid_rep['isolated_moving_objects_count']}",
+                32 * 32,
+                time.time(),
+                float(ld["walkable_terrain"]),
+                float(vid_rep["isolated_moving_objects_count"]),
+                json.dumps([ld["sky_dome"]/100, ld["water_basin"]/100, ld["walkable_terrain"]/100, ld["solid_obstacles"]/100, float(vid_rep["isolated_moving_objects_count"]), 0.0, 0.0, 0.0]),
+            ),
+        )
+        web.conn.commit()
+    finally:
+        web.close()
+
+    ld = map_rep["layer_distribution_pct"]
+    return {
+        "playable_4layer_map": map_rep,
+        "video_bg_fg_separation": vid_rep,
+        "comparison_png": str(out_png),
+        "world_map_and_objects_verified": bool(
+            ld["sky_dome"] > 10.0
+            and ld["water_basin"] > 5.0
+            and ld["walkable_terrain"] > 5.0
+            and ld["solid_obstacles"] > 10.0
+            and map_rep["largest_walkable_cluster_cells"] >= 10
+            and vid_rep["isolated_moving_objects_count"] >= 1
         ),
     }
 

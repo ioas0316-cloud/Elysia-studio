@@ -3269,6 +3269,21 @@ def test_unified_wave_light_texture_sound_motion_rotor() -> None:
     )
 
 
+def test_scale_world_object_and_map_separator() -> None:
+    from core.physics.causal_fractal_rotor import run_scale_world_object_and_map_proof
+
+    rep = run_scale_world_object_and_map_proof()
+    assert rep["world_map_and_objects_verified"] is True
+    ld = rep["playable_4layer_map"]["layer_distribution_pct"]
+    vd = rep["video_bg_fg_separation"]
+    assert vd["isolated_moving_objects_count"] >= 2
+    print(
+        f"[PASS] ScaleWorldObjectAndMapSeparator (sky={ld['sky_dome']}%, water={ld['water_basin']}%, "
+        f"walk={ld['walkable_terrain']}%, solid={ld['solid_obstacles']}%, "
+        f"isolated_fg_objs={vd['isolated_moving_objects_count']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3348,6 +3363,7 @@ def main() -> int:
     test_phase4_camera_fov_scale_law_4d_reprojection()
     test_spectral_optical_causal_rotor_and_8k_cuda()
     test_unified_wave_light_texture_sound_motion_rotor()
+    test_scale_world_object_and_map_separator()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
