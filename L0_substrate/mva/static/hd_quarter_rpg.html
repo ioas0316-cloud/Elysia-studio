@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ELYSIA HD Quarter-View Action RPG — Scale-Rotor Vertical Slice</title>
+  <style>
+    :root {
+      --bg: #070a10;
+      --panel: rgba(13, 18, 28, 0.88);
+      --border: #243047;
+      --text: #e6eefb;
+      --muted: #8ea0bc;
+      --gold: #fbbf24;
+      --cyan: #38bdf8;
+      --green: #34d399;
+      --red: #fb7185;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif;
+      overflow: hidden;
+    }
+    .shell {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 14px;
+      background: #0b1019;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+      z-index: 10;
+    }
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+    .brand strong {
+      font-size: 14px;
+      letter-spacing: 0.06em;
+      color: var(--gold);
+    }
+    .brand span {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .ctrl {
+      height: 28px;
+      padding: 0 9px;
+      background: #141c2b;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .ctrl:hover { border-color: #465b82; background: #1a2438; }
+    .ctrl.active { border-color: var(--cyan); color: #7dd3fc; background: #102438; }
+    .slider-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: #cbd5e1;
+      padding: 0 6px;
+      background: #111827;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      height: 28px;
+    }
+    .stage-wrap {
+      position: relative;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #05070c;
+      overflow: hidden;
+    }
+    #gameCanvas {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      cursor: crosshair;
+      display: block;
+    }
+    .hud-tl {
+      position: absolute;
+      top: 12px;
+      left: 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      backdrop-filter: blur(6px);
+      pointer-events: none;
+    }
+    #elysiaPortrait {
+      width: 56px;
+      height: 56px;
+      border-radius: 6px;
+      object-fit: cover;
+      border: 1px solid var(--gold);
+      background: #111827;
+    }
+    .bars {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 190px;
+    }
+    .bar-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .bar-track {
+      width: 100%;
+      height: 8px;
+      background: #1e293b;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      transition: width 0.08s linear;
+    }
+    .hud-tr {
+      position: absolute;
+      top: 12px;
+      right: 14px;
+      padding: 8px 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      line-height: 1.55;
+      color: #cbd5e1;
+      pointer-events: none;
+      text-align: right;
+    }
+    .hud-bottom {
+      position: absolute;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 7px 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-size: 12px;
+      color: #dbeafe;
+      backdrop-filter: blur(6px);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    .key-pill {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: #1e293b;
+      border: 1px solid #475569;
+      color: var(--gold);
+      font-family: ui-monospace, monospace;
+      font-size: 11px;
+      margin-right: 3px;
+    }
+    .banner {
+      position: absolute;
+      top: 18%;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 8px 22px;
+      border-radius: 8px;
+      background: rgba(10, 15, 25, 0.85);
+      border: 1px solid var(--gold);
+      color: var(--gold);
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.16s ease;
+    }
+    .banner.show { opacity: 1; }
+    #videoInput { display: none; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <strong>ELYSIA HD QUARTER-VIEW ARPG</strong>
+        <span id="resBadge">Native HD 1376×768 · 자율 에셋 탐색</span>
+      </div>
+      <div class="controls">
+        <select id="selStage" class="ctrl" title="엘리시아가 자율 탐색한 HD 스테이지"></select>
+        <label class="slider-wrap">
+          태양고도
+          <input id="sliderSolar" type="range" min="-5" max="70" step="1" value="58" style="width:76px;accent-color:#fbbf24;" />
+          <span id="valSolar" style="font-family:monospace;min-width:28px;">58°</span>
+        </label>
+        <button id="btnAutoDay" class="ctrl" type="button">주야순환: 끔</button>
+        <button id="btnAudio" class="ctrl active" type="button">파동음향: 켬</button>
+        <button id="btnCollisionOverlay" class="ctrl" type="button">충돌층 보기</button>
+        <button id="btnPauseFold" class="ctrl" type="button">일시정지(0Hz Fold)</button>
+        <button id="btnLoadVideo" class="ctrl" type="button">HD영상 배경투입</button>
+        <input id="videoInput" type="file" accept="video/*" />
+        <button id="btnRestart" class="ctrl" type="button">재시작</button>
+      </div>
+    </header>
+
+    <main class="stage-wrap">
+      <canvas id="gameCanvas" width="1376" height="768"></canvas>
+
+      <div class="hud-tl">
+        <img id="elysiaPortrait" alt="Elysia 4K Portrait" />
+        <div class="bars">
+          <div class="bar-row">
+            <strong style="color:#f8fafc;">엘리시아 수호기사</strong>
+            <span id="txtWave" style="color:var(--gold);font-weight:700;">WAVE 1</span>
+          </div>
+          <div class="bar-track"><div id="barHp" class="bar-fill" style="width:100%;background:linear-gradient(90deg,#ef4444,#fb7185);"></div></div>
+          <div class="bar-row">
+            <span id="txtHp">HP 100/100</span>
+            <span id="txtScore" style="color:var(--green);">처치 0 · 패링 0</span>
+          </div>
+          <div class="bar-track"><div id="barSkill" class="bar-fill" style="width:100%;background:linear-gradient(90deg,#0ea5e9,#38bdf8);"></div></div>
+          <div id="txtElysiaLine" style="font-size:11px;color:#93c5fd;">HD 에셋 자율 탐색 중…</div>
+        </div>
+      </div>
+
+      <div class="hud-tr" id="telemetryBox">
+        <div>RES: 1376×768 (Native HD)</div>
+        <div id="txtTemporal">TIME ROTOR: Merge(60Hz) · dt 16.67ms</div>
+        <div id="txtOptics">OPTICS S4: 58° 주간 LMS</div>
+        <div id="txtAudio">WAVE AUDIO: 대기</div>
+      </div>
+
+      <div id="centerBanner" class="banner">PERFECT PARRY · 240Hz</div>
+
+      <div class="hud-bottom">
+        <span><span class="key-pill">WASD</span>이동</span>
+        <span><span class="key-pill">좌클릭/J</span>3연타 검격</span>
+        <span><span class="key-pill">우클릭/K</span>패링(240Hz 간섭)</span>
+        <span><span class="key-pill">Space</span>대시 회피</span>
+        <span><span class="key-pill">Q</span>스펙트럼 파동참</span>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="/hd_quarter_rpg.mjs"></script>
+</body>
+</html>

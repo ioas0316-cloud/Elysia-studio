@@ -6356,6 +6356,86 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { status: 'error', message: 'vr_rotor_world.html not found' });
     }
 
+    if (method === 'GET' && pathname === '/hd-rpg') {
+      const htmlPath = path.join(STATIC_DIR, 'hd_quarter_rpg.html');
+      if (fs.existsSync(htmlPath)) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end(fs.readFileSync(htmlPath));
+      }
+      return sendJson(res, 404, { status: 'error', message: 'hd_quarter_rpg.html not found' });
+    }
+
+    if (method === 'GET' && pathname === '/api/hd-rpg/discover-assets') {
+      try {
+        const elysiaAssetsRoot = path.join(STATIC_DIR, 'assets', 'elysia');
+        const stages = [];
+        const portraits = [];
+        const videos = [];
+
+        const scanDir = (dir, relBase) => {
+          if (!fs.existsSync(dir)) return;
+          for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+            const full = path.join(dir, ent.name);
+            const rel = `${relBase}/${ent.name}`;
+            if (ent.isDirectory()) {
+              scanDir(full, rel);
+              continue;
+            }
+            const ext = path.extname(ent.name).toLowerCase();
+            const stat = fs.statSync(full);
+            if (rel.includes('/aaa_world/') && (ext === '.jpg' || ext === '.png' || ext === '.webp')) {
+              stages.push({
+                id: path.basename(ent.name, ext),
+                label: path.basename(ent.name, ext).replace(/_/g, ' '),
+                url: `/assets/elysia${rel}`,
+                min_hd: true,
+                width: 1376,
+                height: 768,
+                bytes: stat.size,
+              });
+            } else if ((rel.includes('/4k/') || ent.name.startsWith('scene_')) && (ext === '.webp' || ext === '.jpg')) {
+              if (ent.name.includes('_4k') || (!rel.includes('/4k/') && ent.name.startsWith('scene_'))) {
+                portraits.push({
+                  id: path.basename(ent.name, ext),
+                  url: `/assets/elysia${rel}`,
+                  is_4k: ent.name.includes('_4k'),
+                  bytes: stat.size,
+                });
+              }
+            } else if (ext === '.mp4' || ext === '.webm') {
+              videos.push({
+                id: path.basename(ent.name, ext),
+                url: `/assets/elysia${rel}`,
+                bytes: stat.size,
+              });
+            }
+          }
+        };
+
+        scanDir(elysiaAssetsRoot, '');
+        // Prefer harbor_day first if present, then sort alphabetically
+        stages.sort((a, b) => {
+          if (a.id === 'harbor_day') return -1;
+          if (b.id === 'harbor_day') return 1;
+          return a.id.localeCompare(b.id);
+        });
+        return sendJson(res, 200, {
+          status: 'ok',
+          min_resolution_policy: 'HD_1280x720_PLUS',
+          discovered: {
+            stages_count: stages.length,
+            portraits_count: portraits.length,
+            videos_count: videos.length,
+          },
+          stages,
+          portraits,
+          videos,
+        });
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
+    }
+
     if (method === 'GET' && pathname === '/api/vmem-blueprint/status') {
       const bpPath = path.join(ROOT_DIR, 'data', 'open_sandbox', 'elysia_vmem_blueprint.bin');
       if (!fs.existsSync(bpPath)) {
