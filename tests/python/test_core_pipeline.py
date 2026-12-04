@@ -3514,6 +3514,21 @@ def test_phase18_log_scale_retinex_8k_and_open_units() -> None:
     )
 
 
+def test_phase19_unified_joint_world_self_taxonomy() -> None:
+    from core.physics.causal_fractal_rotor import run_unified_joint_world_self_taxonomy_proof
+
+    rep = run_unified_joint_world_self_taxonomy_proof()
+    assert rep["joint_world_self_taxonomy_verified"] is True, f"Phase 19 Joint World Self-Taxonomy failed: {rep}"
+    e2 = rep["e2_same_vision_diff_audio_motion"]
+    e3 = rep["e3_same_audio_motion_diff_vision"]
+    e4 = rep["e4_repeat_entrenchment"]
+    print(
+        f"[PASS] Phase19 UnifiedJointWorldSelfTaxonomy (classes={rep['final_taxonomy_classes']}, "
+        f"e2_same={e2['where_same']}/diff={e2['where_different']}, "
+        f"e3_same={e3['where_same']}/diff={e3['where_different']}, e4={e4['action']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3607,6 +3622,7 @@ def main() -> int:
     test_phase16_fractal_unified_neural_field_part_whole()
     test_phase17_opponent_chromatic_spectrum_differentiation()
     test_phase18_log_scale_retinex_8k_and_open_units()
+    test_phase19_unified_joint_world_self_taxonomy()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 

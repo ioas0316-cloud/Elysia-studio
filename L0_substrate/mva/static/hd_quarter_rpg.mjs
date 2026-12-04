@@ -636,7 +636,31 @@ function stepPhysics(dt) {
             slashes.push({ x: player.x, y: player.y, angle: 0, arc: Math.PI * 2, range: 135, life: 0.28, maxLife: 0.28, color: '#fde047', isRing: true });
             showBanner('PERFECT PARRY · 240Hz POISE BREAK!', 850);
             setPortraitMood('warm_smile');
-            txtElysiaLine.textContent = '완벽한 패링! P2 궤적 간섭 로터가 적의 체간을 붕괴시켰습니다.';
+            txtElysiaLine.textContent = '완벽한 패링! 공동주의 시공간 사건을 엘리시아 자가분류에 기록 중…';
+            // Send live Joint-Attention event `(x, y, image, audio_hz, speed, impact, phrase)` to Elysia!
+            const curStageFile = (selStage.value || 'harbor_day.jpg').split('/').pop();
+            fetch('/api/joint-world/observe-and-classify', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                image: curStageFile,
+                x: player.x / W,
+                y: player.y / H,
+                audio_hz: 2906.6,
+                audio_energy: 0.95,
+                speed_ms: 9.2,
+                impact_g: 8.5,
+                phrase: solarElev < 15 ? '야간 금속 패링' : '금속 패링',
+              }),
+            })
+              .then((r) => r.json())
+              .then((d) => {
+                const rep = d && d.report;
+                if (rep) {
+                  txtElysiaLine.textContent = `자가분류 ${rep.assigned_class} (총 ${rep.total_self_classes}종) · 같음:[${(rep.where_same || []).join(',')}] 다름:[${(rep.where_different || []).join(',')}]`;
+                }
+              })
+              .catch(() => {});
           } else if (player.invuln <= 0) {
             player.hp = Math.max(0, player.hp - e.dmg);
             player.invuln = 0.48;

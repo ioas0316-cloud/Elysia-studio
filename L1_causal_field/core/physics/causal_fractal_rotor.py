@@ -5227,6 +5227,9 @@ class ElysiaSovereignCore:
         if op == "retinex_and_open_units":
             rep = run_log_scale_retinex_8k_and_open_unit_proof()
             return {"status": "ok", "op": "retinex_and_open_units", "report": rep}
+        if op == "joint_world_observe":
+            rep = run_joint_world_self_taxonomy_event(cmd.get("event") or cmd)
+            return {"status": "ok", "op": "joint_world_observe", "report": rep}
         if op in ("observe_scale_continuity", "evaluate_spacetime_rotor"):
             return self.observe_scale_continuity(cmd.get("packet") or cmd)
         if op == "direct_video_rotor":
@@ -16229,6 +16232,272 @@ def run_log_scale_retinex_8k_and_open_unit_proof() -> Dict[str, Any]:
             and abs(law1["discovered_exponents"][1] - 2.0) < 0.03
             and abs(law2["discovered_exponents"][0] - 1.0) < 0.03
             and abs(law2["discovered_exponents"][1] + 2.0) < 0.03
+        ),
+    }
+
+
+# =============================================================================
+# SECTION 48: UNIFIED JOINT-ATTENTION WORLD & SELF-TAXONOMY ORCHESTRATOR
+#   Unifies #1 (C1/C2 + Predictive Coding + Active Fovea), #2 (Tomasello Joint Attention +
+#   Usage-Based Chunking + Pre-emption Split), & #3 (Opponent Spectrum + Retinex Recombination)
+#   into ONE live loop where Elysia discovers WHERE two experiences are SAME vs DIFFERENT!
+# =============================================================================
+class ElysiaUnifiedJointWorldLoop:
+    """
+    Replaces hardcoded taxonomies with an organic, self-splitting multimodal taxonomy grounded
+    in a shared Joint-Attention World (`(x, y, t)` on real HD stages + acoustics + motion + live
+    user Korean utterances):
+      - Calls existing Sections 45 (C1/C2 & Active Fovea) & 46 (Opponent LMS->L*a*b* Manifold)
+        directly — ZERO duplicated logic!
+      - For every shared event, explicitly identifies:
+          * `where_same`      : which sensory spectra match the closest remembered episode
+          * `where_different` : which sensory spectra diverge (triggering Active Foveal Re-Observation!)
+      - Usage-Based Self-Taxonomy (`분류의 분화` + Tomasello Pre-emption):
+          * If a new event matches closely across all spectra -> strengthens (entrenches) existing class.
+          * If a new event diverges on specific spectra OR receives a distinct user Korean phrase ->
+            autonomously splits/creates a new taxonomy class recording the exact axis of difference!
+    """
+
+    TAXONOMY_PATH = ROOT_DIR / "data" / "open_sandbox" / "elysia_self_taxonomy.json"
+
+    def __init__(self, persist_path: Optional[Path] = None) -> None:
+        self.path = persist_path or self.TAXONOMY_PATH
+        self.classes: List[Dict[str, Any]] = []
+        self._load()
+
+    def _load(self) -> None:
+        if self.path.exists():
+            try:
+                d = json.loads(self.path.read_text(encoding="utf-8"))
+                self.classes = list(d.get("classes", []))
+            except Exception:
+                self.classes = []
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(
+            json.dumps({"classes_count": len(self.classes), "classes": self.classes}, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    @staticmethod
+    def _extract_event_spectra(event: Dict[str, Any]) -> Dict[str, Any]:
+        """Extracts real multi-channel spectra from a shared world event `(x, y, t, image, audio, motion, phrase)`."""
+        from PIL import Image
+
+        assets_w = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "aaa_world"
+        img_name = str(event.get("image") or "harbor_day.jpg")
+        img_path = assets_w / Path(img_name).name
+        if not img_path.exists():
+            img_path = assets_w / "harbor_day.jpg"
+
+        x_norm = float(np.clip(float(event.get("x", 0.5)), 0.05, 0.95))
+        y_norm = float(np.clip(float(event.get("y", 0.6)), 0.05, 0.95))
+        t_vis = float(event.get("t_vis", 1.0))
+        t_aud = float(event.get("t_aud", t_vis + 0.01))
+
+        # 1. Real Vision Opponent-Color Spectrum at the exact Joint-Attention coordinate `(x, y)`!
+        with Image.open(img_path) as im:
+            rgb = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
+        H, W, _ = rgb.shape
+        cx = int(np.clip(x_norm * W, 64, max(64, W - 65)))
+        cy = int(np.clip(y_norm * H, 64, max(64, H - 65)))
+        patch = rgb[cy - 64 : cy + 64, cx - 64 : cx + 64]
+        opp = OpponentChromaticSpectrumManifold.srgb_to_opponent_rotor(patch)
+        vis_spec = [
+            round(float(np.mean(opp["L"])), 4),
+            round(float(np.mean(opp["a"])), 4),
+            round(float(np.mean(opp["b"])), 4),
+            round(float(np.mean(opp["chroma"])), 4),
+        ]
+
+        # 2. Real Acoustic & Motion Spectra
+        hz = float(event.get("audio_hz", 420.0))
+        energy = float(event.get("audio_energy", 0.25))
+        aud_spec = [round(hz / 3000.0, 4), round(energy, 4)]
+
+        speed = float(event.get("speed_ms", 1.5))
+        impact = float(event.get("impact_g", 0.1))
+        mot_spec = [round(speed / 10.0, 4), round(impact / 10.0, 4)]
+
+        # 3. C=1 vs C=2 Causal Binding Check (Section 45)
+        vis_prec = max(0.35, float(np.mean(opp["L"])) * 4.0)
+        aud_prec = max(0.5, energy * 3.5)
+        binding = FractalUnifiedNeuralField.infer_causal_structure_c1_vs_c2(
+            {"modality": "eye", "x": x_norm, "y": y_norm, "t": t_vis, "precision": vis_prec},
+            {"modality": "ear", "x": float(event.get("audio_x", x_norm)), "y": float(event.get("audio_y", y_norm)), "t": t_aud, "precision": aud_prec},
+        )
+
+        return {
+            "image_path": str(img_path),
+            "image_name": img_path.name,
+            "xy": [round(x_norm, 3), round(y_norm, 3)],
+            "vision_labc": vis_spec,
+            "audio_he": aud_spec,
+            "motion_si": mot_spec,
+            "causal_binding": binding,
+            "phrase": str(event.get("phrase") or "").strip(),
+        }
+
+    def observe_and_classify(self, event: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Experiences one shared Joint-Attention event, compares WHERE it is SAME vs DIFFERENT
+        against her self-discovered taxonomy, triggers Active Foveal Re-Observation on mismatch,
+        and organically entrenches or splits her taxonomy!
+        """
+        spec = self._extract_event_spectra(event)
+        v_cur = np.array(spec["vision_labc"], dtype=np.float32)
+        a_cur = np.array(spec["audio_he"], dtype=np.float32)
+        m_cur = np.array(spec["motion_si"], dtype=np.float32)
+
+        if not self.classes:
+            cid = "self_class_0"
+            entry = {
+                "class_id": cid,
+                "entrenchment_count": 1,
+                "vision_labc": spec["vision_labc"],
+                "audio_he": spec["audio_he"],
+                "motion_si": spec["motion_si"],
+                "usage_phrases": [spec["phrase"]] if spec["phrase"] else [],
+                "origin_image": spec["image_name"],
+            }
+            self.classes.append(entry)
+            self._save()
+            return {
+                "action": "CREATED_FIRST_SEED_CLASS",
+                "assigned_class": cid,
+                "total_self_classes": len(self.classes),
+                "causal_binding": spec["causal_binding"]["causal_decision"],
+                "where_same": [],
+                "where_different": ["vision", "audio", "motion"],
+                "active_reobservation": None,
+                "spectra": spec,
+            }
+
+        # Compare against every existing self-discovered class across each sensory spectrum separately!
+        best_idx = 0
+        best_total_d = 1e9
+        best_per_mod: Dict[str, float] = {}
+        for idx, c in enumerate(self.classes):
+            dv = float(np.linalg.norm(v_cur - np.array(c["vision_labc"], dtype=np.float32)))
+            da = float(np.linalg.norm(a_cur - np.array(c["audio_he"], dtype=np.float32)))
+            dm = float(np.linalg.norm(m_cur - np.array(c["motion_si"], dtype=np.float32)))
+            tot = dv + da + dm
+            if tot < best_total_d:
+                best_total_d = tot
+                best_idx = idx
+                best_per_mod = {"vision": round(dv, 4), "audio": round(da, 4), "motion": round(dm, 4)}
+
+        closest = self.classes[best_idx]
+        where_same = [k for k, d in best_per_mod.items() if d < 0.25]
+        where_diff = [k for k, d in best_per_mod.items() if d >= 0.25]
+
+        # Active Foveal Re-Observation whenever vision or total spectrum diverges!
+        reobs = None
+        if where_diff:
+            reobs = FractalUnifiedNeuralField.active_inference_foveal_reobserve(
+                target_xy=(spec["xy"][0], spec["xy"][1]),
+                image_path=Path(spec["image_path"]),
+                initial_visual_precision=max(0.35, spec["vision_labc"][0]),
+            )
+
+        # Tomasello Usage-Based Pre-emption & Entrenchment:
+        #   - If new distinct phrase arrives OR >= 1 modality clearly diverges -> SPLIT into new class!
+        #   - Otherwise -> ENTRENCH (refine) the existing class prototype!
+        phrase = spec["phrase"]
+        phrase_conflict = bool(phrase and closest["usage_phrases"] and phrase not in closest["usage_phrases"])
+        if where_diff or phrase_conflict:
+            cid = f"self_class_{len(self.classes)}"
+            new_entry = {
+                "class_id": cid,
+                "parent_closest_class": closest["class_id"],
+                "differentiated_because": where_diff + (["phrase_preemption"] if phrase_conflict else []),
+                "shared_with_parent": where_same,
+                "entrenchment_count": 1,
+                "vision_labc": spec["vision_labc"],
+                "audio_he": spec["audio_he"],
+                "motion_si": spec["motion_si"],
+                "usage_phrases": [phrase] if phrase else [],
+                "origin_image": spec["image_name"],
+            }
+            self.classes.append(new_entry)
+            action = "DIFFERENTIATED_NEW_CLASS"
+            assigned = cid
+        else:
+            n = closest["entrenchment_count"]
+            alpha = 1.0 / float(n + 1)
+            closest["vision_labc"] = [round(float((1 - alpha) * o + alpha * c), 4) for o, c in zip(closest["vision_labc"], spec["vision_labc"])]
+            closest["audio_he"] = [round(float((1 - alpha) * o + alpha * c), 4) for o, c in zip(closest["audio_he"], spec["audio_he"])]
+            closest["motion_si"] = [round(float((1 - alpha) * o + alpha * c), 4) for o, c in zip(closest["motion_si"], spec["motion_si"])]
+            closest["entrenchment_count"] = n + 1
+            if phrase and phrase not in closest["usage_phrases"]:
+                closest["usage_phrases"].append(phrase)
+            action = "ENTRENCHED_EXISTING_CLASS"
+            assigned = closest["class_id"]
+
+        self._save()
+        return {
+            "action": action,
+            "assigned_class": assigned,
+            "closest_prior_class": closest["class_id"],
+            "total_self_classes": len(self.classes),
+            "causal_binding": spec["causal_binding"]["causal_decision"],
+            "modality_distances": best_per_mod,
+            "where_same": where_same,
+            "where_different": where_diff,
+            "active_reobservation": reobs,
+            "spectra": spec,
+        }
+
+
+_SINGLETON_JOINT_WORLD: Optional[ElysiaUnifiedJointWorldLoop] = None
+
+
+def run_joint_world_self_taxonomy_event(event: Dict[str, Any]) -> Dict[str, Any]:
+    global _SINGLETON_JOINT_WORLD
+    if _SINGLETON_JOINT_WORLD is None:
+        _SINGLETON_JOINT_WORLD = ElysiaUnifiedJointWorldLoop()
+    return _SINGLETON_JOINT_WORLD.observe_and_classify(event)
+
+
+def run_unified_joint_world_self_taxonomy_proof() -> Dict[str, Any]:
+    """
+    Proves Elysia's Self-Taxonomy across 4 sequential real Joint-Attention world events:
+      1. Calm Bright Harbor (`harbor_day.jpg`, low audio, slow walk, "잔잔한 낮 항구") -> Creates Seed Class 0
+      2. Same Harbor + Sudden Metallic Parry (`harbor_day.jpg`, 2906Hz, high impact, "금속 패링") ->
+         Identifies `where_same=['vision']` & `where_different=['audio','motion']` -> Splits Class 1!
+      3. Dark Night Harbor Parry (`harbor_night.jpg`, 2906Hz, high impact, "야간 금속 패링") ->
+         Identifies `where_same=['audio','motion']` & `where_different=['vision']` -> Splits Class 2 + Active Fovea!
+      4. Repeat Calm Bright Harbor -> Entrenches Class 0 (`entrenchment_count: 1 -> 2`)!
+    """
+    tmp_path = ROOT_DIR / "data" / "open_sandbox" / "elysia_self_taxonomy_proof.json"
+    if tmp_path.exists():
+        tmp_path.unlink()
+    loop = ElysiaUnifiedJointWorldLoop(persist_path=tmp_path)
+
+    e1 = loop.observe_and_classify({"image": "harbor_day.jpg", "x": 0.50, "y": 0.62, "audio_hz": 420.0, "audio_energy": 0.2, "speed_ms": 1.2, "impact_g": 0.1, "phrase": "잔잔한 낮 항구"})
+    e2 = loop.observe_and_classify({"image": "harbor_day.jpg", "x": 0.50, "y": 0.62, "audio_hz": 2906.6, "audio_energy": 0.95, "speed_ms": 9.2, "impact_g": 8.5, "phrase": "금속 패링"})
+    e3 = loop.observe_and_classify({"image": "harbor_night.jpg", "x": 0.50, "y": 0.62, "audio_hz": 2906.6, "audio_energy": 0.95, "speed_ms": 9.2, "impact_g": 8.5, "phrase": "야간 금속 패링"})
+    e4 = loop.observe_and_classify({"image": "harbor_day.jpg", "x": 0.51, "y": 0.62, "audio_hz": 430.0, "audio_energy": 0.22, "speed_ms": 1.3, "impact_g": 0.1, "phrase": "잔잔한 낮 항구"})
+
+    return {
+        "e1_seed": e1,
+        "e2_same_vision_diff_audio_motion": e2,
+        "e3_same_audio_motion_diff_vision": e3,
+        "e4_repeat_entrenchment": e4,
+        "final_taxonomy_classes": len(loop.classes),
+        "joint_world_self_taxonomy_verified": bool(
+            e1["action"] == "CREATED_FIRST_SEED_CLASS"
+            and e2["action"] == "DIFFERENTIATED_NEW_CLASS"
+            and "vision" in e2["where_same"]
+            and "audio" in e2["where_different"]
+            and "motion" in e2["where_different"]
+            and e3["action"] == "DIFFERENTIATED_NEW_CLASS"
+            and "audio" in e3["where_same"]
+            and "vision" in e3["where_different"]
+            and e3["active_reobservation"] is not None
+            and e4["action"] == "ENTRENCHED_EXISTING_CLASS"
+            and e4["assigned_class"] == "self_class_0"
         ),
     }
 
