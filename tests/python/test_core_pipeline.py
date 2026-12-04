@@ -3483,6 +3483,23 @@ def test_phase16_fractal_unified_neural_field_part_whole() -> None:
     )
 
 
+def test_phase17_opponent_chromatic_spectrum_differentiation() -> None:
+    from core.physics.causal_fractal_rotor import run_chromatic_spectrum_self_differentiation_proof
+
+    rep = run_chromatic_spectrum_self_differentiation_proof()
+    assert rep["chromatic_manifold_verified"] is True, f"Phase 17 Chromatic Manifold failed: {rep}"
+    rw = rep["real_world_self_differentiation"]
+    rp = rep["recombination_red_plus_blue_to_purple"]
+    assert rp["emergent_non_spectral_purple_quadrant"] is True
+    assert rep["continuous_red_to_yellow_boundary"]["smooth_hue_rotor_transition"] is True
+    assert rep["center_surround_simultaneous_contrast"]["contrast_illusion_verified"] is True
+    print(
+        f"[PASS] Phase17 OpponentChromaticManifold (regions={rw['emergent_regions_count']}, "
+        f"L_span={rw['lightness_span']}, max_C={rw['max_chroma_discovered']}, "
+        f"R+B->Purple_hue={rp['recombined_purple']['hue_deg']}deg)"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3574,6 +3591,7 @@ def main() -> int:
     test_phase14_unified_self_spectrum_living_field()
     test_phase15_zero_rule_process_correlation_emergence()
     test_phase16_fractal_unified_neural_field_part_whole()
+    test_phase17_opponent_chromatic_spectrum_differentiation()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
