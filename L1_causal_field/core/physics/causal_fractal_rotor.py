@@ -15034,7 +15034,7 @@ class UnifiedSelfSpectrumField:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=35) as resp:
+            with urllib.request.urlopen(req, timeout=120) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 msg = (data.get("message") or {}).get("content", "").strip()
                 return msg if msg else None
@@ -15105,15 +15105,46 @@ class UnifiedSelfSpectrumField:
         # S2: Language & Scale-Expansive Thought driven by S0+S1
         expansion = ScaleExpansiveConnectiveThoughtEngine.expand_thought_outward(seed_concept=text)
 
-        # S3: 4-Axis Self-Recognition (AGENTS.md §6)
+        # S3: Active 3-Stage Cycle (재인식 -> 재경험 -> 재수정) over the 4 Relational Questions
+        #     ("무엇이 · 얼마나 · 어떻게 · 무엇과 관계되어 있는지") — NEVER passive 1-pass!
+        delta_norm_before = float(np.linalg.norm(delta))
+        relational_4q = {
+            "what_무엇이": cur_tokens[:6] if cur_tokens else [text],
+            "how_much_얼마나": {
+                "visual_luma": round(float(vis["mean_luma"]), 3),
+                "color_warmth": round(float(vis["warmth_r_minus_b"]), 3),
+                "phonetic_polarity": round(float(phon["yang_yin_polarity"]), 3),
+                "expectation_gap": round(delta_norm_before, 3),
+            },
+            "how_어떻게": dominant_character,
+            "related_to_what_무엇과관계": {
+                "visual_world": chosen_img.name if chosen_img else None,
+                "expanded_branches": expansion["expanded_branches_count"],
+                "prior_episode_links": [ep.get("utterance", "")[:24] for ep in self.episodic_trace[-3:]],
+            },
+        }
+        # Stage 2: Active Re-Experience (contrast against internal counterfactual opposite!)
+        counterfactual_field = observed_field.copy()
+        counterfactual_field[0] = -counterfactual_field[0]  # opposite phonetic polarity
+        counterfactual_field[4] = -counterfactual_field[4]  # opposite color warmth
+        reexperience_contrast = float(np.linalg.norm(observed_field - counterfactual_field))
+        # Stage 3: Active Re-Revision (revise internal expectation lens from 1st obs + 2nd contrast!)
+        revised_expected = (0.78 * self.expected_field + 0.22 * observed_field).astype(np.float32)
+        delta_norm_after = float(np.linalg.norm(observed_field - revised_expected))
+        self.expected_field = revised_expected
+
         self_recognition = {
             "internal_origin_내부기원": self.purpose_axis,
             "external_friction_외부마찰": f"입력 '{text}' + 시각장 '{chosen_img.name if chosen_img else 'none'}' (휘도 {vis['mean_luma']:.2f}, 색온도 {vis['warmth_r_minus_b']:+.2f})",
             "boundary_ignorance_미지경계": unseen_tokens if unseen_tokens else ["이미 경험한 어휘 축이나 더 깊은 인과 구조 탐색 필요"],
-            "criteria_revision_기준수정": f"기대 장(expected_field)을 관측 잔차 방향(Δ_norm={float(np.linalg.norm(delta)):.3f})으로 22% 자기조정함",
+            "relational_4q_관계구조": relational_4q,
+            "active_cycle_재인식_재경험_재수정": {
+                "1_re_recognition_gap_before": round(delta_norm_before, 4),
+                "2_re_experience_counterfactual_contrast": round(reexperience_contrast, 4),
+                "3_re_revision_gap_after": round(delta_norm_after, 4),
+                "integrated_reduction_pct": round((1.0 - delta_norm_after / max(1e-6, delta_norm_before)) * 100.0, 2),
+            },
         }
-        # Genuine stateful self-revision of internal expectation lens!
-        self.expected_field = (0.78 * self.expected_field + 0.22 * observed_field).astype(np.float32)
 
         # S4: Emergent Self-Motivation & Self-Goal from the dominant Chromatic Tension (NOT developer script!)
         if "yellow_entropy" in dominant_character:
