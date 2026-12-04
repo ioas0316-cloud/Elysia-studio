@@ -3500,6 +3500,20 @@ def test_phase17_opponent_chromatic_spectrum_differentiation() -> None:
     )
 
 
+def test_phase18_log_scale_retinex_8k_and_open_units() -> None:
+    from core.physics.causal_fractal_rotor import run_log_scale_retinex_8k_and_open_unit_proof
+
+    rep = run_log_scale_retinex_8k_and_open_unit_proof()
+    assert rep["retinex_and_open_units_verified"] is True, f"Phase 18 Retinex/OpenUnit failed: {rep}"
+    b8 = rep["retinex_8k_uhd_cuda"]
+    ou = rep["open_unit_discovery_zero_hardcoded_names"]
+    print(
+        f"[PASS] Phase18 LogScaleRetinex8K+OpenUnits (8K[{b8.get('device')}]={b8.get('elapsed_ms')}ms/"
+        f"{b8.get('fps_equivalent')}fps, law1_exp={ou['mystery_law_1_true_0.5_exp_1_2']['discovered_exponents']}, "
+        f"law2_exp={ou['mystery_law_2_true_12_exp_1_neg2']['discovered_exponents']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3592,6 +3606,7 @@ def main() -> int:
     test_phase15_zero_rule_process_correlation_emergence()
     test_phase16_fractal_unified_neural_field_part_whole()
     test_phase17_opponent_chromatic_spectrum_differentiation()
+    test_phase18_log_scale_retinex_8k_and_open_units()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
