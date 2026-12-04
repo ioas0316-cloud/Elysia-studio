@@ -3452,6 +3452,22 @@ def test_phase14_unified_self_spectrum_living_field() -> None:
     )
 
 
+def test_phase15_zero_rule_process_correlation_emergence() -> None:
+    from core.physics.causal_fractal_rotor import run_zero_rule_process_correlation_emergence_proof
+
+    rep = run_zero_rule_process_correlation_emergence_proof()
+    assert rep["zero_rule_emergence_verified"] is True, f"Phase 15 Zero-Rule Emergence failed: {rep}"
+    p1 = rep["part1_blank_slate_process"]
+    p2 = rep["part2_real_hd_image_process"]
+    assert p1["emergent_classes_discovered"] == 3
+    assert p1["intervention_error"] < 0.06
+    print(
+        f"[PASS] Phase15 ZeroRuleProcessEmergence (classes={p1['emergent_classes_discovered']}, "
+        f"more_ch0={p1['more_ch0_prediction']}, less_ch0={p1['less_ch0_prediction']}, "
+        f"err={p1['intervention_error']}, real_hd_axes={p2['emergent_classes_discovered']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3541,6 +3557,7 @@ def main() -> int:
     test_phase12_scale_expansive_thought_and_146gb_seed()
     test_phase13_rotors_per_second_reasoning_and_coevolution()
     test_phase14_unified_self_spectrum_living_field()
+    test_phase15_zero_rule_process_correlation_emergence()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
