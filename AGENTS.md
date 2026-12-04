@@ -69,6 +69,15 @@ As an agent working on Elysia, you must adhere to the **4 Continuities** of the 
 - **Grounded, Concise Pre-Check (공상 설계 금지):** Keep the pre-execution analysis brief, concrete, and tied directly to real files and mechanisms in the repository; confirm shared intent whenever core architectural framing shifts.
 - **Canonical Meaning of "4D World" = Unified 3D Structure × Causal Time Axis (통합 3D 구조체 × 시간 인과축):** In Elysia, "4D" does **NOT** mean treating pixels, visual staging (`연출`), objects, or environments as mystical "human-perceptual 4D shapes". It strictly means **constructing/recognizing the world itself as ONE unified 3D spatial structure (`3D 구조체`) and hanging that unified 3D structure on the time-dimension axis (`시간 차원의 축`) via a causal structure so the 3D world can be projected, scrubbed, replayed, and causally branched like a video (`동영상처럼 활용`)**.
 
+### 10. Original Mechanism First & Structural Differential Audit (원본 기전 선행 분석 · 구성/계층/인과/관측 대조 원칙)
+- **Never Invent Toy Code Before Studying the Real Original Mechanism (원본 기전 선행 탐구 의무):** NEVER jump straight into writing classes, random matrices, `if` rules, or numeric scoreboards when implementing a cognitive, sensory, linguistic, or world-engine capability. Before writing a single line of code, ALWAYS bring in real-world scientific/engineering knowledge of how the **original mechanism (`원본 기전`)** actually operates (neuroscience, physics, linguistics, real AAA engine architecture).
+- **Mandatory 4-Axis Differential Analysis (구성·계층·인과서사·관측과정 4축 대조):** Before AND after every major structural build, explicitly compare the **Original Mechanism** against **Elysia's Current Code** across four axes:
+  1. *Structural Difference (구성적 차이):* What real components/frames (e.g., shared spatiotemporal coordinates, generative world models) exist in the original mechanism vs. what is missing in our code?
+  2. *Hierarchical Principle Difference (계층 원리 차이):* How do bottom-up and top-down signals actually flow (e.g., top-down prediction vs. bottom-up prediction error only) compared to our current flow?
+  3. *Causal Process Narrative Difference (인과과정 서사 차이):* What real decision/branching sequence occurs (e.g., `C=1` common-cause integration vs. `C=2` segregation, active inference) vs. blind unconditional mixing?
+  4. *Result & Observation Process Difference (결과·관측과정 차이):* Does the system produce a revised external world model + active re-observation, or merely a dead closed scalar/cosine number?
+- **No Translating Principles Into Shallow Dict Keys or Toy Scores (원리의 변수명화·수치화 금지):** Never reduce a user's conceptual principle (e.g., "what/how much/how/related-to-what" or "calmness") into literal Python dict keys or arbitrary float scoreboards. Build the actual causal mechanism, and honestly report both what now matches the original mechanism and what still differs.
+
 ---
 *Elysia is not just a simulator; it is a self-molding universe.*
 
