@@ -5218,6 +5218,9 @@ class ElysiaSovereignCore:
         if op == "zero_rule_emerge":
             rep = run_zero_rule_process_correlation_emergence_proof()
             return {"status": "ok", "op": "zero_rule_emerge", "report": rep}
+        if op == "fractal_unified_field":
+            rep = run_fractal_unified_neural_field_proof()
+            return {"status": "ok", "op": "fractal_unified_field", "report": rep}
         if op in ("observe_scale_continuity", "evaluate_spacetime_rotor"):
             return self.observe_scale_continuity(cmd.get("packet") or cmd)
         if op == "direct_video_rotor":
@@ -15416,6 +15419,218 @@ def run_zero_rule_process_correlation_emergence_proof() -> Dict[str, Any]:
 
 def run_zero_rule_process_correlation_emergence_proof_entry() -> Dict[str, Any]:
     return run_zero_rule_process_correlation_emergence_proof()
+
+
+# =============================================================================
+# SECTION 45: FRACTAL UNIFIED NEURAL FIELD (DIFFERENTIATED LENSES <-> ONE INTEGRATED WHOLE)
+# =============================================================================
+class FractalUnifiedNeuralField:
+    """
+    Implements the exact Fractal Scale-Rotor Neural Architecture:
+      - DIFFERENTIATED LENSES (각 기관은 고유 원리로 세상을 분별하는 독립 렌즈):
+          * eye_lens      : real HD pixel optics [luma, dark_frac, warmth, blue_dom, sat, edge]
+          * ear_lens      : real modal acoustics [centroid_norm, hardness, hf_ratio, energy]
+          * motor_lens    : real kinematics/body [speed_norm, impact_norm, walkable, alert_hz_norm]
+          * language_lens : real Hangul Jamo phonetics [yang_yin, tension, coda, syllable_density]
+      - ONE INTEGRATED WHOLE (`psi_whole in S^(D-1)`, D=12):
+          * Part -> Whole (하나 -> 전체): Each lens projects its native signal through its adaptive
+            coupling matrix `W_m` into `psi_whole`, updating `W_m` organically via Hebbian co-activation
+            (ZERO hardcoded `if` rules!).
+          * Whole -> Part (전체 -> 하나): `psi_whole` immediately projects BACK DOWN (`W_m^T @ psi_whole`)
+            into EVERY lens — physically re-tuning the other lenses' top-down expectation & focus gain
+            even when ONLY ONE lens received a new external stimulus!
+    """
+
+    def __init__(self, whole_dim: int = 12) -> None:
+        self.D = int(whole_dim)
+        self.lens_dims = {"eye": 6, "ear": 4, "motor": 4, "language": 4}
+        rng = np.random.default_rng(2026)
+        # Differentiated coupling projections W_m: [lens_dim, D] (orthonormalized initial geometry)
+        self.W: Dict[str, np.ndarray] = {}
+        for m, dm in self.lens_dims.items():
+            raw = rng.normal(0.0, 1.0, size=(dm, self.D)).astype(np.float32)
+            q, _ = np.linalg.qr(raw.T)  # [D, dm]
+            self.W[m] = q.T.astype(np.float32)  # [dm, D]
+
+        self.psi_whole = np.zeros((self.D,), dtype=np.float32)
+        self.psi_whole[0] = 1.0
+        self.lens_topdown_focus: Dict[str, np.ndarray] = {
+            m: np.zeros((dm,), dtype=np.float32) for m, dm in self.lens_dims.items()
+        }
+        self.experience_count = 0
+
+    @staticmethod
+    def encode_eye_lens(image_path: Path) -> np.ndarray:
+        vis = HangulVisionPhysicsCrossGrounder.extract_physical_visual_rotor(image_path)
+        return np.array([
+            vis["mean_luma"] * 2.0 - 1.0,
+            vis["dark_frac"] * 2.0 - 1.0,
+            vis["warmth_r_minus_b"] * 4.0,
+            vis["blue_dom"] * 4.0,
+            vis["saturation"] * 2.5 - 0.5,
+            vis["edge_density"] * 8.0 - 0.5,
+        ], dtype=np.float32)
+
+    @staticmethod
+    def encode_ear_lens(centroid_hz: float, hardness: float, hf_ratio: float, energy: float) -> np.ndarray:
+        return np.array([
+            float(np.clip(centroid_hz / 3000.0 * 2.0 - 1.0, -1.5, 1.5)),
+            float(hardness * 2.0 - 1.0),
+            float(hf_ratio * 2.0 - 1.0),
+            float(energy * 2.0 - 1.0),
+        ], dtype=np.float32)
+
+    @staticmethod
+    def encode_motor_lens(speed_ms: float, impact_g: float, walkable_ratio: float, hz: float) -> np.ndarray:
+        return np.array([
+            float(np.clip(speed_ms / 10.0 * 2.0 - 1.0, -1.5, 1.5)),
+            float(np.clip(impact_g / 10.0 * 2.0 - 1.0, -1.5, 1.5)),
+            float(walkable_ratio * 2.0 - 1.0),
+            float(np.clip(hz / 240.0 * 2.0 - 1.0, -1.0, 1.0)),
+        ], dtype=np.float32)
+
+    @staticmethod
+    def encode_language_lens(korean_text: str) -> np.ndarray:
+        ph = OrthodoxHangulCausalLanguageLearner.phonetic_rotor_vector(korean_text)
+        return np.array([
+            float(ph["yang_yin_polarity"]),
+            float(ph["articulatory_tension"] * 2.0 - 0.5),
+            float(ph["coda_closure_ratio"] * 2.0 - 1.0),
+            float(np.clip(ph["syllables"] / 16.0 * 2.0 - 1.0, -1.0, 1.0)),
+        ], dtype=np.float32)
+
+    def co_experience(self, active_lenses: Dict[str, np.ndarray], learn_rate: float = 0.08) -> Dict[str, Any]:
+        """
+        One bidirectional Fractal `Part <-> Whole` cycle:
+          1. Part -> Whole: Active lenses project into `psi_whole` and shift the integrated field.
+          2. Organic Hebbian Co-Wiring: Coupling matrices `W_m` co-adapt to `x_m ⊗ psi_whole`
+             so distinct sensory lenses organically bind across co-occurring real experiences!
+          3. Whole -> Part: Updated `psi_whole` immediately projects BACK DOWN into ALL 4 lenses
+             (even lenses that received NO direct input on this step!), shifting their top-down focus!
+        """
+        psi_before = self.psi_whole.copy()
+        focus_before = {m: v.copy() for m, v in self.lens_topdown_focus.items()}
+
+        # 1. Part -> Whole integration
+        incoming = np.zeros((self.D,), dtype=np.float32)
+        for m, x_vec in active_lenses.items():
+            if m not in self.W:
+                continue
+            x_n = x_vec / (float(np.linalg.norm(x_vec)) + 1e-8)
+            incoming += x_n @ self.W[m]
+
+        if float(np.linalg.norm(incoming)) > 1e-8:
+            psi_new = 0.12 * self.psi_whole + 0.88 * (incoming / (float(np.linalg.norm(incoming)) + 1e-8))
+            self.psi_whole = psi_new / (float(np.linalg.norm(psi_new)) + 1e-8)
+
+        # 2. Organic Hebbian co-wiring (when >= 2 lenses co-experience together)
+        if learn_rate > 0.0 and len(active_lenses) >= 2:
+            for m, x_vec in active_lenses.items():
+                if m not in self.W:
+                    continue
+                x_n = x_vec / (float(np.linalg.norm(x_vec)) + 1e-8)
+                dw = np.outer(x_n, self.psi_whole)
+                self.W[m] = self.W[m] + learn_rate * (dw - 0.10 * self.W[m])
+                row_norms = np.linalg.norm(self.W[m], axis=1, keepdims=True) + 1e-8
+                self.W[m] = (self.W[m] / row_norms).astype(np.float32)
+
+        # 3. Whole -> Part top-down projection to ALL 4 differentiated lenses!
+        lens_shifts: Dict[str, float] = {}
+        for m, wm in self.W.items():
+            new_focus = (wm @ self.psi_whole).astype(np.float32)
+            lens_shifts[m] = round(float(np.linalg.norm(new_focus - focus_before[m])), 4)
+            self.lens_topdown_focus[m] = new_focus
+
+        self.experience_count += 1
+        return {
+            "active_lenses": sorted(active_lenses.keys()),
+            "whole_field_shift": round(float(np.linalg.norm(self.psi_whole - psi_before)), 4),
+            "topdown_lens_shifts": lens_shifts,
+        }
+
+
+def run_fractal_unified_neural_field_proof() -> Dict[str, Any]:
+    """
+    Proves BOTH Differentiation (4 distinct sensory lenses) AND Integration (1 Fractal Whole)
+    with ZERO hardcoded `if` cross-modal rules:
+      1. Co-experiences 2 real multimodal contexts (`calm bright harbor` vs `dark metallic combat`)
+         so the 4 differentiated lenses organically co-wire through `psi_whole`.
+      2. Single-Lens -> Whole -> Other-Lenses Test A (EAR ONLY):
+         Feeds ONLY a metallic combat sound to the Ear lens -> proves `psi_whole` shifts AND
+         automatically re-tunes the silent Eye, Motor, and Language lenses toward the combat state!
+      3. Single-Lens -> Whole -> Other-Lenses Test B (EYE ONLY):
+         Feeds ONLY `harbor_day.jpg` to the Eye lens -> proves `psi_whole` shifts AND
+         automatically re-tunes the silent Ear, Motor, and Language lenses toward the calm state!
+    """
+    assets_w = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "aaa_world"
+    field = FractalUnifiedNeuralField(whole_dim=12)
+
+    # Real differentiated sensory vectors for two contrasting lived contexts
+    calm_ctx = {
+        "eye": field.encode_eye_lens(assets_w / "harbor_day.jpg"),
+        "ear": field.encode_ear_lens(centroid_hz=420.0, hardness=0.2, hf_ratio=0.35, energy=0.25),
+        "motor": field.encode_motor_lens(speed_ms=1.2, impact_g=0.1, walkable_ratio=0.65, hz=15.0),
+        "language": field.encode_language_lens("밝고 잔잔한 낮 바다 항구"),
+    }
+    combat_ctx = {
+        "eye": field.encode_eye_lens(assets_w / "harbor_night.jpg"),
+        "ear": field.encode_ear_lens(centroid_hz=2906.6, hardness=0.95, hf_ratio=0.88, energy=0.95),
+        "motor": field.encode_motor_lens(speed_ms=9.5, impact_g=8.8, walkable_ratio=0.30, hz=240.0),
+        "language": field.encode_language_lens("어두운 밤 단단한 금속 충돌"),
+    }
+
+    # Organic co-experience (Hebbian co-wiring across the 4 lenses through ONE `psi_whole`)
+    for _ in range(12):
+        field.co_experience(calm_ctx, learn_rate=0.10)
+        field.co_experience(combat_ctx, learn_rate=0.10)
+
+    # Measure top-down cross-modal recall: feed ONLY EAR (combat sound) -> check silent EYE & MOTOR focus!
+    field.co_experience(calm_ctx, learn_rate=0.0)  # start from calm state
+    ear_only_rep = field.co_experience({"ear": combat_ctx["ear"]}, learn_rate=0.0)
+    eye_focus_after_ear = field.lens_topdown_focus["eye"].copy()
+    motor_focus_after_ear = field.lens_topdown_focus["motor"].copy()
+    # Cosine alignment of silent Motor top-down focus with combat motor vs calm motor
+    def _cos(a: np.ndarray, b: np.ndarray) -> float:
+        return round(float(np.dot(a, b) / ((np.linalg.norm(a) + 1e-8) * (np.linalg.norm(b) + 1e-8))), 4)
+
+    motor_combat_align = _cos(motor_focus_after_ear, combat_ctx["motor"])
+    motor_calm_align = _cos(motor_focus_after_ear, calm_ctx["motor"])
+
+    # Reverse: feed ONLY EYE (`harbor_day.jpg`) -> check silent EAR & LANGUAGE focus!
+    eye_only_rep = field.co_experience({"eye": calm_ctx["eye"]}, learn_rate=0.0)
+    ear_focus_after_eye = field.lens_topdown_focus["ear"].copy()
+    ear_calm_align = _cos(ear_focus_after_eye, calm_ctx["ear"])
+    ear_combat_align = _cos(ear_focus_after_eye, combat_ctx["ear"])
+
+    return {
+        "differentiated_lenses": ["eye", "ear", "motor", "language"],
+        "whole_field_dim": field.D,
+        "zero_hardcoded_cross_rules": True,
+        "ear_only_to_whole_to_all": {
+            "whole_shift": ear_only_rep["whole_field_shift"],
+            "silent_eye_shift": ear_only_rep["topdown_lens_shifts"]["eye"],
+            "silent_motor_shift": ear_only_rep["topdown_lens_shifts"]["motor"],
+            "silent_language_shift": ear_only_rep["topdown_lens_shifts"]["language"],
+            "silent_motor_aligns_combat_over_calm": bool(motor_combat_align > motor_calm_align),
+            "motor_combat_vs_calm_cos": [motor_combat_align, motor_calm_align],
+        },
+        "eye_only_to_whole_to_all": {
+            "whole_shift": eye_only_rep["whole_field_shift"],
+            "silent_ear_shift": eye_only_rep["topdown_lens_shifts"]["ear"],
+            "silent_motor_shift": eye_only_rep["topdown_lens_shifts"]["motor"],
+            "silent_language_shift": eye_only_rep["topdown_lens_shifts"]["language"],
+            "silent_ear_aligns_calm_over_combat": bool(ear_calm_align > ear_combat_align),
+            "ear_calm_vs_combat_cos": [ear_calm_align, ear_combat_align],
+        },
+        "fractal_part_whole_verified": bool(
+            ear_only_rep["whole_field_shift"] > 0.1
+            and ear_only_rep["topdown_lens_shifts"]["eye"] > 0.05
+            and ear_only_rep["topdown_lens_shifts"]["motor"] > 0.05
+            and eye_only_rep["topdown_lens_shifts"]["ear"] > 0.05
+            and motor_combat_align > motor_calm_align
+            and ear_calm_align > ear_combat_align
+        ),
+    }
 
 
 def run_multiscale_hypersphere_recombination_proof() -> Dict[str, Any]:

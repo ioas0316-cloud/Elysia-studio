@@ -3468,6 +3468,21 @@ def test_phase15_zero_rule_process_correlation_emergence() -> None:
     )
 
 
+def test_phase16_fractal_unified_neural_field_part_whole() -> None:
+    from core.physics.causal_fractal_rotor import run_fractal_unified_neural_field_proof
+
+    rep = run_fractal_unified_neural_field_proof()
+    assert rep["fractal_part_whole_verified"] is True, f"Phase 16 Fractal Unified Field failed: {rep}"
+    e_only = rep["ear_only_to_whole_to_all"]
+    v_only = rep["eye_only_to_whole_to_all"]
+    assert e_only["silent_motor_aligns_combat_over_calm"] is True
+    assert v_only["silent_ear_aligns_calm_over_combat"] is True
+    print(
+        f"[PASS] Phase16 FractalUnifiedNeuralField (ear_only->silent_motor={e_only['motor_combat_vs_calm_cos']}, "
+        f"eye_only->silent_ear={v_only['ear_calm_vs_combat_cos']}, zero_cross_rules=True)"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3558,6 +3573,7 @@ def main() -> int:
     test_phase13_rotors_per_second_reasoning_and_coevolution()
     test_phase14_unified_self_spectrum_living_field()
     test_phase15_zero_rule_process_correlation_emergence()
+    test_phase16_fractal_unified_neural_field_part_whole()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 
