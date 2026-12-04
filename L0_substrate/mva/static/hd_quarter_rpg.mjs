@@ -293,6 +293,49 @@ let actualRenders = 0;
 let currentTemporalOp = 'Merge(60Hz)';
 let currentDtMs = 16.67;
 
+// Unified Nervous System Closed-Loop State (ALL events -> Elysia -> Reverse World Staging!)
+let lastJointSyncAt = 0;
+let jointSyncInFlight = false;
+let elysiaStaging = { aura_rgb: [56, 189, 248], aura_alpha: 0.0, ambient_filter_hz: 950, temporal_hint_hz: 60 };
+
+function streamJointWorldEvent(audioHz, audioEnergy, speedMs, impactG, phrase = '', forceImmediate = false) {
+  const now = performance.now();
+  if (jointSyncInFlight) return;
+  if (!forceImmediate && now - lastJointSyncAt < 1400) return;
+  lastJointSyncAt = now;
+  jointSyncInFlight = true;
+  const curStageFile = (selStage.value || 'harbor_day.jpg').split('/').pop();
+  fetch('/api/joint-world/observe-and-classify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      image: curStageFile,
+      x: player ? player.x / W : 0.5,
+      y: player ? player.y / H : 0.65,
+      audio_hz: audioHz,
+      audio_energy: audioEnergy,
+      speed_ms: speedMs,
+      impact_g: impactG,
+      phrase,
+    }),
+  })
+    .then((r) => r.json())
+    .then((d) => {
+      const rep = d && d.report;
+      if (!rep) return;
+      if (rep.world_staging_recombination) {
+        elysiaStaging = rep.world_staging_recombination;
+        if (ambientFilter && audioCtx && audioEnabled) {
+          ambientFilter.frequency.setTargetAtTime(elysiaStaging.ambient_filter_hz, audioCtx.currentTime, 0.15);
+        }
+        if (elysiaStaging.temporal_hint_hz >= 240) wakeTemporal(450, 240);
+      }
+      txtElysiaLine.textContent = `통합분류 ${rep.assigned_class} (${rep.total_self_classes}종) · 같음:[${(rep.where_same || []).join(',')}] 다름:[${(rep.where_different || []).join(',')}]`;
+    })
+    .catch(() => {})
+    .finally(() => { jointSyncInFlight = false; });
+}
+
 function wakeTemporal(ms = 600, hz = 60) {
   const now = performance.now();
   temporalWakeUntil = Math.max(temporalWakeUntil, now + ms);
@@ -429,6 +472,7 @@ function triggerSlash() {
     color: player.combo === 2 ? '#fbbf24' : '#38bdf8',
   });
   playModalSound('steel_slash', player.combo === 2 ? 1.15 : 0.85, 0.1);
+  streamJointWorldEvent(1940, 0.65, Math.hypot(player.vx, player.vy) / 30, player.combo === 2 ? 4.5 : 2.5, '검격', false);
 
   for (const e of enemies) {
     const dx = e.x - player.x;
@@ -488,6 +532,7 @@ function triggerDash() {
   player.vx = (mx / len) * 620;
   player.vy = (my / len) * 620;
   playModalSound('footstep', 1.3, 0.1);
+  streamJointWorldEvent(320, 0.4, 8.5, 1.0, '회피 대시', false);
 }
 
 function triggerWaveSkill() {
@@ -506,6 +551,7 @@ function triggerWaveSkill() {
     isRing: true,
   });
   playModalSound('wave_burst', 1.2, 0.05);
+  streamJointWorldEvent(1760, 0.95, 6.0, 9.0, '스펙트럼 파동참', true);
   screenShake = 11;
   showBanner('SPECTRUM ROTOR BURST!', 700);
   for (const e of enemies) {
@@ -636,31 +682,7 @@ function stepPhysics(dt) {
             slashes.push({ x: player.x, y: player.y, angle: 0, arc: Math.PI * 2, range: 135, life: 0.28, maxLife: 0.28, color: '#fde047', isRing: true });
             showBanner('PERFECT PARRY · 240Hz POISE BREAK!', 850);
             setPortraitMood('warm_smile');
-            txtElysiaLine.textContent = '완벽한 패링! 공동주의 시공간 사건을 엘리시아 자가분류에 기록 중…';
-            // Send live Joint-Attention event `(x, y, image, audio_hz, speed, impact, phrase)` to Elysia!
-            const curStageFile = (selStage.value || 'harbor_day.jpg').split('/').pop();
-            fetch('/api/joint-world/observe-and-classify', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                image: curStageFile,
-                x: player.x / W,
-                y: player.y / H,
-                audio_hz: 2906.6,
-                audio_energy: 0.95,
-                speed_ms: 9.2,
-                impact_g: 8.5,
-                phrase: solarElev < 15 ? '야간 금속 패링' : '금속 패링',
-              }),
-            })
-              .then((r) => r.json())
-              .then((d) => {
-                const rep = d && d.report;
-                if (rep) {
-                  txtElysiaLine.textContent = `자가분류 ${rep.assigned_class} (총 ${rep.total_self_classes}종) · 같음:[${(rep.where_same || []).join(',')}] 다름:[${(rep.where_different || []).join(',')}]`;
-                }
-              })
-              .catch(() => {});
+            streamJointWorldEvent(2906.6, 0.95, 9.2, 8.5, solarElev < 15 ? '야간 금속 패링' : '금속 패링', true);
           } else if (player.invuln <= 0) {
             player.hp = Math.max(0, player.hp - e.dmg);
             player.invuln = 0.48;
@@ -669,6 +691,7 @@ function stepPhysics(dt) {
             playModalSound(e.mat, 1.1, 0.05);
             spawnParticles(player.x, player.y, '#fb7185', 16, 250);
             setPortraitMood('hurt_pout');
+            streamJointWorldEvent(e.mat === 'wood_shield' ? 719 : 240, 0.85, 4.0, 7.2, '피격 충격', true);
             txtElysiaLine.textContent = `피격 (-${e.dmg} HP)! 붉은 예고선이 차오를 때 우클릭/K로 패링하세요.`;
             if (player.hp <= 0) {
               showBanner('전투 불능 — 재시작 버튼을 누르세요', 6000);
@@ -793,6 +816,18 @@ function renderScene() {
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // 4b. Elysia Closed-Loop Reverse Staging Optical Aura (modulated by her live self-taxonomy!)
+  if (elysiaStaging && elysiaStaging.aura_alpha > 0.01) {
+    const [ar, ag, ab] = elysiaStaging.aura_rgb;
+    const gAura = ctx.createRadialGradient(player.x, player.y, 18, player.x, player.y, 340);
+    gAura.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, ${elysiaStaging.aura_alpha.toFixed(3)})`);
+    gAura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = gAura;
     ctx.fillRect(0, 0, W, H);
     ctx.globalCompositeOperation = 'source-over';
   }
@@ -980,6 +1015,12 @@ function mainLoop(now) {
     txtScore.textContent = `처치 ${kills} · 패링 ${parries}`;
     const savedPct = fixed60Slots > 0 ? Math.max(0, (1 - actualRenders / fixed60Slots) * 100) : 0;
     txtTemporal.textContent = `TIME ROTOR: ${currentTemporalOp} · dt ${currentDtMs}ms · GPU절감 ${savedPct.toFixed(1)}%`;
+    // Continuous ambient/walking nervous-system observation (never limited to parry!)
+    if (!pausedFold && stageLoaded) {
+      const sp = Math.hypot(player.vx, player.vy) / 30.0;
+      const ambHz = solarElev < 15 ? 280 : 480;
+      streamJointWorldEvent(ambHz, sp > 1.0 ? 0.32 : 0.15, sp, 0.05, sp > 1.0 ? '이동 탐색' : '정적 관측', false);
+    }
   }
 
   requestAnimationFrame(mainLoop);
@@ -1065,6 +1106,7 @@ sliderSolar.addEventListener('input', () => {
   solarElev = Number(sliderSolar.value);
   valSolar.textContent = `${solarElev}°`;
   updateSolarAudio(solarElev);
+  streamJointWorldEvent(solarElev < 15 ? 240 : 620, 0.28, 0.5, 0.0, `태양고도 ${solarElev}도`, false);
 });
 btnAutoDay.addEventListener('click', () => {
   autoDayCycle = !autoDayCycle;

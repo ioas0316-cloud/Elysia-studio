@@ -16389,8 +16389,21 @@ class ElysiaUnifiedJointWorldLoop:
                 best_per_mod = {"vision": round(dv, 4), "audio": round(da, 4), "motion": round(dm, 4)}
 
         closest = self.classes[best_idx]
-        where_same = [k for k, d in best_per_mod.items() if d < 0.25]
-        where_diff = [k for k, d in best_per_mod.items() if d >= 0.25]
+        # Organic adaptive split threshold (derived from Elysia's own observed modality spread — no fixed 0.25!)
+        if len(self.classes) >= 2:
+            all_v = np.array([c["vision_labc"] for c in self.classes], dtype=np.float32)
+            all_a = np.array([c["audio_he"] for c in self.classes], dtype=np.float32)
+            all_m = np.array([c["motion_si"] for c in self.classes], dtype=np.float32)
+            thr = {
+                "vision": float(np.clip(np.std(all_v) * 1.15, 0.14, 0.35)),
+                "audio":  float(np.clip(np.std(all_a) * 1.15, 0.14, 0.35)),
+                "motion": float(np.clip(np.std(all_m) * 1.15, 0.14, 0.35)),
+            }
+        else:
+            thr = {"vision": 0.22, "audio": 0.22, "motion": 0.22}
+
+        where_same = [k for k, d in best_per_mod.items() if d < thr[k]]
+        where_diff = [k for k, d in best_per_mod.items() if d >= thr[k]]
 
         # Active Foveal Re-Observation whenever vision or total spectrum diverges!
         reobs = None
@@ -16436,16 +16449,34 @@ class ElysiaUnifiedJointWorldLoop:
             assigned = closest["class_id"]
 
         self._save()
+        # Closed-Loop Reverse Staging Recombination:
+        #   Elysia's active class spectrum directly feeds back into live optical/acoustic/temporal staging!
+        active_cls = next((c for c in self.classes if c["class_id"] == assigned), closest)
+        v_labc = active_cls["vision_labc"]
+        a_he = active_cls["audio_he"]
+        m_si = active_cls["motion_si"]
+        # Continuous mapping from active class Opponent Spectrum -> live RGB aura & acoustic filter
+        r_aura = int(np.clip(140 + v_labc[1] * 260 + v_labc[2] * 120, 40, 255))
+        g_aura = int(np.clip(165 - v_labc[1] * 110 + v_labc[0] * 70, 50, 255))
+        b_aura = int(np.clip(180 - v_labc[2] * 220, 50, 255))
+        world_staging = {
+            "aura_rgb": [r_aura, g_aura, b_aura],
+            "aura_alpha": round(float(np.clip(0.06 + m_si[1] * 0.22 + a_he[1] * 0.12, 0.05, 0.32)), 3),
+            "ambient_filter_hz": round(float(280.0 + a_he[0] * 1800.0 + v_labc[0] * 700.0), 1),
+            "temporal_hint_hz": 240 if m_si[1] >= 0.4 else (60 if m_si[0] >= 0.2 else 15),
+        }
         return {
             "action": action,
             "assigned_class": assigned,
             "closest_prior_class": closest["class_id"],
             "total_self_classes": len(self.classes),
             "causal_binding": spec["causal_binding"]["causal_decision"],
+            "adaptive_thresholds": {k: round(v, 3) for k, v in thr.items()},
             "modality_distances": best_per_mod,
             "where_same": where_same,
             "where_different": where_diff,
             "active_reobservation": reobs,
+            "world_staging_recombination": world_staging,
             "spectra": spec,
         }
 
