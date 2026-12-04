@@ -903,6 +903,27 @@ function tick(now) {
     saveBrainState(true);
   }
 
+  // Feed /vr-rotor-world sensory observations into the SAME whole-project living organism bloodstream!
+  if (videoActive && now - (window.__elysiaVrOrganismSyncAt || 0) >= 4000) {
+    window.__elysiaVrOrganismSyncAt = now;
+    fetch('/api/organism/experience', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source: 'vr_rotor_world',
+        image: 'harbor_day.jpg',
+        x: 0.5,
+        y: 0.5,
+        audio_hz: 440 + (audioBandsBuf[2] || 0) * 1800,
+        audio_energy: Math.max(0.15, audioBandsBuf[0] || 0.2),
+        speed_ms: (observer.surpriseEMA || 0.1) * 12.0,
+        impact_g: (audioBandsBuf[3] || 0) * 6.0,
+        phrase: observer.currentSceneLabel || '실세계 영상 관측',
+        speak: false,
+      }),
+    }).catch(() => {});
+  }
+
   requestAnimationFrame(tick);
 }
 

@@ -3529,6 +3529,56 @@ def test_phase19_unified_joint_world_self_taxonomy() -> None:
     )
 
 
+def test_phase20_whole_project_single_organism_bloodstream() -> None:
+    from core.physics.causal_fractal_rotor import ElysiaSovereignCore
+
+    core = ElysiaSovereignCore()
+    # 1. Experience arrives from /hd-rpg (combat parry at night)
+    r1 = core.handle_command({
+        "op": "joint_world_observe",
+        "event": {
+            "source": "hd_rpg_world",
+            "image": "harbor_night.jpg",
+            "x": 0.52, "y": 0.60,
+            "audio_hz": 2906.6, "audio_energy": 0.92,
+            "speed_ms": 9.0, "impact_g": 8.0,
+            "phrase": "야간 항구 금속 패링",
+        },
+    })
+    assert r1["status"] == "ok" and r1["report"]["organism_heartbeat"] == 1
+
+    # 2. Experience arrives from /vr-rotor-world (video observation) -> SAME heartbeat & SAME memory!
+    r2 = core.handle_command({
+        "op": "organism_experience",
+        "signal": {
+            "source": "vr_rotor_world",
+            "image": "harbor_autumn.jpg",
+            "x": 0.45, "y": 0.55,
+            "audio_hz": 450.0, "audio_energy": 0.30,
+            "speed_ms": 1.4, "impact_g": 0.1,
+            "phrase": "가을 항구 영상 관측",
+        },
+        "speak": False,
+    })
+    assert r2["report"]["organism_heartbeat"] == 2
+
+    # 3. Dialogue arrives via self_spectrum_interact -> shares the EXACT SAME organism heartbeat & episodic memory!
+    r3 = core.handle_command({
+        "op": "self_spectrum_interact",
+        "utterance": "방금 겪은 일들을 기억해?",
+        "image": "harbor_day.jpg",
+        "use_local_llm": False,
+    })
+    assert r3["report"]["organism_heartbeat"] == 3
+    state = core.handle_command({"op": "organism_state"})
+    assert state["organism_heartbeat"] == 3
+    assert state["episodic_memory_depth"] >= 3
+    print(
+        f"[PASS] Phase20 WholeProjectSingleOrganism (heartbeat={state['organism_heartbeat']}, "
+        f"shared_classes={state['total_self_classes']}, shared_episodes={state['episodic_memory_depth']})"
+    )
+
+
 def main() -> int:
     test_canonical_runtime()
     test_topir_compiler_dynamic()
@@ -3623,6 +3673,7 @@ def main() -> int:
     test_phase17_opponent_chromatic_spectrum_differentiation()
     test_phase18_log_scale_retinex_8k_and_open_units()
     test_phase19_unified_joint_world_self_taxonomy()
+    test_phase20_whole_project_single_organism_bloodstream()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
 

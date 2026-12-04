@@ -4188,6 +4188,120 @@ class ElysiaSovereignCore:
         self.last_prediction_residual: float = 0.0
         self.event_log: List[Dict[str, Any]] = []
 
+        # Whole-Project Single Living Organism Bloodstream (lazily bound to ONE shared memory!)
+        self.organism_heartbeat: int = 0
+        self._organism_taxonomy: Optional[Any] = None
+        self._organism_self_spectrum: Optional[Any] = None
+        self._organism_neural_field: Optional[Any] = None
+        self._last_organism_snapshot: Dict[str, Any] = {}
+
+    def _ensure_living_organs(self) -> None:
+        """Lazily binds all differentiated organs onto THIS single ElysiaSovereignCore instance."""
+        if self._organism_taxonomy is None:
+            self._organism_taxonomy = ElysiaUnifiedJointWorldLoop()
+        if self._organism_self_spectrum is None:
+            self._organism_self_spectrum = UnifiedSelfSpectrumField()
+        if self._organism_neural_field is None:
+            self._organism_neural_field = FractalUnifiedNeuralField(whole_dim=12)
+
+    def live_experience(self, signal: Dict[str, Any], speak_via_llm: bool = False) -> Dict[str, Any]:
+        """
+        THE SINGLE WHOLE-PROJECT BLOODSTREAM:
+          Every stimulus from ANY route in the project (/hd-rpg, /vr-rotor-world, dialogue, CLI)
+          passes through THIS ONE living organism:
+            1. Sensory + Self-Taxonomy (`where_same / where_different` + C1/C2 + Active Fovea)
+            2. Fractal Unified Neural Field (`4 differentiated lenses <-> ONE psi_whole`)
+            3. Unified Self-Spectrum (ONE shared episodic memory + motivation + optional EXAONE 3.5)
+            4. Reverse World Staging feedback (optical aura + acoustic filter + temporal Hz)
+          Because all organs live on THIS single core, what Elysia experiences in the game
+          IMMEDIATELY lives inside her conversation memory, and vice versa!
+        """
+        self._ensure_living_organs()
+        self.organism_heartbeat += 1
+        source = str(signal.get("source") or "world_stream")
+        phrase = str(signal.get("phrase") or signal.get("utterance") or signal.get("text") or "").strip()
+
+        # 1. Sensory Observation & Self-Taxonomy (Opponent Color + C1/C2 + Active Fovea + Reverse Staging)
+        tax_event = {
+            "image": signal.get("image") or "harbor_day.jpg",
+            "x": float(signal.get("x", self.gaze_x)),
+            "y": float(signal.get("y", self.gaze_y)),
+            "audio_hz": float(signal.get("audio_hz", 440.0)),
+            "audio_energy": float(signal.get("audio_energy", 0.25)),
+            "speed_ms": float(signal.get("speed_ms", 1.2)),
+            "impact_g": float(signal.get("impact_g", 0.1)),
+            "phrase": phrase,
+        }
+        tax_rep = self._organism_taxonomy.observe_and_classify(tax_event)
+
+        # 2. Update shared Fractal Unified Neural Field (`Part <-> Whole` across all 4 lenses!)
+        img_p = Path(tax_rep["spectra"]["image_path"])
+        lenses = {
+            "eye": FractalUnifiedNeuralField.encode_eye_lens(img_p),
+            "ear": FractalUnifiedNeuralField.encode_ear_lens(
+                tax_event["audio_hz"], min(1.0, tax_event["audio_hz"] / 3000.0), 0.5, tax_event["audio_energy"]
+            ),
+            "motor": FractalUnifiedNeuralField.encode_motor_lens(
+                tax_event["speed_ms"], tax_event["impact_g"], 0.5, float(tax_rep.get("world_staging_recombination", {}).get("temporal_hint_hz", 60))
+            ),
+        }
+        if phrase:
+            lenses["language"] = FractalUnifiedNeuralField.encode_language_lens(phrase)
+        neural_rep = self._organism_neural_field.co_experience(lenses, learn_rate=0.06)
+
+        # 3. Update shared Unified Self-Spectrum Memory (whenever speaking, or a new class differentiates!)
+        spec_rep = None
+        if speak_via_llm or phrase or tax_rep["action"] == "DIFFERENTIATED_NEW_CLASS":
+            utter = phrase or f"{tax_rep['assigned_class']} ({tax_rep['spectra']['image_name']})"
+            spec_rep = self._organism_self_spectrum.experience_turn(
+                utterance=utter,
+                image_hint=tax_rep["spectra"]["image_name"],
+                use_local_llm=bool(speak_via_llm),
+            )
+
+        # Keep gaze synchronized with the shared world coordinate
+        self.gaze_x = float(tax_rep["spectra"]["xy"][0])
+        self.gaze_y = float(tax_rep["spectra"]["xy"][1])
+
+        snap = {
+            "status": "ok",
+            "organism_heartbeat": self.organism_heartbeat,
+            "source": source,
+            "assigned_class": tax_rep["assigned_class"],
+            "total_self_classes": tax_rep["total_self_classes"],
+            "action": tax_rep["action"],
+            "where_same": tax_rep["where_same"],
+            "where_different": tax_rep["where_different"],
+            "causal_binding": tax_rep["causal_binding"],
+            "whole_field_shift": neural_rep["whole_field_shift"],
+            "world_staging_recombination": tax_rep.get("world_staging_recombination"),
+            "episodic_memory_depth": len(self._organism_self_spectrum.episodic_trace),
+            "elysia_voice": spec_rep["elysia_grounded_voice"] if spec_rep else None,
+            "voice_engine": spec_rep["voice_engine"] if spec_rep else None,
+            "self_spectrum": spec_rep,
+            "taxonomy": tax_rep,
+        }
+        self._last_organism_snapshot = snap
+        return snap
+
+    def get_organism_state(self) -> Dict[str, Any]:
+        """Returns the single shared live state of the entire Elysia organism."""
+        self._ensure_living_organs()
+        return {
+            "status": "ok",
+            "organism_heartbeat": self.organism_heartbeat,
+            "total_self_classes": len(self._organism_taxonomy.classes),
+            "episodic_memory_depth": len(self._organism_self_spectrum.episodic_trace),
+            "recent_episodes": self._organism_self_spectrum.episodic_trace[-6:],
+            "gaze_xy": [round(self.gaze_x, 3), round(self.gaze_y, 3)],
+            "last_snapshot_summary": {
+                "source": self._last_organism_snapshot.get("source"),
+                "assigned_class": self._last_organism_snapshot.get("assigned_class"),
+                "where_same": self._last_organism_snapshot.get("where_same"),
+                "where_different": self._last_organism_snapshot.get("where_different"),
+            },
+        }
+
     def _compute_scene_weights(self) -> Dict[str, float]:
         th = self.theta_s4_solar % (2.0 * math.pi)
         w_day = max(0.0, math.cos(th)) ** 1.5
@@ -5210,10 +5324,12 @@ class ElysiaSovereignCore:
             rep = run_rotors_per_second_reasoning_and_coevolution_proof()
             return {"status": "ok", "op": "rotors_per_sec_reason", "report": rep}
         if op == "self_spectrum_interact":
-            rep = run_unified_self_spectrum_turn(
-                user_utterance=str(cmd.get("utterance") or cmd.get("text") or ""),
-                image_hint=str(cmd.get("image") or ""),
-            )
+            sig = {
+                "source": "dialogue_self_spectrum",
+                "utterance": str(cmd.get("utterance") or cmd.get("text") or ""),
+                "image": str(cmd.get("image") or ""),
+            }
+            rep = self.live_experience(sig, speak_via_llm=bool(cmd.get("use_local_llm", True)))
             return {"status": "ok", "op": "self_spectrum_interact", "report": rep}
         if op == "zero_rule_emerge":
             rep = run_zero_rule_process_correlation_emergence_proof()
@@ -5228,8 +5344,16 @@ class ElysiaSovereignCore:
             rep = run_log_scale_retinex_8k_and_open_unit_proof()
             return {"status": "ok", "op": "retinex_and_open_units", "report": rep}
         if op == "joint_world_observe":
-            rep = run_joint_world_self_taxonomy_event(cmd.get("event") or cmd)
+            ev = dict(cmd.get("event") or cmd)
+            ev.setdefault("source", "hd_rpg_world")
+            rep = self.live_experience(ev, speak_via_llm=False)
             return {"status": "ok", "op": "joint_world_observe", "report": rep}
+        if op == "organism_experience":
+            sig = dict(cmd.get("signal") or cmd)
+            rep = self.live_experience(sig, speak_via_llm=bool(cmd.get("speak", False)))
+            return {"status": "ok", "op": "organism_experience", "report": rep}
+        if op == "organism_state":
+            return self.get_organism_state()
         if op in ("observe_scale_continuity", "evaluate_spacetime_rotor"):
             return self.observe_scale_continuity(cmd.get("packet") or cmd)
         if op == "direct_video_rotor":
