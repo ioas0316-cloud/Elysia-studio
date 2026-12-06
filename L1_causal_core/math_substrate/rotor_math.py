@@ -2355,4 +2355,298 @@ class RotorProgramField:
         }
 
 
+# =============================================================================
+# SELF-DIFFERENTIATING SCALE-ROTOR HIERARCHY (WHITE-TENSOR ROOT -> RESIDUAL SVD MITOSIS)
+# =============================================================================
+
+
+class SelfDifferentiatingRotorNode:
+    """
+    A single Scale-Rotor Subspace in Elysia's self-growing sensory-cognitive hierarchy:
+      - Begins undifferentiated (`basis = empty [0, D]` — White Tensor Field).
+      - Projects incoming real sensory-experience tensors `X [N, D]` onto its orthogonal basis `B [k, D]`.
+      - Whenever unexplained structural residual `||X - (X B^T) B||_F / ||X||_F` exceeds `residual_threshold`,
+        extracts a BRAND-NEW orthogonal axis directly from the residual via CUDA SVD and differentiates
+        a child Scale-Rotor Node at `depth + 1`!
+      - ZERO pre-written category lists or hardcoded labels!
+    """
+
+    def __init__(self, node_id: str, depth: int, dim: int, parent_id: Optional[str] = None):
+        self.node_id = node_id
+        self.depth = int(depth)
+        self.dim = int(dim)
+        self.parent_id = parent_id
+        self.mean_vec: Optional[np.ndarray] = None        # [D]
+        self.basis: np.ndarray = np.zeros((0, dim), dtype=np.float64)  # [k, D] orthonormal rows
+        self.children: List["SelfDifferentiatingRotorNode"] = []
+        self.experience_count: int = 0
+        self.born_from_source: str = "WHITE_TENSOR_ROOT"
+        self.axis_singular_values: List[float] = []
+
+    def residual_ratio(self, X: np.ndarray) -> Tuple[float, np.ndarray]:
+        """Computes unexplained residual `R = X_c - (X_c B^T) B` and relative residual norm `||R||_F / ||X_c||_F`."""
+        X64 = np.asarray(X, dtype=np.float64)
+        if self.mean_vec is None:
+            Xc = X64 - np.mean(X64, axis=0, keepdims=True)
+            return 1.0, Xc
+        Xc = X64 - self.mean_vec[None, :]
+        x_norm = float(np.linalg.norm(Xc))
+        if x_norm < 1e-10:
+            return 0.0, np.zeros_like(Xc)
+        if self.basis.shape[0] == 0:
+            return 1.0, Xc
+        proj = (Xc @ self.basis.T) @ self.basis
+        R = Xc - proj
+        return float(np.linalg.norm(R) / x_norm), R
+
+    def absorb_or_differentiate(
+        self,
+        X: np.ndarray,
+        source_label: str,
+        residual_threshold: float = 0.28,
+        max_axes_per_node: int = 3,
+        max_depth: int = 4,
+        prefer_cuda: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        Core Law of Self-Differentiation:
+          1. Measure unexplained residual against current basis (and children if any).
+          2. If a child already explains X with lower residual, route experience down to that child.
+          3. If residual still exceeds `residual_threshold`:
+             - If this node has room (`k < max_axes_per_node`), extract a NEW orthogonal axis
+               from the residual via GPU/CUDA SVD (`torch.linalg.svd`) and append it to `self.basis`!
+             - Else if `depth < max_depth`, MITOTICALLY DIFFERENTIATE a brand-new child Scale-Rotor
+               Node at `depth + 1` seeded with the unexplained residual's principal orthogonal axes!
+        """
+        X64 = np.asarray(X, dtype=np.float64)
+        self.experience_count += 1
+        if self.mean_vec is None:
+            self.mean_vec = np.mean(X64, axis=0)
+
+        res_before, R = self.residual_ratio(X64)
+
+        # Check if an existing child subspace ALREADY explains this experience better
+        if self.children:
+            best_ch = None
+            best_ch_res = res_before
+            for ch in self.children:
+                ch_res, _ = ch.residual_ratio(X64)
+                if ch_res < best_ch_res:
+                    best_ch_res = ch_res
+                    best_ch = ch
+            if best_ch is not None and best_ch_res < residual_threshold:
+                return best_ch.absorb_or_differentiate(
+                    X64, source_label, residual_threshold, max_axes_per_node, max_depth, prefer_cuda
+                )
+
+        # Compute principal orthogonal axis of the UNEXPLAINED residual R on CUDA (or NumPy)
+        def _svd_top_axis(mat_r: np.ndarray) -> Tuple[np.ndarray, float, str]:
+            try:
+                if prefer_cuda:
+                    import torch
+                    if torch.cuda.is_available():
+                        t_r = torch.tensor(mat_r, dtype=torch.float32, device="cuda")
+                        _, S_t, Vh_t = torch.linalg.svd(t_r, full_matrices=False)
+                        torch.cuda.synchronize()
+                        return Vh_t[0].detach().cpu().numpy().astype(np.float64), float(S_t[0].item()), "cuda"
+            except Exception:
+                pass
+            _, S_np, Vh_np = np.linalg.svd(mat_r, full_matrices=False)
+            return Vh_np[0].astype(np.float64), float(S_np[0]), "cpu_numpy"
+
+        event = "CONSOLIDATED_EXISTING_STRUCTURE"
+        device_used = "cpu_numpy"
+        new_node_id = self.node_id
+
+        if res_before >= residual_threshold:
+            if self.basis.shape[0] < max_axes_per_node:
+                # Grow a brand-new orthogonal axis right inside this scale node
+                u_new, s_val, device_used = _svd_top_axis(R)
+                # Gram-Schmidt exact orthogonalization against existing basis
+                if self.basis.shape[0] > 0:
+                    u_new = u_new - (u_new @ self.basis.T) @ self.basis
+                un = float(np.linalg.norm(u_new))
+                if un > 1e-8:
+                    u_new = u_new / un
+                    self.basis = np.vstack([self.basis, u_new[None, :]]) if self.basis.shape[0] > 0 else u_new[None, :]
+                    self.axis_singular_values.append(round(s_val, 4))
+                    event = f"BORN_NEW_ORTHOGONAL_AXIS(depth={self.depth},axes={self.basis.shape[0]})"
+            elif self.depth < max_depth:
+                # Mitotic Differentiation: birth a brand-new child scale subspace from the unexplained residual!
+                child_idx = len(self.children)
+                cid = f"{self.node_id}.S{self.depth + 1}_{child_idx}"
+                child = SelfDifferentiatingRotorNode(cid, depth=self.depth + 1, dim=self.dim, parent_id=self.node_id)
+                child.born_from_source = source_label
+                child.mean_vec = np.mean(X64, axis=0)
+                # Seed child with 2 principal orthogonal axes of the residual reality
+                res_c, R_c = child.residual_ratio(X64)
+                for _ in range(2):
+                    u_c, s_c, device_used = _svd_top_axis(R_c)
+                    if child.basis.shape[0] > 0:
+                        u_c = u_c - (u_c @ child.basis.T) @ child.basis
+                    un_c = float(np.linalg.norm(u_c))
+                    if un_c > 1e-8:
+                        u_c = u_c / un_c
+                        child.basis = np.vstack([child.basis, u_c[None, :]]) if child.basis.shape[0] > 0 else u_c[None, :]
+                        child.axis_singular_values.append(round(s_c, 4))
+                        _, R_c = child.residual_ratio(X64)
+                child.experience_count = 1
+                self.children.append(child)
+                new_node_id = cid
+                event = f"MITOTIC_SCALE_DIFFERENTIATION({self.node_id}->{cid})"
+
+        # Measure residual AFTER structural growth
+        best_after, _ = self.best_hierarchy_residual(X64)
+        return {
+            "source": source_label,
+            "active_node": new_node_id,
+            "event": event,
+            "device": device_used,
+            "residual_before": round(res_before, 4),
+            "residual_after": round(best_after, 4),
+            "compression_gain": round(res_before - best_after, 4),
+        }
+
+    def best_hierarchy_residual(self, X: np.ndarray) -> Tuple[float, str]:
+        """Finds the best-explaining Scale-Rotor Node across the entire self-grown tree."""
+        best_r, _ = self.residual_ratio(X)
+        best_id = self.node_id
+        for ch in self.children:
+            cr, cid = ch.best_hierarchy_residual(X)
+            if cr < best_r:
+                best_r = cr
+                best_id = cid
+        return best_r, best_id
+
+    def export_tree_summary(self, feature_names: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Exports the self-grown orthogonal axes with their dominant physical-sensory couplings."""
+        axes_desc = []
+        for i in range(self.basis.shape[0]):
+            vec = self.basis[i]
+            top2 = np.argsort(np.abs(vec))[::-1][:2]
+            if feature_names and len(feature_names) == self.dim:
+                dom = [f"{feature_names[j]}({vec[j]:+.2f})" for j in top2]
+            else:
+                dom = [f"dim{j}({vec[j]:+.2f})" for j in top2]
+            axes_desc.append({
+                "axis_idx": i,
+                "singular_value": self.axis_singular_values[i] if i < len(self.axis_singular_values) else 0.0,
+                "dominant_couplings": dom,
+            })
+        return {
+            "node_id": self.node_id,
+            "depth": self.depth,
+            "born_from": self.born_from_source,
+            "experience_count": self.experience_count,
+            "learned_axes_count": int(self.basis.shape[0]),
+            "axes": axes_desc,
+            "children": [ch.export_tree_summary(feature_names) for ch in self.children],
+        }
+
+
+class BreathScaleRotorFrame:
+    """
+    Nested Hierarchical Breath Scale-Rotor Frame (`S1 ⊂ S2 ⊂ S3` in SO(3) x SO(3) x SO(3)):
+      Makes the hierarchy principle physically exist AS the nested Scale-Rotor structure itself:
+        - S1 (High-Frequency Perceptual-Language Rotor) : rotates every breath on [Sensory, Language, Contrast]
+        - S2 (Meso-Frequency Thought-Verification Rotor): folds S1 deltas into [Thought, Verification, Compression]
+        - S3 (Slow Macro Reflexive-Drive Rotor)         : folds S2 contradiction into [Reflection, Revision, Purpose]
+          and projects TOP-DOWN modulation directly back onto S1's next-breath drive & attention!
+      Every layer strictly conserves unit-sphere norm (||psi|| = 1.0) and SO(3) orthogonality (R R^T = I).
+    """
+
+    def __init__(self) -> None:
+        self.psi_s1: np.ndarray = np.array([0.65, 0.54, 0.53], dtype=np.float64)
+        self.psi_s2: np.ndarray = np.array([0.58, 0.58, 0.57], dtype=np.float64)
+        self.psi_s3: np.ndarray = np.array([0.62, 0.56, 0.55], dtype=np.float64)
+        for attr in ("psi_s1", "psi_s2", "psi_s3"):
+            v = getattr(self, attr)
+            setattr(self, attr, v / max(1e-9, float(np.linalg.norm(v))))
+        self.breath_count: int = 0
+        self._s2_accum_contradiction: float = 0.0
+
+    @staticmethod
+    def _so3_step(vec: np.ndarray, a01: float, a12: float, a02: float) -> Tuple[np.ndarray, float]:
+        Om = np.array(
+            [[0.0, -a01, -a02], [a01, 0.0, -a12], [a02, a12, 0.0]],
+            dtype=np.float64,
+        )
+        R = expm_skew(Om)
+        v_next = np.abs(R @ vec)
+        v_next = v_next / max(1e-9, float(np.linalg.norm(v_next)))
+        ortho_err = float(np.linalg.norm(R @ R.T - np.eye(3)))
+        return v_next, ortho_err
+
+    def top_down_drive_vector(self) -> np.ndarray:
+        """Top-Down S3 -> S1 projection that steers the next breath's external world selection."""
+        blended = 0.65 * self.psi_s3 + 0.35 * self.psi_s1
+        return blended / max(1e-9, float(np.linalg.norm(blended)))
+
+    def step_nested_breath(
+        self,
+        sensory_compression: float,
+        lang_contradiction_gap: float,
+        prediction_improved: bool,
+        sensory_residual_after: float,
+    ) -> Dict[str, Any]:
+        """
+        Executes ONE nested Bottom-Up Fold (`S1 -> S2 -> S3`) + Top-Down Modulation (`S3 -> S1`):
+          - S1 rotates fast (scale factor 1.0) driven by live sensory compression & language contrast.
+          - S2 folds S1's displacement at meso scale (0.55) driven by verification & compression.
+          - S3 folds S2's accumulated contradiction at macro scale (0.30) and feeds back Top-Down!
+        """
+        self.breath_count += 1
+        s1_before = self.psi_s1.copy()
+        s2_before = self.psi_s2.copy()
+        s3_before = self.psi_s3.copy()
+
+        # Bottom-Up 1: S1 Fast Perceptual-Language Rotor
+        self.psi_s1, e1 = self._so3_step(
+            self.psi_s1,
+            a01=0.50 * float(np.clip(sensory_compression, 0.0, 1.0)),
+            a12=0.60 * float(np.clip(lang_contradiction_gap * 4.0, 0.0, 1.0)),
+            a02=0.35 * float(np.clip(sensory_residual_after, 0.0, 1.0)),
+        )
+        d_s1 = float(np.linalg.norm(self.psi_s1 - s1_before))
+
+        # Bottom-Up 2: S2 Meso Thought-Verification Rotor (folds S1 delta + prediction verification)
+        verif_signal = 0.25 if prediction_improved else 0.70
+        self.psi_s2, e2 = self._so3_step(
+            self.psi_s2,
+            a01=0.55 * d_s1,
+            a12=0.55 * verif_signal,
+            a02=0.30 * float(np.clip(sensory_compression, 0.0, 1.0)),
+        )
+        d_s2 = float(np.linalg.norm(self.psi_s2 - s2_before))
+
+        # Bottom-Up 3: S3 Slow Macro Reflexive-Drive Rotor (folds S2 contradiction into purpose rotation)
+        self._s2_accum_contradiction = 0.6 * self._s2_accum_contradiction + 0.4 * (verif_signal + lang_contradiction_gap * 2.0)
+        dom_s3 = int(np.argmax(self.psi_s3))
+        macro_ang = float(np.clip(0.32 + 0.35 * self._s2_accum_contradiction, 0.25, 0.85))
+        # Rotate macro drive cleanly along the cyclic SO(3) plane from current dominant axis -> next
+        if dom_s3 == 0:
+            self.psi_s3, e3 = self._so3_step(self.psi_s3, a01=macro_ang, a12=0.15 * d_s2, a02=0.20 * macro_ang)
+        elif dom_s3 == 1:
+            self.psi_s3, e3 = self._so3_step(self.psi_s3, a01=0.15 * d_s2, a12=macro_ang, a02=-0.20 * macro_ang)
+        else:
+            self.psi_s3, e3 = self._so3_step(self.psi_s3, a01=-0.20 * macro_ang, a12=0.15 * d_s2, a02=-macro_ang)
+        d_s3 = float(np.linalg.norm(self.psi_s3 - s3_before))
+
+        # Top-Down S3 -> S1 Modulation: macro purpose phase gently aligns S1's next-breath lens
+        self.psi_s1 = 0.80 * self.psi_s1 + 0.20 * self.psi_s3
+        self.psi_s1 = self.psi_s1 / max(1e-9, float(np.linalg.norm(self.psi_s1)))
+
+        return {
+            "breath_idx": self.breath_count,
+            "s1_fast_perceptual_lang": [round(float(x), 4) for x in self.psi_s1],
+            "s2_meso_thought_verify": [round(float(x), 4) for x in self.psi_s2],
+            "s3_macro_reflect_drive": [round(float(x), 4) for x in self.psi_s3],
+            "layer_displacements": {"d_s1": round(d_s1, 4), "d_s2": round(d_s2, 4), "d_s3": round(d_s3, 4)},
+            "max_so3_ortho_error": round(max(e1, e2, e3), 8),
+            "top_down_next_drive": [round(float(x), 4) for x in self.top_down_drive_vector()],
+        }
+
+
+
+
 
