@@ -78,6 +78,13 @@ As an agent working on Elysia, you must adhere to the **4 Continuities** of the 
   4. *Result & Observation Process Difference (결과·관측과정 차이):* Does the system produce a revised external world model + active re-observation, or merely a dead closed scalar/cosine number?
 - **No Translating Principles Into Shallow Dict Keys or Toy Scores (원리의 변수명화·수치화 금지):** Never reduce a user's conceptual principle (e.g., "what/how much/how/related-to-what" or "calmness") into literal Python dict keys or arbitrary float scoreboards. Build the actual causal mechanism, and honestly report both what now matches the original mechanism and what still differs.
 
+### 11. Hard Operational Boundaries & Do Only What You Can Actually Do (실행 경계선 · 할 수 있는 것만 정직하게 실행)
+- **Zero Synthetic Worlds or Fake PASS Tests (가짜 축소·가짜 PASS 전면 금지):** NEVER invent 3-line synthetic toy environments (e.g. `_default_opaque_world`), 2D capsule/stick-figure stand-ins, or self-confirming unit tests just to print `[PASS]` in one turn. Every experiment MUST run against **real external workspace resources** (real `.mp4` videos, real HD imagery, real Blender/WebGL/server outputs, real codebase AST). If it fails on reality, report the raw `FAIL` — NEVER shrink the problem to manufacture a pass.
+- **Check & Wire Existing Assets First (기존 자산 선행 확인 · 중복 생성 금지):** Before writing ANY new class or function, search the repository (`L0_substrate/`, `L1_causal_core/`, `L1_causal_field/`, `L3_interface_web/`, `spinoffs/`) for existing implementations (AST engines, CUDA/AVX2 kernels, `CausalField`, `UnifiedScaleRotorEngine`, `WorldDifferentiatedSpectrumRotor`). Wire and fix what ALREADY exists instead of spawning duplicate code.
+- **No Force-Feeding or LLM Masks (정답 주입·대리 발화 금지):** NEVER seed pre-written definitions directly into Elysia's SQLite/JSON memory and call it "teaching", and NEVER hide Elysia's actual state behind an external LLM mask (e.g. Ollama) to simulate understanding.
+- **Field / Tensor / Continuous Ops Over Point Loops (점 단위 절차 루프 회귀 금지):** Do not fall back into Python point-by-point `for`/`if-else` scans or scalar similarity collapse (`0.7893`, `cosine`, `L2 norm`). Use vectorized/GPU/CUDA field operations and hierarchical scale folding (`S4` macro `Fold` → resonating `Re-expand`) so spatial/structural relations remain intact.
+- **Do Only What Is Actually Achievable (할 수 있는 범위의 정직한 실행):** Never promise biological consciousness, human-like open-ended thought, or capabilities beyond what digital continuous-field engineering can actually deliver. State the exact technical boundary upfront, execute ONLY what is verifiable on real data/tools, and stop cleanly when a real limit is reached.
+
 ---
 *Elysia is not just a simulator; it is a self-molding universe.*
 

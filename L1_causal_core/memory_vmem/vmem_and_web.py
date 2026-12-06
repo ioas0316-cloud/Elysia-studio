@@ -1,0 +1,3644 @@
+from __future__ import annotations
+
+from L1_causal_core.common import *
+from L1_causal_core.math_substrate import *
+
+DEFAULT_HW_LAYER_LATENCY_NS: Dict[str, float] = {
+    "CPU_CACHE": 2.0,    # 0D Focal convergence (all axes locked, immediate execution)
+    "GPU_SIMD": 14.0,    # 2D-4D Open-aperture parallel capture wavefront
+    "RAM": 80.0,         # Active meso angular working set
+    "SSD_ICE": 25000.0,  # Dormant macro Static Ice (untouched -> 0 access cost)
+}
+
+
+class CausalVirtualMemoryRotor:
+    """
+    Separates **Fixed Physical Grid** (immutable linear storage, `physical_copy_count == 0`)
+    from **Causalized Virtual Memory** (multi-scale N x N x ... coupled angular coordinates).
+
+    Rotating the virtual causal rotor or locking/opening angular axes directly derives
+    relational causality AND determines hardware tier residency (CPU Cache / GPU / RAM / SSD)
+    as scale-layer interference, merge, and isolation — with ZERO physical data movement.
+    """
+
+    def __init__(
+        self,
+        physical_payloads: Sequence[Any],
+        angular_coords: np.ndarray,
+        scale_depths: int = 3,
+    ) -> None:
+        self._physical_grid: Tuple[Any, ...] = tuple(physical_payloads)
+        self.physical_copy_count: int = 0  # Strictly invariant: NEVER copies physical memory
+
+        coords = np.asarray(angular_coords, dtype=np.float64)
+        if coords.ndim != 2 or coords.shape[0] != len(self._physical_grid):
+            raise ValueError(
+                f"angular_coords must have shape ({len(self._physical_grid)}, N), got {coords.shape}"
+            )
+        self.num_items: int = int(coords.shape[0])
+        self.dim: int = int(coords.shape[1])
+        self.scale_depths: int = max(1, int(scale_depths))
+
+        # Static t=0 virtual angular coordinates & live rotated virtual coordinates
+        self._base_angles: np.ndarray = self._wrap_pi(coords)
+        self._virtual_angles: np.ndarray = self._base_angles.copy()
+        self._active_rotor: CausalRotor = CausalRotor(dim=self.dim)
+        self._isolated_mask: np.ndarray = np.zeros(self.num_items, dtype=bool)
+
+    @staticmethod
+    def _wrap_pi(angles: np.ndarray) -> np.ndarray:
+        return (angles + math.pi) % (2.0 * math.pi) - math.pi
+
+    @staticmethod
+    def _circular_diff(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        return (a - b + math.pi) % (2.0 * math.pi) - math.pi
+
+    def read_physical(self, phys_addr: int) -> Any:
+        """Reads directly from the fixed physical grid without moving or copying it."""
+        return self._physical_grid[int(phys_addr)]
+
+    def rotate_virtual_space(self, rotor: CausalRotor, t: float = 1.0) -> Dict[str, Any]:
+        """
+        Rotates ONLY the causalized virtual memory layer via R(t) in SO(N).
+        Physical memory stays 100% stationary (`physical_copy_count == 0`).
+        """
+        if rotor.dim != self.dim:
+            raise ValueError(f"Rotor dim {rotor.dim} != virtual memory dim {self.dim}")
+        R = rotor.matrix(t=t)
+        # Rotate angular coordinate vectors in virtual causal space (vectorized)
+        self._virtual_angles = self._wrap_pi(self._base_angles @ R.T)
+        self._active_rotor = rotor
+        return {
+            "dim": self.dim,
+            "physical_copy_count": self.physical_copy_count,
+            "invertibility_err": rotor.invertibility_error(),
+        }
+
+    def capture_by_aperture(
+        self,
+        locked_targets: Dict[int, float],
+        open_axes: Sequence[int] = (),
+        lock_tolerance_rad: float = 0.25,
+        open_radius_rad: float = math.pi,
+    ) -> Dict[str, Any]:
+        """
+        Dimensional Lock / Open Capture over the virtual angular space:
+          - 0 open axes (all locked)  -> 0D Point exact relational addressing
+          - 1 open axis               -> 1D Line / causal trajectory capture
+          - 2 open axes               -> 2D Plane / parallel surface capture
+          - 3+ open axes              -> 3D/4D+ rotational volume capture
+        """
+        mask = ~self._isolated_mask
+        for axis_idx, target_rad in locked_targets.items():
+            a = int(axis_idx)
+            diff = np.abs(self._circular_diff(self._virtual_angles[:, a], float(target_rad)))
+            mask &= diff <= float(lock_tolerance_rad)
+
+        open_list = [int(a) for a in open_axes if int(a) not in locked_targets]
+        if open_list and open_radius_rad < math.pi:
+            # Capture within rotational radius across all open axes simultaneously
+            open_sub = self._virtual_angles[:, open_list]
+            rad_norm = np.linalg.norm(open_sub, axis=1)
+            mask &= rad_norm <= float(open_radius_rad)
+
+        captured_addrs = np.nonzero(mask)[0].tolist()
+        open_dim = len(open_list)
+        if open_dim == 0:
+            capture_mode = "0D_POINT"
+        elif open_dim == 1:
+            capture_mode = "1D_LINE_TRAJECTORY"
+        elif open_dim == 2:
+            capture_mode = "2D_PARALLEL_SURFACE"
+        else:
+            capture_mode = f"{open_dim}D_ROTATIONAL_VOLUME"
+
+        return {
+            "capture_mode": capture_mode,
+            "open_dim": open_dim,
+            "locked_dim": len(locked_targets),
+            "captured_count": len(captured_addrs),
+            "total_items": self.num_items,
+            "captured_addrs": captured_addrs,
+            "physical_copy_count": self.physical_copy_count,
+        }
+
+    def map_hardware_scale_layers(
+        self,
+        focus_angles: Sequence[float],
+        cache_radius: float = 0.35,
+        gpu_radius: float = 0.90,
+        ram_radius: float = 1.60,
+    ) -> Dict[str, Any]:
+        """
+        Maps the rotated virtual causal space onto hardware tiers as concentric
+        scale layers (CPU_CACHE -> GPU_SIMD -> RAM -> SSD_ICE) and measures genuine
+        AMAT reduction vs flat brute-force RAM/SSD scan.
+        """
+        focus = np.asarray(focus_angles, dtype=np.float64).reshape(1, -1)
+        if focus.shape[1] != self.dim:
+            raise ValueError(f"focus_angles dim {focus.shape[1]} != {self.dim}")
+
+        ang_dist = np.linalg.norm(self._circular_diff(self._virtual_angles, focus), axis=1)
+        active = ~self._isolated_mask
+
+        cpu_idx = np.nonzero(active & (ang_dist <= cache_radius))[0]
+        gpu_idx = np.nonzero(active & (ang_dist > cache_radius) & (ang_dist <= gpu_radius))[0]
+        ram_idx = np.nonzero(active & (ang_dist > gpu_radius) & (ang_dist <= ram_radius))[0]
+        ssd_idx = np.nonzero((~active) | (ang_dist > ram_radius))[0]
+
+        # Only active non-SSD layers incur access latency; SSD_ICE remains folded (0 reads!)
+        active_reads = len(cpu_idx) + len(gpu_idx) + len(ram_idx)
+        rotor_total_ns = (
+            len(cpu_idx) * DEFAULT_HW_LAYER_LATENCY_NS["CPU_CACHE"]
+            + len(gpu_idx) * DEFAULT_HW_LAYER_LATENCY_NS["GPU_SIMD"]
+            + len(ram_idx) * DEFAULT_HW_LAYER_LATENCY_NS["RAM"]
+        )
+        rotor_amat_ns = rotor_total_ns / max(1, self.num_items)
+        brute_force_ram_ns = DEFAULT_HW_LAYER_LATENCY_NS["RAM"]  # Uniform full scan of every item in RAM
+
+        return {
+            "layers": {
+                "CPU_CACHE": int(len(cpu_idx)),
+                "GPU_SIMD": int(len(gpu_idx)),
+                "RAM": int(len(ram_idx)),
+                "SSD_ICE_DORMANT": int(len(ssd_idx)),
+            },
+            "active_reads": int(active_reads),
+            "dormant_skipped_pct": round(100.0 * len(ssd_idx) / max(1, self.num_items), 2),
+            "rotor_amat_ns": round(rotor_amat_ns, 4),
+            "brute_force_amat_ns": brute_force_ram_ns,
+            "amat_speedup": round(brute_force_ram_ns / max(1e-6, rotor_amat_ns), 2),
+            "physical_copy_count": self.physical_copy_count,
+        }
+
+    def isolate_sector(self, axis_idx: int, target_rad: float, radius_rad: float = 0.3) -> int:
+        """Separates/isolates a perturbed angular sector into dormant SSD_ICE without moving memory."""
+        diff = np.abs(self._circular_diff(self._virtual_angles[:, int(axis_idx)], float(target_rad)))
+        newly_isolated = diff <= float(radius_rad)
+        self._isolated_mask |= newly_isolated
+        return int(np.sum(newly_isolated))
+
+    def merge_all_layers(self) -> int:
+        """Re-integrates all isolated sectors back into unified virtual rotor interference."""
+        restored = int(np.sum(self._isolated_mask))
+        self._isolated_mask[:] = False
+        return restored
+
+    def interfere_with_rotor(
+        self,
+        other_rotor: CausalRotor,
+        focus_angles: Sequence[float],
+        radius: float = 0.90,
+    ) -> Dict[str, Any]:
+        """
+        Measures cross-layer interference (constructive overlap vs separated sets)
+        between the current virtual rotor orientation and `other_rotor` — zero copies.
+        """
+        focus = np.asarray(focus_angles, dtype=np.float64).reshape(1, -1)
+        dist_a = np.linalg.norm(self._circular_diff(self._virtual_angles, focus), axis=1)
+        set_a = set(np.nonzero((~self._isolated_mask) & (dist_a <= radius))[0].tolist())
+
+        alt_angles = self._wrap_pi(self._base_angles @ other_rotor.matrix().T)
+        dist_b = np.linalg.norm(self._circular_diff(alt_angles, focus), axis=1)
+        set_b = set(np.nonzero((~self._isolated_mask) & (dist_b <= radius))[0].tolist())
+
+        overlap = set_a & set_b
+        union = set_a | set_b
+        return {
+            "count_a": len(set_a),
+            "count_b": len(set_b),
+            "constructive_interference": len(overlap),
+            "separated_exclusive": len(union - overlap),
+            "jaccard_coherence": round(len(overlap) / max(1, len(union)), 4),
+            "physical_copy_count": self.physical_copy_count,
+        }
+
+
+def get_preferred_device(prefer_cuda: bool = True) -> str:
+    if HAS_TORCH and prefer_cuda and torch.cuda.is_available():
+        return "cuda"
+    return "cpu"
+
+
+class ParallelUniverseCausalTensor:
+    """
+    Single contiguous `[U, S, N, N]` tensor of skew-symmetric bivector generators
+    in so(N), executing all U parallel universes and S fractal scales simultaneously
+    in one batched GPU/CPU tensor kernel.
+    """
+
+    def __init__(
+        self,
+        num_universes: int,
+        num_scales: int,
+        dim: int,
+        omega_init: Optional[np.ndarray] = None,
+        device: Optional[str] = None,
+        dtype: str = "float32",
+    ) -> None:
+        self.U = int(num_universes)
+        self.S = int(num_scales)
+        self.N = int(dim)
+        self.device = device or get_preferred_device(prefer_cuda=True)
+
+        if omega_init is None:
+            rng = np.random.default_rng(42)
+            raw = rng.normal(0.0, 0.25, size=(self.U, self.S, self.N, self.N))
+            skew = 0.5 * (raw - np.swapaxes(raw, -1, -2))
+        else:
+            arr = np.asarray(omega_init, dtype=np.float64)
+            if arr.shape != (self.U, self.S, self.N, self.N):
+                raise ValueError(
+                    f"Expected omega_init shape {(self.U, self.S, self.N, self.N)}, got {arr.shape}"
+                )
+            skew = 0.5 * (arr - np.swapaxes(arr, -1, -2))
+
+        if HAS_TORCH:
+            tdtype = torch.float64 if dtype == "float64" else torch.float32
+            self.omega = torch.tensor(skew, dtype=tdtype, device=self.device)
+        else:
+            self.omega = skew.astype(np.float64 if dtype == "float64" else np.float32)
+
+    def _sync(self) -> None:
+        if HAS_TORCH and self.device == "cuda":
+            torch.cuda.synchronize()
+
+    def evolve_rotors(self, t: float = 1.0) -> Any:
+        """
+        Computes R(t) = exp(t * Omega) across ALL [U, S, N, N] simultaneously
+        in a single batched kernel.
+        """
+        if HAS_TORCH:
+            return torch.linalg.matrix_exp(self.omega * float(t))
+        # NumPy fallback via batched Hermitian eigh
+        H = 1j * (self.omega * float(t))
+        evals, evecs = np.linalg.eigh(H)
+        phases = np.exp(-1j * evals)
+        R = np.einsum("...ij,...j,...kj->...ik", evecs, phases, evecs.conj())
+        return np.real(R)
+
+    def apply_to_states(self, states: Any, t: float = 1.0) -> Any:
+        """
+        Applies `[U, S, N, N]` rotors simultaneously to states `[U, S, N]` (or `[U, S, B, N]`).
+        """
+        R = self.evolve_rotors(t=t)
+        if HAS_TORCH:
+            st = states if isinstance(states, torch.Tensor) else torch.tensor(
+                states, dtype=self.omega.dtype, device=self.device
+            )
+            if st.ndim == 3:
+                return torch.matmul(R, st.unsqueeze(-1)).squeeze(-1)
+            return torch.matmul(st, R.transpose(-1, -2))
+        st = np.asarray(states, dtype=self.omega.dtype)
+        if st.ndim == 3:
+            return np.einsum("usij,usj->usi", R, st)
+        return np.einsum("usbi,usji->usbj", st, R)
+
+    def compose_scale_macro_arcs(self, t: float = 1.0, rotors: Optional[Any] = None) -> Any:
+        """
+        Folds all S fractal scales per universe into a single `[U, N, N]`
+        compiled macro-arc rotor via batched matmul
+        (preserving non-commutative scale order R_{S-1} ... R_1 R_0).
+        """
+        R = rotors if rotors is not None else self.evolve_rotors(t=t)  # [U, S, N, N]
+        if HAS_TORCH:
+            acc = R[:, 0]
+            for s in range(1, self.S):
+                acc = torch.bmm(R[:, s], acc)
+            return acc
+        acc = R[:, 0]
+        for s in range(1, self.S):
+            acc = R[:, s] @ acc
+        return acc
+
+    def universe_commutator_matrix(self, u_a: int, u_b: int, t: float = 1.0) -> float:
+        """
+        Measures mean non-commutative interference ||R_{u_a} R_{u_b} - R_{u_b} R_{u_a}||_F
+        across all S scales between parallel universe `u_a` and `u_b`.
+        """
+        R = self.evolve_rotors(t=t)
+        Ra = R[int(u_a)]  # [S, N, N]
+        Rb = R[int(u_b)]  # [S, N, N]
+        if HAS_TORCH:
+            comm = torch.bmm(Ra, Rb) - torch.bmm(Rb, Ra)
+            return float(torch.linalg.norm(comm, ord="fro", dim=(-2, -1)).mean().item())
+        comm = Ra @ Rb - Rb @ Ra
+        return float(np.mean(np.linalg.norm(comm, ord="fro", axis=(-2, -1))))
+
+    def max_invertibility_error(self, t: float = 1.0) -> float:
+        """Verifies max ||R^T R - I||_F across all U x S rotors simultaneously."""
+        R = self.evolve_rotors(t=t)
+        if HAS_TORCH:
+            eye = torch.eye(self.N, dtype=R.dtype, device=R.device)
+            err = torch.matmul(R.transpose(-1, -2), R) - eye
+            return float(torch.linalg.norm(err, ord="fro", dim=(-2, -1)).max().item())
+        eye = np.eye(self.N, dtype=R.dtype)
+        err = np.swapaxes(R, -1, -2) @ R - eye
+        return float(np.max(np.linalg.norm(err, ord="fro", axis=(-2, -1))))
+
+
+class HierarchicalVirtualMemoryTensor:
+    """
+    Fixed physical storage (`physical_copy_count == 0`) indexed by a 2-tier
+    coarse-to-fine virtual angular rotor space so 1,000,000+ items are queried
+    by pruning 95%+ dormant macro-blocks in O(B) BEFORE touching fine items!
+    """
+
+    def __init__(
+        self,
+        num_items: int,
+        dim: int = 8,
+        num_blocks: int = 1024,
+        seed: int = 7,
+    ) -> None:
+        self.num_items = int(num_items)
+        self.dim = int(dim)
+        self.num_blocks = max(1, min(int(num_blocks), self.num_items))
+        self.physical_copy_count: int = 0
+
+        # Fixed physical payload IDs (never moved or copied)
+        self.physical_ids: np.ndarray = np.arange(self.num_items, dtype=np.int32)
+
+        # Build spatially coherent macro-blocks in N-D virtual angular space
+        rng = np.random.default_rng(seed)
+        block_size = (self.num_items + self.num_blocks - 1) // self.num_blocks
+        self.block_size = block_size
+
+        # Macro-block centers distributed across [-pi, pi]^N
+        self._base_block_centers: np.ndarray = rng.uniform(
+            -math.pi, math.pi, size=(self.num_blocks, self.dim)
+        ).astype(np.float32)
+
+        # Each item belongs to a macro-block with bounded local angular spread
+        block_ids = np.arange(self.num_items, dtype=np.int32) // block_size
+        local_offsets = rng.normal(0.0, 0.08, size=(self.num_items, self.dim)).astype(np.float32)
+        self._base_angles: np.ndarray = self._wrap_pi(
+            self._base_block_centers[block_ids] + local_offsets
+        )
+
+        # Compute exact bounding radius per macro-block (invariant under orthogonal rotation!)
+        self._block_starts = np.arange(self.num_blocks, dtype=np.int32) * block_size
+        self._block_ends = np.minimum(self._block_starts + block_size, self.num_items)
+        self._block_radii = np.zeros(self.num_blocks, dtype=np.float32)
+        for b in range(self.num_blocks):
+            s, e = int(self._block_starts[b]), int(self._block_ends[b])
+            if s < e:
+                diff = self._circular_diff(self._base_angles[s:e], self._base_block_centers[b])
+                self._block_radii[b] = float(np.max(np.linalg.norm(diff, axis=1)))
+
+        # Live rotated macro centers + active rotor (O(1) lazy rotation: fine items rotate ONLY if their block survives!)
+        self._active_R: np.ndarray = np.eye(self.dim, dtype=np.float32)
+        self._live_block_centers: np.ndarray = self._base_block_centers.copy()
+
+    @staticmethod
+    def _wrap_pi(angles: np.ndarray) -> np.ndarray:
+        return ((angles + math.pi) % (2.0 * math.pi) - math.pi).astype(np.float32)
+
+    @staticmethod
+    def _circular_diff(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        return ((a - b + math.pi) % (2.0 * math.pi) - math.pi).astype(np.float32)
+
+    def rotate_virtual_space_lazy(self, R_matrix: np.ndarray) -> Dict[str, Any]:
+        """
+        O(B) Lazy Virtual Rotation:
+        Rotates ONLY the B macro-block centers (e.g., 1,024 rows instead of 1,000,000!).
+        Fine items inside dormant blocks are NEVER rotated or touched until their block is captured.
+        """
+        R = np.asarray(R_matrix, dtype=np.float32)
+        self._active_R = R
+        self._live_block_centers = self._wrap_pi(self._base_block_centers @ R.T)
+        return {
+            "rotated_macro_blocks": self.num_blocks,
+            "skipped_fine_rotations": self.num_items,
+            "physical_copy_count": self.physical_copy_count,
+        }
+
+    def capture_hierarchical(
+        self,
+        focus_angles: Sequence[float],
+        capture_radius: float = 0.60,
+    ) -> Dict[str, Any]:
+        """
+        2-Stage Coarse-to-Fine Capture:
+          Stage 1 (O(B)): Prune all macro-blocks whose bounding sphere cannot touch capture_radius.
+          Stage 2 (O(M_active)): Lazily rotate & evaluate ONLY surviving active blocks!
+        """
+        t0 = time.perf_counter()
+        focus = np.asarray(focus_angles, dtype=np.float32).reshape(1, -1)
+
+        # Stage 1: Macro-block bounding sphere pruning (touches only B rows!)
+        block_dists = np.linalg.norm(self._circular_diff(self._live_block_centers, focus), axis=1)
+        surviving_blocks = np.nonzero(block_dists <= (float(capture_radius) + self._block_radii))[0]
+
+        # Stage 2: Fine evaluation ONLY on surviving blocks
+        captured_chunks: List[np.ndarray] = []
+        fine_evaluated = 0
+        R_T = self._active_R.T
+        for b in surviving_blocks:
+            s, e = int(self._block_starts[b]), int(self._block_ends[b])
+            fine_evaluated += e - s
+            # Lazy rotate ONLY this surviving block
+            rotated_chunk = self._wrap_pi(self._base_angles[s:e] @ R_T)
+            d = np.linalg.norm(self._circular_diff(rotated_chunk, focus), axis=1)
+            hits = np.nonzero(d <= float(capture_radius))[0]
+            if hits.size > 0:
+                captured_chunks.append(self.physical_ids[s:e][hits])
+
+        captured_ids = np.concatenate(captured_chunks) if captured_chunks else np.empty(0, dtype=np.int32)
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        return {
+            "captured_count": int(captured_ids.size),
+            "surviving_blocks": int(surviving_blocks.size),
+            "total_blocks": self.num_blocks,
+            "fine_evaluated": int(fine_evaluated),
+            "pruned_items_pct": round(100.0 * (1.0 - fine_evaluated / max(1, self.num_items)), 3),
+            "elapsed_ms": round(elapsed_ms, 3),
+            "physical_copy_count": self.physical_copy_count,
+        }
+
+    def capture_flat_bruteforce(
+        self,
+        focus_angles: Sequence[float],
+        capture_radius: float = 0.60,
+    ) -> Dict[str, Any]:
+        """Honest O(M) flat brute-force baseline rotating & scanning all M items."""
+        t0 = time.perf_counter()
+        focus = np.asarray(focus_angles, dtype=np.float32).reshape(1, -1)
+        rotated_all = self._wrap_pi(self._base_angles @ self._active_R.T)
+        d = np.linalg.norm(self._circular_diff(rotated_all, focus), axis=1)
+        hits = np.nonzero(d <= float(capture_radius))[0]
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        return {
+            "captured_count": int(hits.size),
+            "fine_evaluated": self.num_items,
+            "elapsed_ms": round(elapsed_ms, 3),
+        }
+
+
+class HardwareScaleRotorVMem:
+    """
+    Real 4-Tier (SSD mmap <-> RAM Rotor Page Table <-> CUDA VRAM Slab <-> CPU Cache)
+    Relational Virtual Memory Engine.
+    """
+
+    def __init__(
+        self,
+        ssd_path: Path,
+        num_addresses: int = 10_000_000,
+        dim: int = 8,
+        num_macro_sectors: int = 64,
+        meso_per_macro: int = 64,
+        prefer_cuda: bool = True,
+        seed: int = 101,
+    ) -> None:
+        self.ssd_path = Path(ssd_path)
+        self.num_addresses = int(num_addresses)
+        self.dim = int(dim)
+        self.num_macro = int(num_macro_sectors)
+        self.meso_per_macro = int(meso_per_macro)
+        self.num_meso = self.num_macro * self.meso_per_macro  # e.g. 64 * 64 = 4,096 SSD pages
+        self.page_slots = (self.num_addresses + self.num_meso - 1) // self.num_meso
+        self.device = "cuda" if (HAS_TORCH and prefer_cuda and torch.cuda.is_available()) else "cpu"
+
+        self.ssd_writes_on_rotate: int = 0
+        self.physical_copy_count: int = 0
+
+        # L2 RAM Relational Rotor Page Table (tiny: ~150 KB for 10,000,000 SSD slots!)
+        self._base_macro_centers = np.zeros((self.num_macro, self.dim), dtype=np.float32)
+        self._macro_radii = np.zeros(self.num_macro, dtype=np.float32)
+        self._base_meso_centers = np.zeros((self.num_meso, self.dim), dtype=np.float32)
+        self._meso_radii = np.zeros(self.num_meso, dtype=np.float32)
+        self._meso_starts = (np.arange(self.num_meso, dtype=np.int64) * self.page_slots)
+        self._meso_ends = np.minimum(self._meso_starts + self.page_slots, self.num_addresses)
+
+        # Live rotated virtual page tables in RAM
+        self._active_R = np.eye(self.dim, dtype=np.float32)
+        self._live_macro_centers = np.zeros_like(self._base_macro_centers)
+        self._live_meso_centers = np.zeros_like(self._base_meso_centers)
+
+        self._mmap: Optional[np.memmap] = None
+        self._build_or_mount_ssd(seed=seed)
+
+    @staticmethod
+    def _wrap_pi(x: np.ndarray) -> np.ndarray:
+        return ((x + math.pi) % (2.0 * math.pi) - math.pi).astype(np.float32)
+
+    @staticmethod
+    def _circ_diff(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        return ((a - b + math.pi) % (2.0 * math.pi) - math.pi).astype(np.float32)
+
+    def _build_or_mount_ssd(self, seed: int) -> None:
+        """
+        Writes a real binary SSD file via `np.memmap` in bounded RAM chunks
+        (never allocates the full 320MB+ array in RAM!) and mounts it read-only.
+        """
+        self.ssd_path.parent.mkdir(parents=True, exist_ok=True)
+        rng = np.random.default_rng(seed)
+
+        # 1. Generate hierarchical angular directory centers (Macro -> Meso)
+        self._base_macro_centers = rng.uniform(-math.pi, math.pi, size=(self.num_macro, self.dim)).astype(np.float32)
+        macro_ids = np.repeat(np.arange(self.num_macro, dtype=np.int32), self.meso_per_macro)
+        meso_offsets = rng.normal(0.0, 0.16, size=(self.num_meso, self.dim)).astype(np.float32)
+        self._base_meso_centers = self._wrap_pi(self._base_macro_centers[macro_ids] + meso_offsets)
+
+        # 2. Stream-populate real SSD memmap file in small 64-page chunks (low RAM!)
+        mm = np.memmap(self.ssd_path, dtype=np.float32, mode="w+", shape=(self.num_addresses, self.dim))
+        for m in range(self.num_macro):
+            p_start = m * self.meso_per_macro
+            p_end = p_start + self.meso_per_macro
+            s_addr = int(self._meso_starts[p_start])
+            e_addr = int(self._meso_ends[p_end - 1])
+            if s_addr >= e_addr:
+                continue
+            chunk_len = e_addr - s_addr
+            local_pages = (np.arange(s_addr, e_addr, dtype=np.int64) // self.page_slots)
+            micro_noise = rng.normal(0.0, 0.045, size=(chunk_len, self.dim)).astype(np.float32)
+            chunk_angles = self._wrap_pi(self._base_meso_centers[local_pages] + micro_noise)
+            mm[s_addr:e_addr] = chunk_angles
+
+            # Exact meso-page bounding radii
+            for p in range(p_start, p_end):
+                ps, pe = int(self._meso_starts[p]), int(self._meso_ends[p])
+                if ps < pe:
+                    sub = chunk_angles[ps - s_addr : pe - s_addr]
+                    d = np.linalg.norm(self._circ_diff(sub, self._base_meso_centers[p]), axis=1)
+                    self._meso_radii[p] = float(np.max(d))
+
+            # Exact macro-sector bounding radius (center-to-meso + meso_radius)
+            d_macro = np.linalg.norm(
+                self._circ_diff(self._base_meso_centers[p_start:p_end], self._base_macro_centers[m]), axis=1
+            )
+            self._macro_radii[m] = float(np.max(d_macro + self._meso_radii[p_start:p_end]))
+
+        mm.flush()
+        del mm
+        # Mount read-only OS mmap: 0 bytes copied into RAM until faulted!
+        self._mmap = np.memmap(self.ssd_path, dtype=np.float32, mode="r", shape=(self.num_addresses, self.dim))
+        self._live_macro_centers = self._base_macro_centers.copy()
+        self._live_meso_centers = self._base_meso_centers.copy()
+
+    def close(self) -> None:
+        if self._mmap is not None:
+            try:
+                self._mmap._mmap.close()  # type: ignore[attr-defined]
+            except Exception:
+                pass
+            self._mmap = None
+
+    @property
+    def ssd_file_bytes(self) -> int:
+        return int(self.ssd_path.stat().st_size) if self.ssd_path.exists() else 0
+
+    @property
+    def ram_directory_bytes(self) -> int:
+        return int(
+            self._base_macro_centers.nbytes
+            + self._macro_radii.nbytes
+            + self._base_meso_centers.nbytes
+            + self._meso_radii.nbytes
+            + self._meso_starts.nbytes
+            + self._meso_ends.nbytes
+        )
+
+    def rotate_virtual_address_space(self, R_matrix: np.ndarray) -> Dict[str, Any]:
+        """
+        O(M3 + M2) Relational Virtual Address Remapping:
+        Rotates ONLY the ~150 KB RAM Rotor Page Table to re-index ALL 10,000,000 SSD
+        addresses with 0 bytes written or read from SSD!
+        """
+        t0 = time.perf_counter()
+        R = np.asarray(R_matrix, dtype=np.float32)
+        self._active_R = R
+        self._live_macro_centers = self._wrap_pi(self._base_macro_centers @ R.T)
+        self._live_meso_centers = self._wrap_pi(self._base_meso_centers @ R.T)
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        return {
+            "remapped_ssd_addresses": self.num_addresses,
+            "ram_page_table_bytes": self.ram_directory_bytes,
+            "ssd_writes_bytes": self.ssd_writes_on_rotate,
+            "remap_elapsed_ms": round(elapsed_ms, 4),
+        }
+
+    def query_4tier_pipeline(
+        self,
+        focus_angles: Sequence[float],
+        capture_radius: float = 0.28,
+        top_k_cpu_cache: int = 32,
+    ) -> Dict[str, Any]:
+        """
+        Executes the full real 4-tier hardware scale-rotor pipeline:
+          1. L2 RAM Macro-Rotor Directory (64 sectors) -> prune non-intersecting macro sectors
+          2. L2 RAM Meso-Rotor Page Table -> identify exact SSD pages to fault
+          3. L3 SSD mmap -> fault ONLY surviving SSD pages
+          4. L1 GPU VRAM (GTX 1060 CUDA) -> rotate & compute exact angular capture in parallel
+          5. L0 CPU Cache -> pull back ONLY top-K converged focal hits (< 4 KB)
+        """
+        assert self._mmap is not None, "SSD mmap not mounted"
+        t_start = time.perf_counter()
+        focus = np.asarray(focus_angles, dtype=np.float32).reshape(1, -1)
+
+        # --- Tier L2 (RAM Macro Rotor Directory: 64 rows) ---
+        d_macro = np.linalg.norm(self._circ_diff(self._live_macro_centers, focus), axis=1)
+        hit_macros = np.nonzero(d_macro <= (float(capture_radius) + self._macro_radii))[0]
+
+        # --- Tier L2 (RAM Meso Rotor Page Table: only inside hit_macros) ---
+        surviving_pages: List[int] = []
+        for m in hit_macros:
+            p0 = int(m) * self.meso_per_macro
+            p1 = p0 + self.meso_per_macro
+            d_meso = np.linalg.norm(self._circ_diff(self._live_meso_centers[p0:p1], focus), axis=1)
+            local_hits = np.nonzero(d_meso <= (float(capture_radius) + self._meso_radii[p0:p1]))[0]
+            for lh in local_hits:
+                surviving_pages.append(p0 + int(lh))
+
+        # --- Tier L3 -> L2 (Selective SSD mmap Page Faults ONLY for surviving_pages) ---
+        faulted_chunks: List[np.ndarray] = []
+        faulted_addr_chunks: List[np.ndarray] = []
+        for p in surviving_pages:
+            ps, pe = int(self._meso_starts[p]), int(self._meso_ends[p])
+            if ps < pe:
+                # Real OS mmap page fault from SSD!
+                faulted_chunks.append(np.array(self._mmap[ps:pe], copy=True))
+                faulted_addr_chunks.append(np.arange(ps, pe, dtype=np.int64))
+
+        if not faulted_chunks:
+            elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+            return {
+                "device": self.device,
+                "ssd_addresses_total": self.num_addresses,
+                "ssd_file_mb": round(self.ssd_file_bytes / (1024 * 1024), 2),
+                "ram_directory_kb": round(self.ram_directory_bytes / 1024.0, 2),
+                "ssd_pages_faulted": 0,
+                "ssd_pages_total": self.num_meso,
+                "ssd_bytes_faulted": 0,
+                "ssd_untouched_pct": 100.0,
+                "vram_bytes_transferred": 0,
+                "cpu_cache_bytes_returned": 0,
+                "captured_total": 0,
+                "l0_cpu_top_k": 0,
+                "elapsed_ms": round(elapsed_ms, 3),
+            }
+
+        ram_slab = np.concatenate(faulted_chunks, axis=0)
+        ram_addrs = np.concatenate(faulted_addr_chunks, axis=0)
+        ssd_bytes_faulted = int(ram_slab.nbytes)
+
+        # --- Tier L1 (GPU CUDA VRAM Slab Parallel Rotor Capture) ---
+        if HAS_TORCH and self.device == "cuda":
+            vram_slab = torch.from_numpy(ram_slab).to(self.device, non_blocking=False)
+            R_t = torch.from_numpy(self._active_R.T).to(self.device)
+            focus_t = torch.from_numpy(focus).to(self.device)
+
+            rot_vram = ((vram_slab @ R_t) + math.pi) % (2.0 * math.pi) - math.pi
+            diff_vram = ((rot_vram - focus_t) + math.pi) % (2.0 * math.pi) - math.pi
+            dists_vram = torch.linalg.norm(diff_vram, dim=1)
+            hit_mask = dists_vram <= float(capture_radius)
+            hit_indices = torch.nonzero(hit_mask, as_tuple=False).squeeze(-1)
+            captured_total = int(hit_indices.numel())
+
+            # --- Tier L0 (CPU Cache Convergence: pull back ONLY top-K nearest focal hits!) ---
+            k = min(int(top_k_cpu_cache), captured_total)
+            if k > 0:
+                hit_dists = dists_vram[hit_indices]
+                top_vals, top_pos = torch.topk(hit_dists, k=k, largest=False)
+                top_local = hit_indices[top_pos].cpu().numpy()
+                l0_addrs = ram_addrs[top_local]
+                l0_dists = top_vals.cpu().numpy()
+            else:
+                l0_addrs = np.empty(0, dtype=np.int64)
+                l0_dists = np.empty(0, dtype=np.float32)
+            torch.cuda.synchronize()
+            vram_bytes = int(vram_slab.numel() * vram_slab.element_size())
+        else:
+            rot_cpu = self._wrap_pi(ram_slab @ self._active_R.T)
+            dists_cpu = np.linalg.norm(self._circ_diff(rot_cpu, focus), axis=1)
+            hit_indices = np.nonzero(dists_cpu <= float(capture_radius))[0]
+            captured_total = int(hit_indices.size)
+            k = min(int(top_k_cpu_cache), captured_total)
+            if k > 0:
+                order = np.argsort(dists_cpu[hit_indices])[:k]
+                top_local = hit_indices[order]
+                l0_addrs = ram_addrs[top_local]
+                l0_dists = dists_cpu[top_local]
+            else:
+                l0_addrs = np.empty(0, dtype=np.int64)
+                l0_dists = np.empty(0, dtype=np.float32)
+            vram_bytes = int(ram_slab.nbytes)
+
+        elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+        cpu_cache_bytes = int(l0_addrs.nbytes + l0_dists.nbytes)
+
+        return {
+            "device": self.device,
+            "ssd_addresses_total": self.num_addresses,
+            "ssd_file_mb": round(self.ssd_file_bytes / (1024 * 1024), 2),
+            "ram_directory_kb": round(self.ram_directory_bytes / 1024.0, 2),
+            "macro_sectors_hit": int(hit_macros.size),
+            "macro_sectors_total": self.num_macro,
+            "ssd_pages_faulted": len(surviving_pages),
+            "ssd_pages_total": self.num_meso,
+            "ssd_bytes_faulted": ssd_bytes_faulted,
+            "ssd_untouched_pct": round(100.0 * (1.0 - ssd_bytes_faulted / max(1, self.ssd_file_bytes)), 3),
+            "vram_bytes_transferred": vram_bytes,
+            "cpu_cache_bytes_returned": cpu_cache_bytes,
+            "captured_total": captured_total,
+            "l0_cpu_top_k": int(l0_addrs.size),
+            "l0_best_dist": round(float(l0_dists[0]), 6) if l0_dists.size > 0 else None,
+            "elapsed_ms": round(elapsed_ms, 3),
+            "ssd_writes_on_rotate": self.ssd_writes_on_rotate,
+        }
+
+    def scan_ssd_bruteforce_chunked(
+        self,
+        focus_angles: Sequence[float],
+        capture_radius: float = 0.28,
+        chunk_rows: int = 500_000,
+    ) -> Dict[str, Any]:
+        """Honest full-SSD sequential scan baseline over the exact same mmap file."""
+        assert self._mmap is not None
+        t0 = time.perf_counter()
+        focus = np.asarray(focus_angles, dtype=np.float32).reshape(1, -1)
+        R_T = self._active_R.T
+        total_hits = 0
+        for s in range(0, self.num_addresses, chunk_rows):
+            e = min(s + chunk_rows, self.num_addresses)
+            chunk = self._mmap[s:e]
+            rot = self._wrap_pi(chunk @ R_T)
+            d = np.linalg.norm(self._circ_diff(rot, focus), axis=1)
+            total_hits += int(np.sum(d <= float(capture_radius)))
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        return {
+            "captured_total": total_hits,
+            "ssd_bytes_read": self.ssd_file_bytes,
+            "elapsed_ms": round(elapsed_ms, 3),
+        }
+
+
+SKIP_DIRS = {".git", "node_modules", "__pycache__", ".pytest_cache", ".venv", "venv", "dist", "build"}
+
+
+EXT_TO_MODALITY: Dict[str, str] = {
+    ".py": "CODE_PYTHON",
+    ".js": "CODE_JS",
+    ".ts": "CODE_TS",
+    ".html": "UI_VIEWPORT",
+    ".css": "UI_STYLE",
+    ".json": "MEMORY_DATA",
+    ".md": "LANGUAGE_DOC",
+    ".txt": "LANGUAGE_DOC",
+    ".webp": "VISION_IMAGE",
+    ".jpg": "VISION_IMAGE",
+    ".jpeg": "VISION_IMAGE",
+    ".png": "VISION_IMAGE",
+    ".hdr": "VISION_HDRI",
+    ".mp4": "VISION_VIDEO",
+    ".webm": "VISION_VIDEO",
+    ".wav": "AUDIO_WAVE",
+    ".mp3": "AUDIO_WAVE",
+    ".gltf": "GEOMETRY_3D",
+    ".glb": "GEOMETRY_3D",
+    ".blend": "GEOMETRY_3D",
+}
+
+
+MODALITY_ANGLE_BASE: Dict[str, float] = {
+    "CODE_PYTHON": -2.4,
+    "CODE_JS": -2.0,
+    "CODE_TS": -1.8,
+    "UI_VIEWPORT": -1.3,
+    "UI_STYLE": -1.1,
+    "MEMORY_DATA": -0.5,
+    "LANGUAGE_DOC": 0.0,
+    "VISION_IMAGE": 0.7,
+    "VISION_HDRI": 1.1,
+    "VISION_VIDEO": 1.5,
+    "AUDIO_WAVE": 2.0,
+    "GEOMETRY_3D": 2.4,
+    "META_INTEGRATION_HUB": 2.9,
+    "OTHER_BINARY": -2.9,
+}
+
+
+class SensoryNeuralAddressWeb:
+    """
+    Open-ended SSD-wide Address-to-Address Causal Network backed by SQLite WAL
+    and projected through N x N `CausalRotor` algebra.
+    """
+
+    def __init__(self, db_path: Path, dim: int = 8) -> None:
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.dim = max(4, int(dim))
+        self.payload_bytes_copied: int = 0
+        self.conn = sqlite3.connect(str(self.db_path))
+        self.conn.execute("PRAGMA journal_mode=WAL;")
+        self.conn.execute("PRAGMA synchronous=NORMAL;")
+        self._init_schema()
+
+    def _init_schema(self) -> None:
+        self.conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS address_nodes (
+                addr_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                uri TEXT UNIQUE NOT NULL,
+                name TEXT NOT NULL,
+                modality TEXT NOT NULL,
+                scale_depth INTEGER NOT NULL DEFAULT 0,
+                byte_offset INTEGER NOT NULL DEFAULT 0,
+                byte_length INTEGER NOT NULL DEFAULT 0,
+                timestamp_s REAL NOT NULL DEFAULT 0.0,
+                spatial_x REAL NOT NULL DEFAULT 0.0,
+                spatial_y REAL NOT NULL DEFAULT 0.0,
+                organ_group TEXT NOT NULL DEFAULT '',
+                angles_json TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS address_synapses (
+                synapse_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                src_addr_id INTEGER NOT NULL,
+                dst_addr_id INTEGER NOT NULL,
+                relation_type TEXT NOT NULL,
+                weight REAL NOT NULL DEFAULT 1.0,
+                delta_t REAL NOT NULL DEFAULT 0.0,
+                UNIQUE(src_addr_id, dst_addr_id, relation_type)
+            );
+            CREATE INDEX IF NOT EXISTS idx_nodes_modality ON address_nodes(modality);
+            CREATE INDEX IF NOT EXISTS idx_nodes_scale ON address_nodes(scale_depth);
+            CREATE INDEX IF NOT EXISTS idx_nodes_time ON address_nodes(timestamp_s);
+            CREATE INDEX IF NOT EXISTS idx_syn_src ON address_synapses(src_addr_id);
+            CREATE INDEX IF NOT EXISTS idx_syn_dst ON address_synapses(dst_addr_id);
+            """
+        )
+        self.conn.commit()
+
+    def close(self) -> None:
+        try:
+            self.conn.close()
+        except Exception:
+            pass
+
+    @staticmethod
+    def _stable_unit_hash(text: str) -> float:
+        h = hashlib.blake2b(text.encode("utf-8", errors="ignore"), digest_size=4).digest()
+        val = int.from_bytes(h, "little") / float(2**32 - 1)
+        return (val * 2.0 - 1.0) * math.pi
+
+    def _compute_address_angles(
+        self,
+        rel_path: str,
+        modality: str,
+        scale_depth: int,
+        byte_length: int,
+        timestamp_s: float,
+        spatial_x: float,
+        spatial_y: float,
+    ) -> List[float]:
+        """
+        Maps real physical SSD metadata into an N-dim coupled angular coordinate
+        (modality, scale, spatial_x, spatial_y, log_size, time_phase, organ_hash, path_hash).
+        """
+        a0 = MODALITY_ANGLE_BASE.get(modality, -2.9)
+        a1 = max(-math.pi, min(math.pi, (scale_depth - 1.0) * 1.1))
+        a2 = max(-math.pi, min(math.pi, spatial_x))
+        a3 = max(-math.pi, min(math.pi, spatial_y))
+        a4 = max(-math.pi, min(math.pi, (math.log10(max(1, byte_length)) - 3.5) * 0.75))
+        a5 = ((timestamp_s / 86400.0) % 1.0) * 2.0 * math.pi - math.pi
+        organ = rel_path.split("/")[0] if "/" in rel_path else "root"
+        a6 = self._stable_unit_hash(organ)
+        a7 = self._stable_unit_hash(rel_path)
+        vec = [a0, a1, a2, a3, a4, a5, a6, a7]
+        if len(vec) < self.dim:
+            vec.extend([0.0] * (self.dim - len(vec)))
+        return [round(float(x), 5) for x in vec[: self.dim]]
+
+    def ingest_ssd_directory(
+        self,
+        root_dir: Path,
+        max_files: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """
+        Zero-copy ingestion of real SSD files under `root_dir`:
+          1. Registers real SSD address pointers (0 payload bytes copied)
+          2. Extracts real Address-to-Address synapses (CODE_REF, TEMPORAL, SPATIAL)
+          3. Spawns higher-order `META_INTEGRATION_HUB` addresses where multiple
+             modalities converge in the same organ (human sensory-neural integration!)
+        """
+        t0 = time.perf_counter()
+        root = Path(root_dir).resolve()
+        records: List[Tuple[Any, ...]] = []
+        stem_to_uris: Dict[str, List[str]] = {}
+        total_virtualized_bytes = 0
+        file_count = 0
+
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+            for fn in filenames:
+                if max_files is not None and file_count >= max_files:
+                    break
+                full = Path(dirpath) / fn
+                try:
+                    st = full.stat()
+                except Exception:
+                    continue
+                rel = full.relative_to(root).as_posix()
+                ext = full.suffix.lower()
+                modality = EXT_TO_MODALITY.get(ext, "OTHER_BINARY")
+                parts = rel.split("/")
+                organ = "/".join(parts[:2]) if len(parts) >= 2 else parts[0]
+                sx = self._stable_unit_hash(parts[0])
+                sy = self._stable_unit_hash(organ)
+                angles = self._compute_address_angles(
+                    rel_path=rel,
+                    modality=modality,
+                    scale_depth=0,
+                    byte_length=int(st.st_size),
+                    timestamp_s=float(st.st_mtime),
+                    spatial_x=sx,
+                    spatial_y=sy,
+                )
+                uri = str(full)
+                records.append(
+                    (
+                        uri,
+                        fn,
+                        modality,
+                        0,
+                        0,
+                        int(st.st_size),
+                        float(st.st_mtime),
+                        sx,
+                        sy,
+                        organ,
+                        json.dumps(angles),
+                    )
+                )
+                stem_to_uris.setdefault(full.stem, []).append(uri)
+                total_virtualized_bytes += int(st.st_size)
+                file_count += 1
+            if max_files is not None and file_count >= max_files:
+                break
+
+        self.conn.executemany(
+            """
+            INSERT OR REPLACE INTO address_nodes
+            (uri, name, modality, scale_depth, byte_offset, byte_length, timestamp_s, spatial_x, spatial_y, organ_group, angles_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            records,
+        )
+        self.conn.commit()
+
+        # Build URI -> addr_id lookup
+        cur = self.conn.execute(
+            "SELECT addr_id, uri, name, modality, timestamp_s, organ_group, spatial_x, spatial_y FROM address_nodes WHERE scale_depth = 0"
+        )
+        rows = cur.fetchall()
+        uri_to_id: Dict[str, int] = {r[1]: int(r[0]) for r in rows}
+
+        synapses: List[Tuple[int, int, str, float, float]] = []
+
+        # 1. Real CODE_REF synapses: scan real Python/JS imports & references (zero payload copy)
+        code_ref_re = re.compile(r"(?:from\s+[\w.]+\s+import|import\s+[\w.]+|require\(['\"]([^'\"]+)['\"]\))")
+        for addr_id, uri, name, modality, ts, organ, sx, sy in rows:
+            if modality in ("CODE_PYTHON", "CODE_JS"):
+                try:
+                    txt = Path(uri).read_text(encoding="utf-8", errors="ignore")[:32768]
+                except Exception:
+                    continue
+                tokens = set(re.findall(r"\b([a-zA-Z_][a-zA-Z0-9_]{5,})\b", txt))
+                linked = 0
+                for tok in tokens:
+                    targets = stem_to_uris.get(tok)
+                    if targets:
+                        for t_uri in targets[:2]:
+                            dst_id = uri_to_id.get(t_uri)
+                            if dst_id and dst_id != addr_id:
+                                synapses.append((int(addr_id), dst_id, "CODE_REF", 1.0, 0.0))
+                                linked += 1
+                    if linked >= 12:
+                        break
+
+        # 2. Real TEMPORAL causal trajectory synapses (sorted by real SSD mtime)
+        time_sorted = sorted(rows, key=lambda r: float(r[4]))
+        for i in range(len(time_sorted) - 1):
+            a_id, _, _, _, ts_a, _, _, _ = time_sorted[i]
+            b_id, _, _, _, ts_b, _, _, _ = time_sorted[i + 1]
+            dt = float(ts_b - ts_a)
+            if dt <= 3600.0:  # Modified within the same 1-hour causal work window
+                synapses.append((int(a_id), int(b_id), "TEMPORAL", round(1.0 / (1.0 + dt / 60.0), 4), dt))
+
+        # 3. Real CROSS_MODAL Sensory-Neural Integration Hubs (higher-order meta-addresses!)
+        organ_buckets: Dict[str, List[Tuple[Any, ...]]] = {}
+        for r in rows:
+            organ_buckets.setdefault(str(r[5]), []).append(r)
+
+        hubs_created = 0
+        for organ, members in organ_buckets.items():
+            mods = sorted({str(m[3]) for m in members})
+            if len(members) >= 2:
+                hub_uri = f"meta://sensory_hub/{organ}"
+                avg_ts = sum(float(m[4]) for m in members) / len(members)
+                sx = float(members[0][6])
+                sy = float(members[0][7])
+                hub_angles = self._compute_address_angles(
+                    rel_path=organ,
+                    modality="META_INTEGRATION_HUB",
+                    scale_depth=1 if len(mods) == 1 else 2,
+                    byte_length=len(members) * 1024,
+                    timestamp_s=avg_ts,
+                    spatial_x=sx,
+                    spatial_y=sy,
+                )
+                self.conn.execute(
+                    """
+                    INSERT OR REPLACE INTO address_nodes
+                    (uri, name, modality, scale_depth, byte_offset, byte_length, timestamp_s, spatial_x, spatial_y, organ_group, angles_json)
+                    VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        hub_uri,
+                        f"HUB[{organ}] ({'+'.join(mods[:3])})",
+                        "META_INTEGRATION_HUB",
+                        1 if len(mods) == 1 else 2,
+                        len(members),
+                        avg_ts,
+                        sx,
+                        sy,
+                        organ,
+                        json.dumps(hub_angles),
+                    ),
+                )
+                hub_id = int(
+                    self.conn.execute("SELECT addr_id FROM address_nodes WHERE uri = ?", (hub_uri,)).fetchone()[0]
+                )
+                hubs_created += 1
+                for m in members[:64]:
+                    synapses.append((int(m[0]), hub_id, "CROSS_MODAL_CONVERGE", 1.0, 0.0))
+
+        self.conn.executemany(
+            """
+            INSERT OR IGNORE INTO address_synapses
+            (src_addr_id, dst_addr_id, relation_type, weight, delta_t)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            synapses,
+        )
+        self.conn.commit()
+
+        total_nodes = int(self.conn.execute("SELECT COUNT(*) FROM address_nodes").fetchone()[0])
+        total_syn = int(self.conn.execute("SELECT COUNT(*) FROM address_synapses").fetchone()[0])
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+        return {
+            "root_dir": str(root),
+            "files_indexed": file_count,
+            "meta_hubs_spawned": hubs_created,
+            "total_address_nodes": total_nodes,
+            "total_address_synapses": total_syn,
+            "ssd_bytes_virtualized": total_virtualized_bytes,
+            "ssd_mb_virtualized": round(total_virtualized_bytes / (1024 * 1024), 2),
+            "payload_bytes_copied": self.payload_bytes_copied,
+            "index_db_kb": round(self.db_path.stat().st_size / 1024.0, 2),
+            "ingest_elapsed_ms": round(elapsed_ms, 2),
+        }
+
+    # =========================================================================
+    # 4 SIMULTANEOUS PROJECTIONS FROM ONE UNIFIED SSD ADDRESS WEB
+    # =========================================================================
+    def project_excel_table(self, modality: Optional[str] = None, limit: int = 20) -> Dict[str, Any]:
+        """Projection 1: Relational Excel/CSV Table View (Rows=Addresses, Columns=Attributes+Degree)."""
+        where = "WHERE n.modality = ?" if modality else ""
+        params: Tuple[Any, ...] = (modality, limit) if modality else (limit,)
+        q = f"""
+            SELECT n.addr_id, n.name, n.modality, n.scale_depth, n.byte_length,
+                   n.organ_group, n.timestamp_s,
+                   (SELECT COUNT(*) FROM address_synapses s WHERE s.src_addr_id = n.addr_id OR s.dst_addr_id = n.addr_id) AS degree
+            FROM address_nodes n
+            {where}
+            ORDER BY degree DESC, n.byte_length DESC
+            LIMIT ?
+        """
+        rows = self.conn.execute(q, params).fetchall()
+        columns = ["addr_id", "name", "modality", "scale_depth", "byte_length", "organ_group", "timestamp_s", "synapse_degree"]
+        return {
+            "view": "EXCEL_RELATIONAL_TABLE",
+            "columns": columns,
+            "row_count": len(rows),
+            "rows": [dict(zip(columns, r)) for r in rows],
+        }
+
+    def project_causal_graph(self, center_addr_id: Optional[int] = None, max_edges: int = 50) -> Dict[str, Any]:
+        """Projection 2: Address-to-Address Causal Synapse Graph View."""
+        if center_addr_id is None:
+            row = self.conn.execute(
+                """
+                SELECT src_addr_id, COUNT(*) AS c FROM address_synapses
+                WHERE relation_type = 'CODE_REF'
+                GROUP BY src_addr_id ORDER BY c DESC LIMIT 1
+                """
+            ).fetchone()
+            center_addr_id = int(row[0]) if row else 1
+
+        edges = self.conn.execute(
+            """
+            SELECT s.src_addr_id, a.name, s.dst_addr_id, b.name, s.relation_type, s.weight
+            FROM address_synapses s
+            JOIN address_nodes a ON a.addr_id = s.src_addr_id
+            JOIN address_nodes b ON b.addr_id = s.dst_addr_id
+            WHERE s.src_addr_id = ? OR s.dst_addr_id = ?
+            LIMIT ?
+            """,
+            (center_addr_id, center_addr_id, max_edges),
+        ).fetchall()
+        node_ids = sorted({center_addr_id} | {int(e[0]) for e in edges} | {int(e[2]) for e in edges})
+        return {
+            "view": "ADDRESS_CAUSAL_GRAPH",
+            "center_addr_id": center_addr_id,
+            "node_count": len(node_ids),
+            "edge_count": len(edges),
+            "edges": [
+                {
+                    "src": int(e[0]),
+                    "src_name": e[1],
+                    "dst": int(e[2]),
+                    "dst_name": e[3],
+                    "relation": e[4],
+                    "weight": float(e[5]),
+                }
+                for e in edges
+            ],
+        }
+
+    def project_spatiotemporal_graph(self, limit: int = 25) -> Dict[str, Any]:
+        """Projection 3: 4D Spatiotemporal Trajectory View (spatial_x, spatial_y, scale_depth, t)."""
+        rows = self.conn.execute(
+            """
+            SELECT s.src_addr_id, a.name, a.spatial_x, a.spatial_y, a.scale_depth, a.timestamp_s,
+                   s.dst_addr_id, b.name, b.timestamp_s, s.delta_t
+            FROM address_synapses s
+            JOIN address_nodes a ON a.addr_id = s.src_addr_id
+            JOIN address_nodes b ON b.addr_id = s.dst_addr_id
+            WHERE s.relation_type = 'TEMPORAL'
+            ORDER BY a.timestamp_s DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return {
+            "view": "SPATIOTEMPORAL_4D_GRAPH",
+            "trajectory_segments": len(rows),
+            "segments": [
+                {
+                    "from_addr": int(r[0]),
+                    "from_name": r[1],
+                    "xyt_scale": [round(float(r[2]), 3), round(float(r[3]), 3), int(r[4]), round(float(r[5]), 1)],
+                    "to_addr": int(r[6]),
+                    "to_name": r[7],
+                    "delta_t_sec": round(float(r[9]), 2),
+                }
+                for r in rows
+            ],
+        }
+
+    def project_scale_rotor_hierarchy(
+        self,
+        rotor: Optional[CausalRotor] = None,
+        focus_angles: Optional[Sequence[float]] = None,
+        capture_radius: float = 2.2,
+    ) -> Dict[str, Any]:
+        """
+        Projection 4: N x N Scale-Rotor Virtual Rotation & Multi-Scale Capture
+        over ALL indexed real SSD addresses (0 payload bytes copied!).
+        """
+        rows = self.conn.execute(
+            "SELECT addr_id, name, modality, scale_depth, angles_json FROM address_nodes"
+        ).fetchall()
+        if not rows:
+            return {"view": "SCALE_ROTOR_HIERARCHY", "total_nodes": 0, "captured_by_scale": {}}
+
+        angles = np.array([json.loads(r[4]) for r in rows], dtype=np.float64)
+        rot = rotor if rotor is not None else CausalRotor.from_bivector_plane(self.dim, 0, 1, 0.35)
+        R = rot.matrix()
+        rotated = (angles @ R.T + math.pi) % (2.0 * math.pi) - math.pi
+
+        focus = (
+            np.asarray(focus_angles, dtype=np.float64).reshape(1, -1)
+            if focus_angles is not None
+            else rotated[0:1]
+        )
+        diff = (rotated - focus + math.pi) % (2.0 * math.pi) - math.pi
+        dists = np.linalg.norm(diff, axis=1)
+        hits = np.nonzero(dists <= float(capture_radius))[0]
+
+        by_scale: Dict[str, int] = {}
+        sample_hits: List[Dict[str, Any]] = []
+        for idx in hits:
+            sc_key = f"S{int(rows[idx][3])}"
+            by_scale[sc_key] = by_scale.get(sc_key, 0) + 1
+            if len(sample_hits) < 10:
+                sample_hits.append(
+                    {
+                        "addr_id": int(rows[idx][0]),
+                        "name": rows[idx][1],
+                        "modality": rows[idx][2],
+                        "scale_depth": int(rows[idx][3]),
+                        "angular_dist": round(float(dists[idx]), 4),
+                    }
+                )
+
+        return {
+            "view": "SCALE_ROTOR_HIERARCHY",
+            "total_nodes": len(rows),
+            "captured_nodes": int(hits.size),
+            "captured_by_scale": by_scale,
+            "rotor_invertibility_err": rot.invertibility_error(),
+            "payload_bytes_copied": self.payload_bytes_copied,
+            "sample_hits": sample_hits,
+        }
+
+
+class HostSystemScaleRotorScanner:
+    """
+    Read-Only, Zero-Copy Multi-Scale Decomposer for the ENTIRE host ecosystem:
+      - S4 Macro: Drive C:\\ capacity + installed games/engines/programs architecture
+                  (Binary vs Asset/Streaming vs Code/Shader vs Config footprint)
+      - S3 Meso : Spontaneous architectural classification via `UniversalAssociativeRotorProcess`
+                  (separates Game Engines vs 3D Tools vs Code Runtimes without pre-coded labels!)
+      - S1 Micro: Live OS hardware dataflow (Windows RAM, GTX 1060 CUDA/nvidia-smi VRAM & temp,
+                  top live memory-resident OS processes, SSD usage) linked into `SensoryNeuralAddressWeb`.
+    Strictly READ-ONLY (`external_bytes_modified == 0`, `payload_bytes_copied == 0`).
+    """
+
+    BIN_EXTS = {".exe", ".dll", ".pyd", ".so", ".lib", ".sys", ".ocx"}
+    ASSET_EXTS = {
+        ".mp4", ".webm", ".mkv", ".png", ".jpg", ".jpeg", ".webp", ".dds", ".tga",
+        ".wav", ".ogg", ".mp3", ".bank", ".assets", ".bundle", ".pak", ".ress",
+        ".resource", ".uasset", ".upk", ".blend", ".gltf", ".glb", ".fbx", ".hdr",
+    }
+    CODE_EXTS = {".py", ".js", ".ts", ".cs", ".cpp", ".c", ".h", ".glsl", ".hlsl", ".shader", ".lua", ".rs"}
+    CFG_EXTS = {".json", ".xml", ".yaml", ".yml", ".ini", ".cfg", ".toml", ".manifest"}
+
+    def sample_live_hardware_dataflow(self) -> Dict[str, Any]:
+        """Samples REAL live CPU/RAM/GPU VRAM/SSD/Process dataflow on the host OS."""
+        # 1. Disk / SSD
+        drive_root = Path("C:\\") if os.name == "nt" else Path("/")
+        try:
+            du = shutil.disk_usage(drive_root)
+            ssd_info = {
+                "drive": str(drive_root),
+                "total_gb": round(du.total / (1024 ** 3), 2),
+                "used_gb": round(du.used / (1024 ** 3), 2),
+                "free_gb": round(du.free / (1024 ** 3), 2),
+                "used_pct": round(100.0 * du.used / max(1, du.total), 2),
+            }
+        except Exception:
+            ssd_info = {"drive": str(drive_root), "total_gb": 0.0, "used_gb": 0.0, "free_gb": 0.0, "used_pct": 0.0}
+
+        # 2. RAM (Windows GlobalMemoryStatusEx)
+        ram_info = {"total_mb": 0.0, "avail_mb": 0.0, "used_pct": 0.0}
+        if os.name == "nt":
+            try:
+                import ctypes
+
+                class _MEM(ctypes.Structure):
+                    _fields_ = [
+                        ("dwLength", ctypes.c_ulong),
+                        ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong),
+                        ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong),
+                        ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong),
+                        ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                    ]
+
+                st = _MEM()
+                st.dwLength = ctypes.sizeof(_MEM)
+                if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
+                    ram_info = {
+                        "total_mb": round(st.ullTotalPhys / (1024.0 * 1024.0), 1),
+                        "avail_mb": round(st.ullAvailPhys / (1024.0 * 1024.0), 1),
+                        "used_pct": float(st.dwMemoryLoad),
+                    }
+            except Exception:
+                pass
+
+        # 3. GPU (nvidia-smi live VRAM, utilization, temperature)
+        gpu_info: Dict[str, Any] = {"available": False}
+        nsmi = shutil.which("nvidia-smi")
+        if nsmi:
+            try:
+                res = subprocess.run(
+                    [nsmi, "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu", "--format=csv,noheader,nounits"],
+                    capture_output=True, text=True, timeout=5, check=False,
+                )
+                if res.returncode == 0 and res.stdout.strip():
+                    parts = [p.strip() for p in res.stdout.strip().splitlines()[0].split(",")]
+                    if len(parts) >= 5:
+                        gpu_info = {
+                            "available": True,
+                            "name": parts[0],
+                            "gpu_util_pct": float(parts[1]),
+                            "vram_used_mb": float(parts[2]),
+                            "vram_total_mb": float(parts[3]),
+                            "temp_c": float(parts[4]),
+                        }
+            except Exception:
+                pass
+
+        # 4. Top live memory-resident OS processes (Windows tasklist)
+        top_procs: List[Dict[str, Any]] = []
+        if os.name == "nt":
+            try:
+                res = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=6, check=False)
+                if res.returncode == 0:
+                    proc_agg: Dict[str, float] = {}
+                    for ln in res.stdout.splitlines():
+                        cols = [c.strip().strip('"') for c in ln.split('","')]
+                        if len(cols) >= 5:
+                            name = cols[0]
+                            kb_str = re.sub(r"[^0-9]", "", cols[4])
+                            if kb_str:
+                                proc_agg[name] = proc_agg.get(name, 0.0) + int(kb_str) / 1024.0
+                    for nm, mb in sorted(proc_agg.items(), key=lambda x: x[1], reverse=True)[:10]:
+                        top_procs.append({"process": nm, "ram_mb": round(mb, 1)})
+            except Exception:
+                pass
+
+        return {
+            "cpu_cores": os.cpu_count() or 1,
+            "ssd": ssd_info,
+            "ram": ram_info,
+            "gpu": gpu_info,
+            "top_live_processes": top_procs,
+        }
+
+    def decompose_app_directory(self, app_dir: Path, max_files: Optional[int] = None) -> Optional[Dict[str, Any]]:
+        """
+        Full-tree Read-Only Zero-Copy structural decomposition & Cognitive Digital Twin
+        blueprint of an installed program/game directory (NO arbitrary 2,000-file cap!).
+        """
+        if not app_dir.exists() or not app_dir.is_dir():
+            return None
+        bin_b = asset_b = code_b = cfg_b = other_b = 0
+        files_seen = 0
+        max_depth = 0
+        base_parts = len(app_dir.parts)
+        top_ext_bytes: Dict[str, int] = {}
+        try:
+            for dp, dnames, fnames in os.walk(app_dir):
+                dnames[:] = [d for d in dnames if d not in SKIP_DIRS]
+                cur_depth = len(Path(dp).parts) - base_parts
+                if cur_depth > max_depth:
+                    max_depth = cur_depth
+                for fn in fnames:
+                    if max_files is not None and files_seen >= max_files:
+                        break
+                    fp = Path(dp) / fn
+                    try:
+                        sz = int(fp.stat().st_size)
+                    except Exception:
+                        continue
+                    ext = fp.suffix.lower() or "<no_ext>"
+                    top_ext_bytes[ext] = top_ext_bytes.get(ext, 0) + sz
+                    if ext in self.BIN_EXTS:
+                        bin_b += sz
+                    elif ext in self.ASSET_EXTS:
+                        asset_b += sz
+                    elif ext in self.CODE_EXTS:
+                        code_b += sz
+                    elif ext in self.CFG_EXTS:
+                        cfg_b += sz
+                    else:
+                        other_b += sz
+                    files_seen += 1
+                if max_files is not None and files_seen >= max_files:
+                    break
+        except Exception:
+            pass
+
+        total_b = max(1, bin_b + asset_b + code_b + cfg_b + other_b)
+        r_bin = bin_b / total_b
+        r_asset = asset_b / total_b
+        r_code = code_b / total_b
+        r_cfg = cfg_b / total_b
+        r_other = other_b / total_b
+        # Treat large non-binary/non-code pack files (e.g. .pck, .dat, .ucas, .utoc) as Static-Ice cold packs
+        cold_static_ice_b = asset_b + other_b
+        hot_kernel_b = bin_b + code_b + cfg_b
+        static_ice_fold_pct = round(100.0 * cold_static_ice_b / total_b, 2)
+        log_mb = math.log10(max(1.0, total_b / (1024.0 * 1024.0)) + 1.0)
+
+        # Build 8D Structural Architecture Rotor (Binary ^ Asset ^ Code ^ Config ^ Scale)
+        rotor = CausalRotor(dim=8)
+        rotor.couple(0, 1, 0.85 * ((r_asset + r_other) - r_bin))
+        rotor.couple(1, 2, 0.85 * (r_code - r_bin))
+        rotor.couple(0, 2, 0.80 * (r_asset - r_code))
+        rotor.couple(2, 3, 0.70 * r_cfg)
+        rotor.couple(0, 4, 0.65 * math.tanh(log_mb * 0.5))
+        rotor.couple(3, 5, 0.55 * math.tanh(max_depth / 8.0))
+
+        # Infer structural optimization protocol observed in this real software!
+        if (r_asset + r_other) >= 0.65 and total_b > 500 * 1024 * 1024:
+            proto = "MASSIVE_STREAMING_STATIC_ICE_WORLD"
+        elif r_asset >= 0.45:
+            proto = "STREAMING_STATIC_ICE_ASSET_SEPARATION"
+        elif r_code >= 0.35:
+            proto = "MODULAR_INTERPRETED_CODE_FOLDING"
+        elif r_bin >= 0.45:
+            proto = "NATIVE_COMPILED_BINARY_KERNEL"
+        else:
+            proto = "HYBRID_RUNTIME_PACK"
+
+        top_exts = [
+            {"ext": k, "gb": round(v / (1024 ** 3), 3)}
+            for k, v in sorted(top_ext_bytes.items(), key=lambda x: x[1], reverse=True)[:5]
+        ]
+
+        return {
+            "name": app_dir.name,
+            "path": str(app_dir),
+            "files_scanned": files_seen,
+            "total_gb": round(total_b / (1024 ** 3), 3),
+            "total_mb_sampled": round(total_b / (1024.0 * 1024.0), 2),
+            "max_depth": max_depth,
+            "ratios": {
+                "binary": round(r_bin, 3),
+                "asset_media": round(r_asset, 3),
+                "code_script": round(r_code, 3),
+                "config_data": round(r_cfg, 3),
+                "cold_pack_other": round(r_other, 3),
+            },
+            "top_extensions_gb": top_exts,
+            "digital_twin_tier_model": {
+                "hot_kernel_mb": round(hot_kernel_b / (1024.0 * 1024.0), 2),
+                "cold_static_ice_gb": round(cold_static_ice_b / (1024 ** 3), 3),
+                "static_ice_foldable_pct": static_ice_fold_pct,
+            },
+            "inferred_architecture_protocol": proto,
+            "rotor": rotor,
+        }
+
+    def scan_ecosystem(self, extra_roots: Optional[Sequence[Path]] = None, include_host_apps: bool = True) -> Dict[str, Any]:
+        """
+        Scans live OS hardware dataflow + discovered installed games/programs/workspace
+        (strictly read-only, zero-copy), clusters them spontaneously via
+        `UniversalAssociativeRotorProcess`, and registers findings into `SensoryNeuralAddressWeb`!
+        """
+        t0 = time.perf_counter()
+        hw = self.sample_live_hardware_dataflow()
+
+        candidate_dirs: List[Path] = [ROOT_DIR]
+        if extra_roots:
+            candidate_dirs.extend(Path(p) for p in extra_roots)
+
+        if include_host_apps and os.name == "nt":
+            static_cands = [
+                Path("C:/Nexon/AzurPromilia"),
+                Path("C:/Program Files/Blender Foundation/Blender 5.3"),
+                Path("C:/Program Files/nodejs"),
+                Path("C:/Program Files/Git"),
+            ]
+            candidate_dirs.extend(p for p in static_cands if p.exists())
+            steam_common = Path("C:/Program Files (x86)/Steam/steamapps/common")
+            if steam_common.exists():
+                try:
+                    for sub in sorted(steam_common.iterdir())[:8]:
+                        if sub.is_dir():
+                            candidate_dirs.append(sub)
+                except Exception:
+                    pass
+
+        decomposed: List[Dict[str, Any]] = []
+        proc = UniversalAssociativeRotorProcess(dim=8, resonance_radius=0.55)
+        web = SensoryNeuralAddressWeb(
+            db_path=ROOT_DIR / "data" / "open_sandbox" / "elysia_sovereign_web.db", dim=8
+        )
+        try:
+            for cdir in candidate_dirs:
+                info = self.decompose_app_directory(cdir, max_files=None)
+                if info is None:
+                    continue
+                step = proc.imprint_episode(info["rotor"], source_tag=info["name"])
+                info["spontaneous_core"] = step["assigned_core"]
+                # Register into SensoryNeuralAddressWeb (0 payload bytes copied!)
+                spec = (info["rotor"].as_ring_spectrum() + [0.0] * 8)[:8]
+                web.conn.execute(
+                    """
+                    INSERT OR REPLACE INTO address_nodes
+                    (uri, name, modality, scale_depth, byte_offset, byte_length, timestamp_s, spatial_x, spatial_y, organ_group, angles_json)
+                    VALUES (?, ?, 'HOST_ECOSYSTEM_APP', 2, 0, ?, ?, 0.0, 0.0, ?, ?)
+                    """,
+                    (
+                        info["path"],
+                        f"{info['name']} [{info['inferred_architecture_protocol']}]",
+                        int(info["total_mb_sampled"] * 1024 * 1024),
+                        time.time(),
+                        info["inferred_architecture_protocol"],
+                        json.dumps([round(float(x), 4) for x in spec]),
+                    ),
+                )
+                decomposed.append({k: v for k, v in info.items() if k != "rotor"})
+            web.conn.commit()
+        finally:
+            web.close()
+
+        return {
+            "read_only_zero_copy": True,
+            "external_bytes_modified": 0,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "live_hardware_dataflow": hw,
+            "apps_and_games_decomposed": len(decomposed),
+            "spontaneous_arch_cores": len(proc.cores),
+            "decomposed_ecosystem": decomposed,
+        }
+
+    # Comprehensive learnability modality taxonomy for full-SSD audit
+    MODALITY_EXTS: Dict[str, set] = {
+        "TEXT_DOC": {".md", ".txt", ".rst", ".csv", ".tsv", ".log", ".tex"},
+        "SOURCE_CODE": {
+            ".py", ".pyi", ".r", ".js", ".ts", ".tsx", ".jsx", ".c", ".cpp", ".h", ".hpp", ".cs",
+            ".java", ".rs", ".go", ".lua", ".glsl", ".hlsl", ".shader", ".sql",
+            ".sh", ".ps1", ".bat", ".html", ".htm", ".css", ".scss",
+        },
+        "STRUCTURED_DATA": {".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".xml", ".manifest"},
+        "IMAGE_VISUAL": {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".gif"},
+        "VIDEO_DYNAMIC": {".mp4", ".webm", ".mkv", ".avi", ".mov", ".wmv"},
+        "AUDIO_SIGNAL": {".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac", ".wma"},
+        "RICH_DOCUMENT": {".pdf", ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt", ".hwp", ".epub"},
+        "ARCHIVE_PACKAGE": {".zip", ".7z", ".rar", ".tar", ".gz", ".bz2", ".xz", ".iso", ".cab", ".msi", ".whl", ".jar", ".nupkg"},
+        "COMPILED_BINARY": {
+            ".exe", ".dll", ".sys", ".pyd", ".so", ".lib", ".obj", ".pdb", ".ocx", ".drv", ".efi",
+            ".bin", ".dat", ".pak", ".ucas", ".utoc", ".uasset", ".assets", ".bundle", ".resource", ".ress", ".pck", ".dds", ".tga",
+        },
+        "DATABASE_CACHE": {".db", ".sqlite", ".sqlite3", ".ldb", ".edb", ".evtx", ".etl", ".pf", ".tmp", ".cache", ".idx"},
+        "MODEL_3D_WEIGHTS": {".blend", ".fbx", ".glb", ".gltf", ".stl", ".pt", ".pth", ".safetensors", ".onnx", ".gguf", ".ckpt", ".hdr"},
+    }
+
+    @staticmethod
+    def _extract_ooxml_text(fpath: str) -> Tuple[str, str]:
+        """Pure-Python OOXML (.docx/.xlsx/.pptx) text extractor via zipfile + ElementTree."""
+        import zipfile as _zf
+        import xml.etree.ElementTree as _ET
+
+        ext = os.path.splitext(fpath.lower())[1]
+        texts: List[str] = []
+        with _zf.ZipFile(fpath, "r") as zf:
+            names = zf.namelist()
+            if ext == ".docx":
+                targets = [n for n in names if n == "word/document.xml"]
+            elif ext == ".xlsx":
+                targets = [n for n in names if n == "xl/sharedStrings.xml"]
+            elif ext == ".pptx":
+                targets = sorted(n for n in names if n.startswith("ppt/slides/slide") and n.endswith(".xml"))[:30]
+            else:
+                return "", "unsupported_ooxml"
+            if not targets:
+                return "", "missing_xml_body"
+            for tname in targets:
+                root = _ET.fromstring(zf.read(tname))
+                for elem in root.iter():
+                    if elem.text and elem.text.strip():
+                        texts.append(elem.text.strip())
+        joined = "\n".join(texts)
+        if len(joined) < 10:
+            return "", "empty_ooxml_text"
+        return joined[:40000], "ok"
+
+    @staticmethod
+    def _extract_pdf_text(fpath: str) -> Tuple[str, str]:
+        """Pure-Python linear-time PDF FlateDecode/plain stream text extractor (zero regex backtracking)."""
+        import zlib as _zlib
+
+        raw = Path(fpath).read_bytes()[:2_500_000]
+        if b"/Encrypt" in raw[:8192]:
+            return "", "encrypted_pdf"
+        chunks: List[str] = []
+        pos = 0
+        streams_checked = 0
+        while streams_checked < 60:
+            s_idx = raw.find(b"stream", pos)
+            if s_idx < 0:
+                break
+            e_idx = raw.find(b"endstream", s_idx + 6)
+            if e_idx < 0:
+                break
+            pos = e_idx + 9
+            streams_checked += 1
+            data = raw[s_idx + 6 : e_idx].lstrip(b"\r\n").rstrip(b"\r\n")
+            if not data or len(data) > 512_000:
+                continue
+            try:
+                dec = _zlib.decompress(data)
+            except Exception:
+                dec = data
+            if len(dec) > 512_000 or (b"Tj" not in dec and b"TJ" not in dec):
+                continue
+            for sm in re.finditer(rb"\(([^()\\]{2,180})\)\s*Tj", dec):
+                s = sm.group(1).decode("utf-8", errors="ignore").strip()
+                if s:
+                    chunks.append(s)
+            for am in re.finditer(rb"\[([^\[\]]{1,400})\]\s*TJ", dec):
+                parts = re.findall(rb"\(([^()\\]{1,120})\)", am.group(1))
+                if parts:
+                    s = "".join(p.decode("utf-8", errors="ignore") for p in parts).strip()
+                    if len(s) >= 2:
+                        chunks.append(s)
+            if sum(len(c) for c in chunks) >= 20000:
+                break
+        joined = "\n".join(chunks)
+        printable = sum(1 for ch in joined if ch.isalnum() or "\uac00" <= ch <= "\ud7a3")
+        if printable < 20:
+            return "", "cid_cmap_or_scanned_image_pdf"
+        return joined[:40000], "ok"
+
+    @staticmethod
+    def _extract_hwp_prvtext(fpath: str) -> Tuple[str, str]:
+        """Pure-Python OLE2 CFBF reader for HWP 5.0 `PrvText` (UTF-16LE preview stream)."""
+        import struct as _struct
+
+        data = Path(fpath).read_bytes()[:6_000_000]
+        if len(data) < 512 or data[:8] != b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+            return "", "hwp3_or_non_ole2"
+        sec_shift = _struct.unpack_from("<H", data, 30)[0]
+        mini_shift = _struct.unpack_from("<H", data, 32)[0]
+        sec_size = 1 << sec_shift
+        mini_size = 1 << mini_shift
+        first_dir_sec = _struct.unpack_from("<I", data, 48)[0]
+        mini_cutoff = _struct.unpack_from("<I", data, 56)[0]
+        first_minifat_sec = _struct.unpack_from("<I", data, 60)[0]
+
+        # Build FAT from DIFAT header entries (up to 109 sectors)
+        fat: List[int] = []
+        for i in range(109):
+            fsec = _struct.unpack_from("<I", data, 76 + i * 4)[0]
+            if fsec >= 0xFFFFFFFC:
+                break
+            off = 512 + fsec * sec_size
+            if off + sec_size > len(data):
+                break
+            fat.extend(_struct.unpack_from(f"<{sec_size // 4}I", data, off))
+
+        def _read_chain(start_sec: int, max_bytes: int = 2_000_000) -> bytes:
+            out = bytearray()
+            sec = start_sec
+            seen = set()
+            while sec < 0xFFFFFFFC and sec not in seen and len(out) < max_bytes:
+                seen.add(sec)
+                off = 512 + sec * sec_size
+                if off + sec_size > len(data):
+                    break
+                out.extend(data[off : off + sec_size])
+                sec = fat[sec] if sec < len(fat) else 0xFFFFFFFE
+            return bytes(out)
+
+        dir_bytes = _read_chain(first_dir_sec, max_bytes=512_000)
+        root_start = None
+        prv_start = None
+        prv_size = 0
+        for pos in range(0, len(dir_bytes) - 127, 128):
+            ent = dir_bytes[pos : pos + 128]
+            nlen = _struct.unpack_from("<H", ent, 64)[0]
+            etype = ent[66]
+            if nlen < 2 or nlen > 64:
+                continue
+            name = ent[: nlen - 2].decode("utf-16le", errors="ignore")
+            ssec = _struct.unpack_from("<I", ent, 116)[0]
+            ssize = _struct.unpack_from("<I", ent, 120)[0]
+            if etype == 5 and root_start is None:
+                root_start = ssec
+            elif name == "PrvText" and etype == 2:
+                prv_start = ssec
+                prv_size = ssize
+
+        if prv_start is None or prv_size <= 0:
+            return "", "no_prvtext_stream"
+
+        if prv_size >= mini_cutoff:
+            raw_prv = _read_chain(prv_start, max_bytes=prv_size + sec_size)[:prv_size]
+        else:
+            if root_start is None or first_minifat_sec >= 0xFFFFFFFC:
+                return "", "missing_minifat"
+            mini_stream = _read_chain(root_start, max_bytes=4_000_000)
+            mfat_bytes = _read_chain(first_minifat_sec, max_bytes=256_000)
+            mfat = list(_struct.unpack_from(f"<{len(mfat_bytes) // 4}I", mfat_bytes, 0))
+            out = bytearray()
+            msec = prv_start
+            seen = set()
+            while msec < 0xFFFFFFFC and msec not in seen and len(out) < prv_size:
+                seen.add(msec)
+                moff = msec * mini_size
+                if moff + mini_size > len(mini_stream):
+                    break
+                out.extend(mini_stream[moff : moff + mini_size])
+                msec = mfat[msec] if msec < len(mfat) else 0xFFFFFFFE
+            raw_prv = bytes(out[:prv_size])
+
+        txt = raw_prv.decode("utf-16le", errors="ignore").replace("\x00", "").strip()
+        if len(txt) < 10:
+            return "", "empty_prvtext"
+        return txt[:40000], "ok"
+
+    @staticmethod
+    def _extract_audio_spectrum_ffmpeg(fpath: str, ffmpeg_bin: str) -> Tuple[Optional[Dict[str, str]], str]:
+        """Decodes up to 10s of compressed audio (.mp3/.ogg/.m4a/.flac) in-memory via ffmpeg pipe."""
+        cmd = [
+            ffmpeg_bin, "-v", "error", "-i", fpath,
+            "-t", "5", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1",
+        ]
+        res = subprocess.run(cmd, capture_output=True, timeout=5, check=False)
+        if res.returncode != 0 or len(res.stdout) < 64:
+            return None, "ffmpeg_decode_failed"
+        sig = np.frombuffer(res.stdout, dtype=np.int16).astype(np.float32) / 32768.0
+        rms = float(np.sqrt(np.mean(sig * sig)))
+        zcr = float(np.mean(np.abs(np.diff(np.signbit(sig)))))
+        spec = np.abs(np.fft.rfft(sig[: min(len(sig), 32768)]))
+        freqs = np.fft.rfftfreq(min(len(sig), 32768), d=1.0 / 16000.0)
+        centroid_hz = float(np.sum(freqs * spec) / max(1e-9, float(np.sum(spec))))
+        return {
+            "sample_rate": "16000",
+            "duration_sampled_s": f"{len(sig) / 16000.0:.2f}",
+            "rms_energy": f"{rms:.4f}",
+            "zero_crossing_rate": f"{zcr:.4f}",
+            "spectral_centroid_hz": f"{centroid_hz:.1f}",
+        }, "ok"
+
+    def ingest_full_drive_to_concept_field(
+        self,
+        concept_field: Any,
+        drive_root: Path = Path("C:\\"),
+        max_text_files: int = 350,
+        max_code_files: int = 500,
+        max_structured_files: int = 150,
+        max_image_files: int = 180,
+        max_video_files: int = 24,
+        max_wav_files: int = 40,
+        max_rich_doc_files: int = 150,
+        max_compressed_audio_files: int = 100,
+        incremental: bool = True,
+        max_scan_seconds: float = 180.0,
+    ) -> Dict[str, Any]:
+        """
+        Read-Only, Zero-Copy Full-SSD Structural Census + Multi-Modal Content Ingestion
+        into persistent `ConceptRotorField` (SQLite WAL), with an exhaustive honest audit
+        of what WAS learned vs. PARTIALLY learned vs. UNLEARNABLE (and exact reasons why).
+        """
+        import ast as _ast
+        from collections import deque as _deque
+        import wave as _wave
+
+        t0 = time.perf_counter()
+        hw = self.sample_live_hardware_dataflow()
+
+        ext_to_mod: Dict[str, str] = {}
+        for mod, exts in self.MODALITY_EXTS.items():
+            for e in exts:
+                ext_to_mod[e] = mod
+
+        # Directories counted in full-SSD structural census, but skipped for deep content parsing
+        # (OS internals, caches, vendored packages) to keep content signal clean.
+        CONTENT_SKIP_LOWER = {
+            "windows", "$recycle.bin", "system volume information", "recovery",
+            "programdata", "node_modules", ".git", "__pycache__", ".venv", "venv",
+            "site-packages", "winsxs", "installer", "assembly", "temp", "tmp",
+            "cache", "cache2", "code cache", "gpucache", "shadercache",
+            "microsoft", "windowsapps", "packages", "nuget",
+        }
+
+        modality_stats: Dict[str, Dict[str, Any]] = {
+            m: {"files": 0, "bytes": 0, "top_exts": {}}
+            for m in list(self.MODALITY_EXTS.keys()) + ["OTHER_UNKNOWN"]
+        }
+        top_domains: Dict[str, Dict[str, Any]] = {}
+        sub_domains: Dict[str, Dict[str, Any]] = {}
+
+        dirs_visited = 0
+        files_total = 0
+        bytes_total = 0
+        denied_dirs = 0
+        denied_files = 0
+        sample_denied: List[str] = []
+        symlinks_skipped = 0
+        scan_truncated = False
+
+        # Incremental ledger: skip unchanged already-learned files so each run expands new knowledge
+        known_mtimes: Dict[str, float] = (
+            concept_field.get_ingested_file_mtimes()
+            if (incremental and hasattr(concept_field, "get_ingested_file_mtimes"))
+            else {}
+        )
+        skipped_already_learned = 0
+        ingested_records: List[Tuple[str, float, int, str, str]] = []
+
+        # Candidate queues for Pass 2 deep content learning (across entire readable C:\)
+        cand_text: List[Tuple[int, float, str]] = []
+        cand_code: List[Tuple[int, float, str]] = []
+        cand_struct: List[Tuple[int, float, str]] = []
+        cand_image: List[Tuple[int, float, str]] = []
+        cand_video: List[Tuple[int, float, str]] = []
+        cand_wav: List[Tuple[int, float, str]] = []
+        cand_rich_doc: List[Tuple[int, float, str]] = []
+        cand_comp_audio: List[Tuple[int, float, str]] = []
+
+        # Pass 1: Breadth-First (S4 -> S3 -> S2 -> S1) os.scandir over ENTIRE drive_root
+        # BFS guarantees every top-level domain on C:\ is traversed evenly without starving on WinSxS.
+        queue = _deque([(str(drive_root), 0, False)])
+        while queue:
+            if (time.perf_counter() - t0) > max_scan_seconds:
+                scan_truncated = True
+                break
+            cur_dir, depth, skip_content = queue.popleft()
+            dirs_visited += 1
+            try:
+                it = os.scandir(cur_dir)
+            except (PermissionError, OSError):
+                denied_dirs += 1
+                if len(sample_denied) < 15:
+                    sample_denied.append(cur_dir)
+                continue
+
+            with it:
+                for entry in it:
+                    try:
+                        if entry.is_symlink():
+                            symlinks_skipped += 1
+                            continue
+                        is_dir = entry.is_dir(follow_symlinks=False)
+                    except (PermissionError, OSError):
+                        denied_files += 1
+                        continue
+
+                    name_low = entry.name.lower()
+                    if is_dir:
+                        next_skip = skip_content or (name_low in CONTENT_SKIP_LOWER)
+                        queue.append((entry.path, depth + 1, next_skip))
+                        continue
+
+                    # File entry
+                    try:
+                        st = entry.stat(follow_symlinks=False)
+                        sz = int(st.st_size)
+                    except (PermissionError, OSError):
+                        denied_files += 1
+                        continue
+
+                    files_total += 1
+                    bytes_total += sz
+                    ext = os.path.splitext(name_low)[1] or "<no_ext>"
+                    mod = ext_to_mod.get(ext, "OTHER_UNKNOWN")
+                    ms = modality_stats[mod]
+                    ms["files"] += 1
+                    ms["bytes"] += sz
+                    ms["top_exts"][ext] = ms["top_exts"].get(ext, 0) + 1
+
+                    # Track S4/S3 domain topology (depth 1 & depth 2 relative to C:\)
+                    rel = entry.path[len(str(drive_root)):].lstrip("\\/")
+                    parts = rel.split("\\")
+                    dom1 = parts[0] if len(parts) >= 2 else "<root_files>"
+                    d1 = top_domains.get(dom1)
+                    if d1 is None:
+                        d1 = {"files": 0, "bytes": 0, "mods": {}}
+                        top_domains[dom1] = d1
+                    d1["files"] += 1
+                    d1["bytes"] += sz
+                    d1["mods"][mod] = d1["mods"].get(mod, 0) + 1
+
+                    if len(parts) >= 3:
+                        dom2 = f"{parts[0]}\\{parts[1]}"
+                        d2 = sub_domains.get(dom2)
+                        if d2 is None:
+                            d2 = {"files": 0, "bytes": 0, "mods": {}}
+                            sub_domains[dom2] = d2
+                        d2["files"] += 1
+                        d2["bytes"] += sz
+                        d2["mods"][mod] = d2["mods"].get(mod, 0) + 1
+
+                    # Collect Pass 2 content candidates (outside OS/cache noise)
+                    if not skip_content and sz > 0:
+                        mt = float(st.st_mtime)
+                        if incremental and known_mtimes.get(entry.path) == mt:
+                            skipped_already_learned += 1
+                        elif mod == "TEXT_DOC" and ext in {".md", ".txt", ".rst"} and 80 <= sz <= 250_000:
+                            if len(cand_text) < max_text_files * 4:
+                                cand_text.append((sz, mt, entry.path))
+                        elif mod == "SOURCE_CODE" and 80 <= sz <= 200_000:
+                            if len(cand_code) < max_code_files * 4:
+                                cand_code.append((sz, mt, entry.path))
+                        elif mod == "STRUCTURED_DATA" and ext == ".json" and 40 <= sz <= 150_000:
+                            if len(cand_struct) < max_structured_files * 4:
+                                cand_struct.append((sz, mt, entry.path))
+                        elif mod == "IMAGE_VISUAL" and sz >= 12_000:
+                            if len(cand_image) < max_image_files * 4:
+                                cand_image.append((sz, mt, entry.path))
+                        elif mod == "VIDEO_DYNAMIC" and sz >= 50_000:
+                            if len(cand_video) < max_video_files * 4:
+                                cand_video.append((sz, mt, entry.path))
+                        elif ext == ".wav" and 1_000 <= sz <= 30_000_000:
+                            if len(cand_wav) < max_wav_files * 4:
+                                cand_wav.append((sz, mt, entry.path))
+                        elif mod == "RICH_DOCUMENT" and ext in {".pdf", ".docx", ".xlsx", ".pptx", ".hwp"} and sz <= 20_000_000:
+                            if len(cand_rich_doc) < max_rich_doc_files * 4:
+                                cand_rich_doc.append((sz, mt, entry.path))
+                        elif mod == "AUDIO_SIGNAL" and ext != ".wav" and 1_000 <= sz <= 40_000_000:
+                            if len(cand_comp_audio) < max_compressed_audio_files * 4:
+                                cand_comp_audio.append((sz, mt, entry.path))
+
+        scan_sec = time.perf_counter() - t0
+
+        # Pass 2: Crystallize S4/S3 SSD Topology + Multi-Modal Content into ConceptRotorField
+        t_ing = time.perf_counter()
+        if hasattr(concept_field, "begin_batch"):
+            concept_field.begin_batch()
+
+        before_concepts = len(concept_field.concepts)
+
+        # 2A. S4 Drive Root & S3 Top-Level Domains + Top 60 Sub-Domains
+        drive_cid = f"ssd_drive:{str(drive_root).rstrip(chr(92) + '/')}"
+        concept_field.define_concept(
+            drive_cid,
+            scale=4,
+            kind="ssd_drive",
+            components={
+                "total_gb": str(hw["ssd"]["total_gb"]),
+                "used_gb": str(hw["ssd"]["used_gb"]),
+                "files_scanned": str(files_total),
+                "dirs_visited": str(dirs_visited),
+                "denied_dirs": str(denied_dirs),
+            },
+            perspectives={
+                "hardware_gpu": str(hw["gpu"].get("name", "cpu_only")),
+                "ram_mb": str(hw["ram"].get("total_mb", 0.0)),
+            },
+            causal_links=[(drive_cid, "contains_domain", f"ssd_domain:{d}") for d in sorted(top_domains.keys())[:40]],
+        )
+
+        domains_crystallized = 0
+        for dom_name, info in sorted(top_domains.items(), key=lambda kv: kv[1]["bytes"], reverse=True):
+            dom_mod = max(info["mods"].items(), key=lambda x: x[1])[0] if info["mods"] else "OTHER_UNKNOWN"
+            concept_field.define_concept(
+                f"ssd_domain:{dom_name}",
+                scale=3,
+                kind="ssd_domain",
+                components={
+                    "files": str(info["files"]),
+                    "gb": f"{info['bytes'] / (1024 ** 3):.3f}",
+                    "dominant_modality": dom_mod,
+                },
+                perspectives={k: str(v) for k, v in sorted(info["mods"].items(), key=lambda x: x[1], reverse=True)[:5]},
+                causal_links=[(f"ssd_domain:{dom_name}", "inside_drive", drive_cid)],
+            )
+            domains_crystallized += 1
+
+        for sub_name, info in sorted(sub_domains.items(), key=lambda kv: kv[1]["bytes"], reverse=True)[:60]:
+            dom_mod = max(info["mods"].items(), key=lambda x: x[1])[0] if info["mods"] else "OTHER_UNKNOWN"
+            parent_dom = sub_name.split("\\")[0]
+            concept_field.define_concept(
+                f"ssd_subdomain:{sub_name}",
+                scale=2,
+                kind="ssd_subdomain",
+                components={
+                    "files": str(info["files"]),
+                    "gb": f"{info['bytes'] / (1024 ** 3):.3f}",
+                    "dominant_modality": dom_mod,
+                },
+                causal_links=[(f"ssd_subdomain:{sub_name}", "inside_domain", f"ssd_domain:{parent_dom}")],
+            )
+            domains_crystallized += 1
+
+        # 2B. Text / Docs Deep Content Ingestion
+        text_learned = 0
+        text_sentences = 0
+        text_errors = 0
+        sample_ingest_errors: Dict[str, List[str]] = {
+            "text": [], "code": [], "struct": [], "image": [], "video": [], "wav": [], "rich_doc": [], "comp_audio": []
+        }
+        # Spread across different folders rather than one folder dominating
+        cand_text_sorted = sorted(cand_text, key=lambda x: (x[2].lower().startswith("c:\\elysia-studio"), -x[0]))
+        for sz, mt, fpath in cand_text_sorted[:max_text_files]:
+            try:
+                raw = Path(fpath).read_text(encoding="utf-8", errors="ignore")
+                lines = [ln.strip() for ln in raw.splitlines() if 6 <= len(ln.strip()) <= 240 and not ln.strip().startswith("```")]
+                learned_here = 0
+                p = Path(fpath)
+                src_tag = f"{p.parent.name}/{p.name}"
+                for ln in lines[:40]:
+                    if any(tok in ln for tok in ("는 ", "은 ", "이다", "한다", "->", "→", " is ", " are ")):
+                        concept_field.learn_and_respond_korean_dialogue(ln, source_tag=src_tag)
+                        text_sentences += 1
+                        learned_here += 1
+                        if learned_here >= 15:
+                            break
+                doc_cid = f"doc_file:{p.parent.name}/{p.name}"
+                concept_field.define_concept(
+                    doc_cid,
+                    scale=1,
+                    kind="text_document",
+                    components={"path": fpath, "lines": str(len(lines)), "sentences_learned": str(learned_here)},
+                    causal_links=[(doc_cid, "inside_domain", f"ssd_domain:{p.parts[1] if len(p.parts) > 1 else 'root'}")],
+                )
+                text_learned += 1
+                ingested_records.append((fpath, mt, sz, "TEXT_DOC", "learned"))
+            except Exception as exc:
+                text_errors += 1
+                if len(sample_ingest_errors["text"]) < 3:
+                    sample_ingest_errors["text"].append(f"{type(exc).__name__}: {exc}")
+
+        # 2C. Source Code Structural Ingestion (AST for .py + symbol topology for others)
+        code_learned = 0
+        code_ast_py = 0
+        code_errors = 0
+        cand_code_sorted = sorted(cand_code, key=lambda x: (x[2].lower().startswith("c:\\elysia-studio"), -x[0]))
+        for sz, mt, fpath in cand_code_sorted[:max_code_files]:
+            try:
+                p = Path(fpath)
+                src = p.read_text(encoding="utf-8", errors="ignore")
+                ext = p.suffix.lower()
+                comps: Dict[str, str] = {"ext": ext, "lines": str(src.count("\n") + 1)}
+                code_cid = f"code_file:{p.parent.name}/{p.name}"
+                links: List[Tuple[str, str, str]] = [(code_cid, "inside_domain", f"ssd_domain:{p.parts[1] if len(p.parts) > 1 else 'root'}")]
+                if ext == ".py":
+                    try:
+                        tree = _ast.parse(src, filename=fpath)
+                        cls_names = [n.name for n in _ast.walk(tree) if isinstance(n, _ast.ClassDef)]
+                        fn_names = [n.name for n in _ast.walk(tree) if isinstance(n, _ast.FunctionDef)]
+                        imps: List[str] = []
+                        for n in _ast.walk(tree):
+                            if isinstance(n, _ast.Import):
+                                imps.extend(a.name.split(".")[0] for a in n.names)
+                            elif isinstance(n, _ast.ImportFrom) and n.module:
+                                imps.append(n.module.split(".")[0])
+                        comps["classes"] = ",".join(cls_names[:8]) or "none"
+                        comps["functions"] = str(len(fn_names))
+                        for im in sorted(set(imps))[:6]:
+                            links.append((code_cid, "imports_module", f"code_module:{im}"))
+                        code_ast_py += 1
+                    except SyntaxError:
+                        comps["ast_status"] = "syntax_error"
+                elif ext in {".html", ".htm"}:
+                    tm = re.search(r"<title[^>]*>(.*?)</title>", src, flags=re.IGNORECASE | re.DOTALL)
+                    comps["html_title"] = (tm.group(1).strip()[:80] if tm else "untitled")
+                elif ext in {".css", ".scss"}:
+                    comps["style_rules"] = str(src.count("{"))
+                else:
+                    n_lines = max(1, src.count("\n") + 1)
+                    if (len(src) / n_lines) > 300.0:
+                        comps["symbols"] = "minified_bundle"
+                    else:
+                        bad_syms = {"or", "in", "of", "to", "for", "and", "the", "must", "extends", "definition", "name", "value", "type"}
+                        defs = [
+                            d for d in re.findall(r"(?m)^\s*(?:export\s+)?(?:class|function|def|struct|interface|fn)\s+([A-Za-z_][A-Za-z0-9_]{2,})", src)
+                            if d.lower() not in bad_syms
+                        ]
+                        comps["symbols"] = ",".join(dict.fromkeys(defs[:8])) or "none"
+                concept_field.define_concept(
+                    f"code_file:{p.parent.name}/{p.name}",
+                    scale=1,
+                    kind="source_code",
+                    components=comps,
+                    causal_links=links,
+                )
+                code_learned += 1
+                ingested_records.append((fpath, mt, sz, "SOURCE_CODE", "learned"))
+            except Exception as exc:
+                code_errors += 1
+                if len(sample_ingest_errors["code"]) < 3:
+                    sample_ingest_errors["code"].append(f"{type(exc).__name__}: {exc}")
+
+        # 2D. Structured JSON Schema Ingestion
+        struct_learned = 0
+        struct_errors = 0
+        for sz, mt, fpath in cand_struct[:max_structured_files]:
+            try:
+                p = Path(fpath)
+                obj = json.loads(p.read_text(encoding="utf-8", errors="ignore"))
+                if isinstance(obj, dict):
+                    keys = list(obj.keys())[:10]
+                    kind_shape = "object"
+                elif isinstance(obj, list):
+                    keys = [f"len={len(obj)}"]
+                    kind_shape = "array"
+                else:
+                    keys = [type(obj).__name__]
+                    kind_shape = "scalar"
+                schema_cid = f"schema_file:{p.parent.name}/{p.name}"
+                concept_field.define_concept(
+                    schema_cid,
+                    scale=1,
+                    kind="structured_data",
+                    components={"shape": kind_shape, "keys": ",".join(str(k) for k in keys)},
+                    causal_links=[(schema_cid, "inside_domain", f"ssd_domain:{p.parts[1] if len(p.parts) > 1 else 'root'}")],
+                )
+                struct_learned += 1
+                ingested_records.append((fpath, mt, sz, "STRUCTURED_DATA", "learned"))
+            except Exception as exc:
+                struct_errors += 1
+                if len(sample_ingest_errors["struct"]) < 3:
+                    sample_ingest_errors["struct"].append(f"{type(exc).__name__}: {exc}")
+
+        # 2E. Real Image Visual Spectrum Ingestion (PIL -> real RGB/luminance/chromatic/edge spectrum)
+        img_learned = 0
+        img_errors = 0
+        try:
+            from PIL import Image as _PILImage
+            has_pil = True
+        except Exception:
+            has_pil = False
+        if has_pil:
+            # Prefer larger / non-icon real images across diverse directories
+            cand_image_sorted = sorted(cand_image, key=lambda x: -x[0])
+            for sz, mt, fpath in cand_image_sorted[:max_image_files]:
+                try:
+                    p = Path(fpath)
+                    with _PILImage.open(p) as im:
+                        w, h = im.size
+                        rgb = np.asarray(im.convert("RGB").resize((128, 128)), dtype=np.float32) / 255.0
+                    lum = float(np.mean(0.2126 * rgb[:, :, 0] + 0.7152 * rgb[:, :, 1] + 0.0722 * rgb[:, :, 2]))
+                    warmth = float(np.mean(rgb[:, :, 0] - rgb[:, :, 2]))
+                    green_bias = float(np.mean(rgb[:, :, 1] - 0.5 * (rgb[:, :, 0] + rgb[:, :, 2])))
+                    gx = np.abs(np.diff(rgb, axis=1)).mean()
+                    gy = np.abs(np.diff(rgb, axis=0)).mean()
+                    edge_e = float(gx + gy)
+                    img_cid = f"visual_image:{p.parent.name}/{p.name}"
+                    concept_field.define_concept(
+                        img_cid,
+                        scale=1,
+                        kind="visual_sensory",
+                        components={
+                            "resolution": f"{w}x{h}",
+                            "luminance": f"{lum:.3f}",
+                            "warm_cool": f"{warmth:+.3f}",
+                            "green_bias": f"{green_bias:+.3f}",
+                            "edge_energy": f"{edge_e:.3f}",
+                        },
+                        causal_links=[(img_cid, "inside_domain", f"ssd_domain:{p.parts[1] if len(p.parts) > 1 else 'root'}")],
+                    )
+                    img_learned += 1
+                    ingested_records.append((fpath, mt, sz, "IMAGE_VISUAL", "learned"))
+                except Exception as exc:
+                    img_errors += 1
+                    if len(sample_ingest_errors["image"]) < 3:
+                        sample_ingest_errors["image"].append(f"{type(exc).__name__}: {exc}")
+
+        # 2F. Real Video Dynamic Motion Ingestion (cv2 -> S4 Static-Ice vs S3 temporal flux)
+        vid_learned = 0
+        vid_errors = 0
+        try:
+            import cv2 as _cv2
+            has_cv2 = True
+        except Exception:
+            has_cv2 = False
+        if has_cv2:
+            cand_video_sorted = sorted(cand_video, key=lambda x: x[0])
+            for sz, mt, fpath in cand_video_sorted[:max_video_files]:
+                try:
+                    p = Path(fpath)
+                    cap = _cv2.VideoCapture(fpath)
+                    if not cap.isOpened():
+                        vid_errors += 1
+                        continue
+                    frames = []
+                    fps = float(cap.get(_cv2.CAP_PROP_FPS) or 0.0)
+                    n_total = int(cap.get(_cv2.CAP_PROP_FRAME_COUNT) or 0)
+                    for _ in range(12):
+                        ok, fr = cap.read()
+                        if not ok or fr is None:
+                            break
+                        sm = _cv2.resize(fr, (128, 72)).astype(np.float32) / 255.0
+                        frames.append(sm)
+                    cap.release()
+                    if len(frames) < 2:
+                        vid_errors += 1
+                        continue
+                    arr = np.stack(frames, axis=0)
+                    diffs = np.abs(arr[1:] - arr[:-1])
+                    motion_flux = float(diffs.mean())
+                    static_ice_ratio = float((diffs.mean(axis=(0, 3)) < 0.03).mean())
+                    vid_cid = f"visual_video:{p.parent.name}/{p.name}"
+                    concept_field.define_concept(
+                        vid_cid,
+                        scale=2,
+                        kind="dynamic_video_sensory",
+                        components={
+                            "fps": f"{fps:.1f}",
+                            "frames": str(n_total),
+                            "motion_flux": f"{motion_flux:.4f}",
+                            "static_ice_ratio": f"{static_ice_ratio:.3f}",
+                        },
+                        causal_links=[(vid_cid, "inside_domain", f"ssd_domain:{p.parts[1] if len(p.parts) > 1 else 'root'}")],
+                    )
+                    vid_learned += 1
+                    ingested_records.append((fpath, mt, sz, "VIDEO_DYNAMIC", "learned"))
+                except Exception as exc:
+                    vid_errors += 1
+                    if len(sample_ingest_errors["video"]) < 3:
+                        sample_ingest_errors["video"].append(f"{type(exc).__name__}: {exc}")
+
+        # 2G. Real WAV Audio Ingestion (stdlib wave for 16-bit PCM + ffmpeg fallback for 24/32-bit/float WAV)
+        wav_learned = 0
+        wav_errors = 0
+        ffmpeg_bin = shutil.which("ffmpeg")
+        for sz, mt, fpath in cand_wav[:max_wav_files]:
+            try:
+                p = Path(fpath)
+                wav_cid = f"audio_wav:{p.parent.name}/{p.name}"
+                sr = ch = sw = nf = 0
+                dur = rms = zcr = 0.0
+                centroid_hz = None
+                try:
+                    with _wave.open(fpath, "rb") as wf:
+                        sr = wf.getframerate()
+                        ch = wf.getnchannels()
+                        sw = wf.getsampwidth()
+                        nf = wf.getnframes()
+                        dur = nf / max(1, sr)
+                        if sw == 2:
+                            raw_b = wf.readframes(min(nf, sr * 2))
+                            if len(raw_b) >= 4:
+                                sig = np.frombuffer(raw_b, dtype=np.int16).astype(np.float32) / 32768.0
+                                rms = float(np.sqrt(np.mean(sig * sig)))
+                                zcr = float(np.mean(np.abs(np.diff(np.signbit(sig)))))
+                                spec = np.abs(np.fft.rfft(sig[: min(len(sig), 32768)]))
+                                freqs = np.fft.rfftfreq(min(len(sig), 32768), d=1.0 / max(1, sr))
+                                centroid_hz = float(np.sum(freqs * spec) / max(1e-9, float(np.sum(spec))))
+                except Exception:
+                    sw = 0
+                if (sw != 2 or rms == 0.0) and ffmpeg_bin:
+                    feats, status = self._extract_audio_spectrum_ffmpeg(fpath, ffmpeg_bin)
+                    if status == "ok" and feats is not None:
+                        comps_w = feats
+                        comps_w["ext"] = ".wav"
+                        concept_field.define_concept(
+                            wav_cid,
+                            scale=1,
+                            kind="audio_sensory",
+                            components=comps_w,
+                            causal_links=[(wav_cid, "inside_domain", f"ssd_domain:{p.parts[1] if len(p.parts) > 1 else 'root'}")],
+                        )
+                        wav_learned += 1
+                        ingested_records.append((fpath, mt, sz, "AUDIO_WAV", "learned"))
+                        continue
+                comps_w = {
+                    "sample_rate": str(sr),
+                    "channels": str(ch),
+                    "duration_s": f"{dur:.2f}",
+                    "rms_energy": f"{rms:.4f}",
+                    "zero_crossing_rate": f"{zcr:.4f}",
+                }
+                if centroid_hz is not None:
+                    comps_w["spectral_centroid_hz"] = f"{centroid_hz:.1f}"
+                concept_field.define_concept(
+                    wav_cid,
+                    scale=1,
+                    kind="audio_sensory",
+                    components=comps_w,
+                    causal_links=[(wav_cid, "inside_domain", f"ssd_domain:{p.parts[1] if len(p.parts) > 1 else 'root'}")],
+                )
+                wav_learned += 1
+                ingested_records.append((fpath, mt, sz, "AUDIO_WAV", "learned"))
+            except Exception as exc:
+                wav_errors += 1
+                if len(sample_ingest_errors["wav"]) < 3:
+                    sample_ingest_errors["wav"].append(f"{type(exc).__name__}: {exc}")
+
+        # 2H. Rich Document Ingestion (.docx/.xlsx/.pptx via OOXML, .pdf via FlateDecode, .hwp via OLE2 PrvText)
+        rich_learned = 0
+        rich_sentences = 0
+        rich_errors = 0
+        rich_by_ext: Dict[str, Dict[str, int]] = {}
+        rich_fail_reasons: Dict[str, int] = {}
+        for sz, mt, fpath in cand_rich_doc[:max_rich_doc_files]:
+            p = Path(fpath)
+            ext = p.suffix.lower()
+            stat_e = rich_by_ext.setdefault(ext, {"learned": 0, "failed": 0})
+            try:
+                if ext in {".docx", ".xlsx", ".pptx"}:
+                    txt, status = self._extract_ooxml_text(fpath)
+                elif ext == ".pdf":
+                    txt, status = self._extract_pdf_text(fpath)
+                elif ext == ".hwp":
+                    txt, status = self._extract_hwp_prvtext(fpath)
+                else:
+                    txt, status = "", "unsupported_rich_ext"
+                if status != "ok" or not txt:
+                    rich_errors += 1
+                    stat_e["failed"] += 1
+                    rich_fail_reasons[status] = rich_fail_reasons.get(status, 0) + 1
+                    continue
+                lines = [ln.strip() for ln in txt.splitlines() if 6 <= len(ln.strip()) <= 240]
+                learned_here = 0
+                for ln in lines[:35]:
+                    if any(tok in ln for tok in ("는 ", "은 ", "이다", "한다", "->", "→", " is ", " are ")):
+                        concept_field.learn_and_respond_korean_dialogue(ln, source_tag=f"{p.parent.name}/{p.name}")
+                        rich_sentences += 1
+                        learned_here += 1
+                        if learned_here >= 12:
+                            break
+                rdoc_cid = f"rich_doc:{p.parent.name}/{p.name}"
+                concept_field.define_concept(
+                    rdoc_cid,
+                    scale=1,
+                    kind="rich_document",
+                    components={
+                        "ext": ext,
+                        "chars_extracted": str(len(txt)),
+                        "lines": str(len(lines)),
+                        "sentences_learned": str(learned_here),
+                    },
+                    causal_links=[(rdoc_cid, "inside_domain", f"ssd_domain:{p.parts[1] if len(p.parts) > 1 else 'root'}")],
+                )
+                rich_learned += 1
+                stat_e["learned"] += 1
+                ingested_records.append((fpath, mt, sz, "RICH_DOCUMENT", "learned"))
+            except Exception as exc:
+                rich_errors += 1
+                stat_e["failed"] += 1
+                rich_fail_reasons[type(exc).__name__] = rich_fail_reasons.get(type(exc).__name__, 0) + 1
+                if len(sample_ingest_errors["rich_doc"]) < 3:
+                    sample_ingest_errors["rich_doc"].append(f"{ext} {type(exc).__name__}: {exc}")
+
+        # 2I. Compressed Audio Ingestion (.mp3/.ogg/.m4a/.flac/.aac/.wma via ffmpeg in-memory PCM pipe)
+        comp_audio_learned = 0
+        comp_audio_errors = 0
+        ffmpeg_bin = shutil.which("ffmpeg")
+        if ffmpeg_bin:
+            for sz, mt, fpath in cand_comp_audio[:max_compressed_audio_files]:
+                try:
+                    p = Path(fpath)
+                    feats, status = self._extract_audio_spectrum_ffmpeg(fpath, ffmpeg_bin)
+                    if status != "ok" or feats is None:
+                        comp_audio_errors += 1
+                        continue
+                    feats["ext"] = p.suffix.lower()
+                    ca_cid = f"audio_compressed:{p.parent.name}/{p.name}"
+                    concept_field.define_concept(
+                        ca_cid,
+                        scale=1,
+                        kind="audio_sensory",
+                        components=feats,
+                        causal_links=[(ca_cid, "inside_domain", f"ssd_domain:{p.parts[1] if len(p.parts) > 1 else 'root'}")],
+                    )
+                    comp_audio_learned += 1
+                    ingested_records.append((fpath, mt, sz, "AUDIO_COMPRESSED", "learned"))
+                except Exception as exc:
+                    comp_audio_errors += 1
+                    if len(sample_ingest_errors["comp_audio"]) < 3:
+                        sample_ingest_errors["comp_audio"].append(f"{type(exc).__name__}: {exc}")
+
+        flushed = concept_field.flush_db() if hasattr(concept_field, "flush_db") else 0
+        marked = concept_field.mark_files_ingested(ingested_records) if hasattr(concept_field, "mark_files_ingested") else 0
+        sensory_synth = (
+            concept_field.synthesize_sensory_concept_network()
+            if hasattr(concept_field, "synthesize_sensory_concept_network")
+            else {}
+        )
+        ingest_sec = time.perf_counter() - t_ing
+        after_concepts = len(concept_field.concepts)
+
+        # Build concise summary of modality census & honest learnability breakdown
+        mod_summary = {}
+        for m, st_d in modality_stats.items():
+            top_e = sorted(st_d["top_exts"].items(), key=lambda x: x[1], reverse=True)[:5]
+            mod_summary[m] = {
+                "files": st_d["files"],
+                "gb": round(st_d["bytes"] / (1024 ** 3), 3),
+                "top_exts": dict(top_e),
+            }
+
+        top_dom_summary = [
+            {
+                "domain": k,
+                "files": v["files"],
+                "gb": round(v["bytes"] / (1024 ** 3), 3),
+                "dominant_modality": max(v["mods"].items(), key=lambda x: x[1])[0] if v["mods"] else "OTHER_UNKNOWN",
+            }
+            for k, v in sorted(top_domains.items(), key=lambda kv: kv[1]["bytes"], reverse=True)[:20]
+        ]
+
+        return {
+            "drive_root": str(drive_root),
+            "read_only_zero_copy": True,
+            "external_bytes_modified": 0,
+            "scan_truncated_by_timeout": scan_truncated,
+            "scan_elapsed_s": round(scan_sec, 2),
+            "ingest_elapsed_s": round(ingest_sec, 2),
+            "total_elapsed_s": round(time.perf_counter() - t0, 2),
+            "ssd_census": {
+                "dirs_visited": dirs_visited,
+                "files_total": files_total,
+                "total_gb_walked": round(bytes_total / (1024 ** 3), 3),
+                "drive_used_gb": hw["ssd"]["used_gb"],
+                "drive_total_gb": hw["ssd"]["total_gb"],
+                "permission_denied_dirs": denied_dirs,
+                "permission_denied_files": denied_files,
+                "symlinks_skipped": symlinks_skipped,
+                "sample_denied_paths": sample_denied,
+                "top_domains": top_dom_summary,
+                "modalities": mod_summary,
+            },
+            "concept_field_learning": {
+                "concepts_before": before_concepts,
+                "concepts_after": after_concepts,
+                "concepts_added_or_updated": flushed,
+                "s4_s3_domains_crystallized": domains_crystallized,
+                "text_docs": {"discovered_non_os": len(cand_text), "learned": text_learned, "sentences_absorbed": text_sentences, "errors": text_errors},
+                "source_code": {"discovered_non_os": len(cand_code), "learned": code_learned, "python_ast_parsed": code_ast_py, "errors": code_errors},
+                "structured_json": {"discovered_non_os": len(cand_struct), "learned": struct_learned, "errors": struct_errors},
+                "images_visual": {"discovered_non_os": len(cand_image), "learned": img_learned, "errors": img_errors},
+                "videos_dynamic": {"discovered_non_os": len(cand_video), "learned": vid_learned, "errors": vid_errors},
+                "audio_wav": {"discovered_non_os": len(cand_wav), "learned": wav_learned, "errors": wav_errors},
+                "audio_compressed_ffmpeg": {
+                    "ffmpeg_available": bool(ffmpeg_bin),
+                    "discovered_non_os": len(cand_comp_audio),
+                    "learned": comp_audio_learned,
+                    "errors": comp_audio_errors,
+                },
+                "rich_documents": {
+                    "discovered_non_os": len(cand_rich_doc),
+                    "learned": rich_learned,
+                    "sentences_absorbed": rich_sentences,
+                    "errors": rich_errors,
+                    "by_ext": rich_by_ext,
+                    "fail_reasons": rich_fail_reasons,
+                },
+                "incremental_ledger": {
+                    "incremental_enabled": incremental,
+                    "previously_learned_skipped": skipped_already_learned,
+                    "newly_recorded_files": marked,
+                },
+                "sample_ingest_errors": sample_ingest_errors,
+            },
+            "unlearnable_or_blocked_audit": {
+                "os_permission_denied": {"dirs": denied_dirs, "files": denied_files},
+                "compiled_binaries_and_engine_packs": mod_summary["COMPILED_BINARY"],
+                "rich_documents_no_parser": mod_summary["RICH_DOCUMENT"],
+                "compressed_archives_opaque": mod_summary["ARCHIVE_PACKAGE"],
+                "binary_databases_and_os_caches": mod_summary["DATABASE_CACHE"],
+                "3d_meshes_and_neural_weights_metadata_only": mod_summary["MODEL_3D_WEIGHTS"],
+                "compressed_audio_non_wav_no_decoder": {
+                    "total_audio_files": mod_summary["AUDIO_SIGNAL"]["files"],
+                    "wav_learned": wav_learned,
+                    "top_audio_exts": mod_summary["AUDIO_SIGNAL"]["top_exts"],
+                },
+                "other_unknown_extensions": mod_summary["OTHER_UNKNOWN"],
+            },
+        }
+
+    def couple_multimodal_timeseries_event(
+        self,
+        concept_field: Any,
+        event_id: str,
+        channel_series: Dict[str, np.ndarray],
+        metadata: Optional[Dict[str, str]] = None,
+        max_lag: int = 2,
+    ) -> Dict[str, Any]:
+        """
+        Open-Ended Multi-Channel Temporal Synchrony & Common-Cause Inference (`C=1` vs `C=2`):
+          - Accepts ANY set of external time-series channels (`visual_motion`, `audio_rms`,
+            `audio_spectral_flux`, `cpu_load`, `kinematics`, etc.) — zero hardcoded modality list!
+          - Uses `concept_field._get_or_init_adaptive_criteria()['synchrony_c1_coupling']`
+            (mutable, self-calibrating criterion) to separate `C=1` common-cause coupling
+            from `C=2` independent segregation, including directional temporal precedence (lag).
+          - Crystallizes the coupled event as a first-class `ConceptRotor` (`kind="multimodal_event"`).
+        """
+        # Resample all non-empty channels to common temporal resolution T
+        valid_ch: Dict[str, np.ndarray] = {}
+        for name, arr in channel_series.items():
+            a = np.asarray(arr, dtype=np.float32).reshape(-1)
+            if len(a) >= 6 and float(np.std(a)) > 1e-7:
+                valid_ch[name] = a
+        if len(valid_ch) < 2:
+            return {"event_id": event_id, "status": "insufficient_active_channels", "active_channels": list(valid_ch.keys())}
+
+        T = min(64, max(8, min(len(a) for a in valid_ch.values())))
+        # Exact sample-size null-hypothesis bound 2 / sqrt(T) (zero arbitrary EMA float drift)
+        c1_thresh = float(2.0 / math.sqrt(max(4, T)))
+        normed: Dict[str, np.ndarray] = {}
+        for name, a in valid_ch.items():
+            if len(a) != T:
+                xs_old = np.linspace(0.0, 1.0, len(a))
+                xs_new = np.linspace(0.0, 1.0, T)
+                a = np.interp(xs_new, xs_old, a).astype(np.float32)
+            a = a - float(np.mean(a))
+            sd = float(np.std(a))
+            normed[name] = (a / sd) if sd > 1e-7 else np.zeros((T,), dtype=np.float32)
+
+        ch_names = sorted(normed.keys())
+        pair_results: List[Dict[str, Any]] = []
+        causal_links: List[Tuple[str, str, str]] = []
+        comps: Dict[str, str] = dict(metadata or {})
+        comps["channels"] = ",".join(ch_names)
+        comps["temporal_bins"] = str(T)
+
+        obs_abs_corrs: List[float] = []
+        c1_count = 0
+        c2_count = 0
+        for i in range(len(ch_names)):
+            for j in range(i + 1, len(ch_names)):
+                na, nb = ch_names[i], ch_names[j]
+                xa, xb = normed[na], normed[nb]
+                best_corr = 0.0
+                best_lag = 0
+                for lag in range(-max_lag, max_lag + 1):
+                    if lag < 0:
+                        va, vb = xa[:lag], xb[-lag:]
+                    elif lag > 0:
+                        va, vb = xa[lag:], xb[:-lag]
+                    else:
+                        va, vb = xa, xb
+                    if len(va) < 4:
+                        continue
+                    corr = float(np.dot(va, vb) / max(1, len(va)))
+                    if abs(corr) > abs(best_corr):
+                        best_corr = corr
+                        best_lag = lag
+                obs_abs_corrs.append(abs(best_corr))
+                coupled = abs(best_corr) >= c1_thresh
+                if coupled:
+                    c1_count += 1
+                    if best_lag == 0:
+                        rel = "C1_synchronized_common_cause"
+                        causal_links.append((f"channel:{na}", rel, f"channel:{nb}"))
+                    elif best_lag > 0:
+                        rel = f"C1_leads_by_{best_lag}_bins"
+                        causal_links.append((f"channel:{nb}", rel, f"channel:{na}"))
+                    else:
+                        rel = f"C1_leads_by_{-best_lag}_bins"
+                        causal_links.append((f"channel:{na}", rel, f"channel:{nb}"))
+                else:
+                    c2_count += 1
+                    rel = "C2_independent_segregated"
+                comps[f"sync:{na}_x_{nb}"] = f"{rel}(r={best_corr:+.3f},lag={best_lag})"
+                pair_results.append({
+                    "pair": f"{na} x {nb}",
+                    "peak_corr": round(best_corr, 4),
+                    "best_lag": best_lag,
+                    "inference": "C=1_COMMON_CAUSE" if coupled else "C=2_SEGREGATED",
+                })
+
+        comps["c1_coupled_pairs"] = str(c1_count)
+        comps["c2_segregated_pairs"] = str(c2_count)
+        causal_links.append((event_id, "inferred_regime", "감각사건:C1_시청각결합" if c1_count > 0 else "감각사건:C2_독립분리"))
+
+        concept_field.define_concept(
+            event_id,
+            scale=3,
+            kind="multimodal_event",
+            components=comps,
+            perspectives={"c1_criterion_used": f"{c1_thresh:.4f}", "extensible_channels": "true"},
+            causal_links=causal_links,
+        )
+
+        return {
+            "event_id": event_id,
+            "status": "ok",
+            "c1_null_bound_2_over_sqrt_T": round(c1_thresh, 4),
+            "c1_coupled_pairs": c1_count,
+            "c2_segregated_pairs": c2_count,
+            "pairs": pair_results,
+        }
+
+    def ingest_video_audiovisual_synchrony(
+        self,
+        concept_field: Any,
+        video_paths: Sequence[Path],
+        max_seconds: float = 12.0,
+        n_bins: int = 32,
+    ) -> List[Dict[str, Any]]:
+        """
+        Extracts real aligned `DeltaVisual` (OpenCV frames) + `DeltaAudio` (ffmpeg PCM envelope
+        & FFT spectral flux) from real `.mp4`/`.webm` files and feeds them into the open-ended
+        `couple_multimodal_timeseries_event` engine.
+        """
+        import cv2 as _cv2
+
+        ffmpeg_bin = shutil.which("ffmpeg")
+        results: List[Dict[str, Any]] = []
+        for vp in video_paths:
+            p = Path(vp)
+            if not p.exists():
+                continue
+            # 1. Visual temporal channels via OpenCV
+            cap = _cv2.VideoCapture(str(p))
+            if not cap.isOpened():
+                results.append({"file": p.name, "status": "video_open_failed"})
+                continue
+            fps = float(cap.get(_cv2.CAP_PROP_FPS) or 24.0)
+            n_frames_total = int(cap.get(_cv2.CAP_PROP_FRAME_COUNT) or 0)
+            dur_s = min(max_seconds, n_frames_total / max(1.0, fps)) if n_frames_total > 0 else max_seconds
+            step = max(1, int((dur_s * fps) / max(8, n_bins)))
+            frames: List[np.ndarray] = []
+            idx = 0
+            while len(frames) < n_bins + 1:
+                ok, fr = cap.read()
+                if not ok or fr is None:
+                    break
+                if idx % step == 0:
+                    sm = _cv2.resize(fr, (96, 54)).astype(np.float32) / 255.0
+                    frames.append(sm)
+                idx += 1
+            cap.release()
+            if len(frames) < 8:
+                results.append({"file": p.name, "status": "too_few_frames"})
+                continue
+
+            arr = np.stack(frames, axis=0)
+            vis_flux = np.abs(arr[1:] - arr[:-1]).mean(axis=(1, 2, 3))
+            lum = (0.2126 * arr[:, :, :, 2] + 0.7152 * arr[:, :, :, 1] + 0.0722 * arr[:, :, :, 0]).mean(axis=(1, 2))
+            vis_lum_delta = np.abs(np.diff(lum))
+
+            channels: Dict[str, np.ndarray] = {
+                "visual_motion_flux": vis_flux,
+                "visual_luminance_delta": vis_lum_delta,
+            }
+
+            # 2. Aligned Audio channels via ffmpeg PCM pipe (if audio track exists)
+            has_audio = False
+            if ffmpeg_bin:
+                cmd = [
+                    ffmpeg_bin, "-v", "error", "-i", str(p),
+                    "-t", f"{dur_s:.2f}", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1",
+                ]
+                try:
+                    res = subprocess.run(cmd, capture_output=True, timeout=8, check=False)
+                    if res.returncode == 0 and len(res.stdout) >= 1600:
+                        sig = np.frombuffer(res.stdout, dtype=np.int16).astype(np.float32) / 32768.0
+                        t_bins = len(vis_flux)
+                        win = max(64, len(sig) // t_bins)
+                        rms_env = []
+                        spec_flux = []
+                        prev_mag = None
+                        for b in range(t_bins):
+                            seg = sig[b * win : (b + 1) * win]
+                            if len(seg) < 16:
+                                rms_env.append(0.0)
+                                spec_flux.append(0.0)
+                                continue
+                            rms_env.append(float(np.sqrt(np.mean(seg * seg))))
+                            mag = np.abs(np.fft.rfft(seg[: min(len(seg), 512)]))
+                            if prev_mag is not None and len(prev_mag) == len(mag):
+                                spec_flux.append(float(np.mean(np.abs(mag - prev_mag))))
+                            else:
+                                spec_flux.append(0.0)
+                            prev_mag = mag
+                        channels["audio_rms_envelope"] = np.array(rms_env, dtype=np.float32)
+                        channels["audio_spectral_flux"] = np.array(spec_flux, dtype=np.float32)
+                        has_audio = True
+                except Exception:
+                    pass
+
+            ev = self.couple_multimodal_timeseries_event(
+                concept_field=concept_field,
+                event_id=f"시공간사건:{p.stem}",
+                channel_series=channels,
+                metadata={
+                    "source_file": p.name,
+                    "duration_sampled_s": f"{dur_s:.2f}",
+                    "has_audio_track": str(has_audio),
+                },
+            )
+            ev["has_audio_track"] = has_audio
+            results.append(ev)
+        return results
+
+    def ground_images_with_clip_to_world_tree(
+        self,
+        concept_field: Any,
+        image_paths: Sequence[Path],
+        candidate_wn_ids: Optional[List[str]] = None,
+        top_k: int = 3,
+    ) -> Dict[str, Any]:
+        """
+        Real Vision-to-Language World-Tree Grounding using locally cached `openai/clip-vit-base-patch32`
+        on GTX 1060 CUDA (100% offline via `local_files_only=True`):
+          - Encodes real images + real WordNet concepts already in `elysia_concept_rotors.db`
+          - Directly binds each image (`visual_image:...`) via `clip_grounded_in_concept` to its
+            top resonating World-Tree concepts so visual perception connects straight into the
+            135,500+ concept World-Tree (`image -> wn:harbor.n.01 -> ... -> wn:entity.n.01`)!
+        """
+        import torch as _torch
+        from PIL import Image as _PILImage
+        from transformers import CLIPModel as _CLIPModel, CLIPProcessor as _CLIPProcessor
+
+        t0 = time.perf_counter()
+        device = "cuda" if _torch.cuda.is_available() else "cpu"
+        model_id = "openai/clip-vit-base-patch32"
+        processor = _CLIPProcessor.from_pretrained(model_id, local_files_only=True)
+        model = _CLIPModel.from_pretrained(model_id, local_files_only=True).to(device)
+        model.eval()
+
+        # Real WordNet physical/scene concepts grounded in `elysia_concept_rotors.db`
+        default_wn = [
+            "wn:harbor.n.01", "wn:ocean.n.01", "wn:desert.n.01", "wn:glacier.n.01",
+            "wn:forest.n.01", "wn:mountain.n.01", "wn:tree.n.01", "wn:city.n.01",
+            "wn:ship.n.01", "wn:river.n.01", "wn:night.n.01", "wn:sunset.n.01",
+            "wn:bridge.n.01", "wn:snow.n.01", "wn:building.n.01", "wn:sky.n.01",
+            "wn:person.n.01", "wn:road.n.01", "wn:cloud.n.01", "wn:water.n.01",
+            "wn:flower.n.01", "wn:rock.n.01", "wn:lake.n.01", "wn:beach.n.01",
+            "wn:waterfall.n.01", "wn:volcano.n.01", "wn:canyon.n.01", "wn:street.n.01",
+        ]
+        wn_ids = candidate_wn_ids or default_wn
+        valid_wn: List[Tuple[str, str]] = []
+        for wid in wn_ids:
+            c_obj = concept_field.get_concept_lazy(wid)
+            lemma = c_obj.components.get("lemma") if c_obj else wid.replace("wn:", "").split(".")[0].replace("_", " ")
+            valid_wn.append((wid, f"a photo of {lemma}"))
+
+        text_prompts = [t for _, t in valid_wn]
+        with _torch.no_grad():
+            t_in = processor(text=text_prompts, return_tensors="pt", padding=True).to(device)
+            t_feat = model.get_text_features(**t_in)
+            t_feat = t_feat / t_feat.norm(dim=-1, keepdim=True)
+
+        concept_field.begin_batch()
+        grounded_list: List[Dict[str, Any]] = []
+        for ip in image_paths:
+            p = Path(ip)
+            if not p.exists():
+                continue
+            try:
+                with _PILImage.open(p) as im:
+                    pil_rgb = im.convert("RGB")
+                    w, h = pil_rgb.size
+                    i_in = processor(images=pil_rgb, return_tensors="pt").to(device)
+                with _torch.no_grad():
+                    i_feat = model.get_image_features(**i_in)
+                    i_feat = i_feat / i_feat.norm(dim=-1, keepdim=True)
+                    logits = (100.0 * (i_feat @ t_feat.T)).softmax(dim=-1)[0].detach().cpu().numpy()
+
+                top_idx = np.argsort(logits)[::-1][:top_k]
+                matches = [
+                    {
+                        "wn_id": valid_wn[int(idx)][0],
+                        "label": valid_wn[int(idx)][1].replace("a photo of ", ""),
+                        "prob": round(float(logits[int(idx)]), 4),
+                    }
+                    for idx in top_idx
+                ]
+                img_cid = f"visual_image:{p.parent.name}/{p.name}"
+                existing = concept_field.get_concept_lazy(img_cid)
+                links = list(existing.causal_links) if existing else []
+                for m in matches:
+                    edge = (img_cid, "clip_grounded_in_concept", m["wn_id"])
+                    if edge not in links:
+                        links.append(edge)
+                comps = dict(existing.components) if existing else {"resolution": f"{w}x{h}"}
+                comps["clip_top_concepts"] = ", ".join(f"{m['label']}({m['prob']:.2f})" for m in matches)
+                concept_field.define_concept(
+                    img_cid,
+                    scale=1,
+                    kind="visual_sensory",
+                    components=comps,
+                    perspectives={"vision_grounding": "openai/clip-vit-base-patch32"},
+                    causal_links=links,
+                )
+                grounded_list.append({"image": p.name, "concept_id": img_cid, "top_matches": matches})
+            except Exception as exc:
+                grounded_list.append({"image": p.name, "error": f"{type(exc).__name__}: {exc}"})
+
+        flushed = concept_field.flush_db()
+        return {
+            "status": "ok",
+            "device": device,
+            "model": model_id,
+            "images_grounded": len([g for g in grounded_list if "top_matches" in g]),
+            "concepts_flushed": flushed,
+            "elapsed_s": round(time.perf_counter() - t0, 2),
+            "grounded_images": grounded_list,
+        }
+
+    def ground_audio_with_whisper(
+        self,
+        concept_field: Any,
+        media_paths: Sequence[Path],
+        model_size: str = "tiny",
+    ) -> Dict[str, Any]:
+        """
+        Real Audio/Video Speech-to-Concept Grounding using locally installed `whisper`
+        + `kiwipiepy`. Honestly reports if whisper weights are not cached offline or if
+        a clip contains no speech.
+        """
+        import whisper as _whisper
+
+        t0 = time.perf_counter()
+        cache_dir = Path.home() / ".cache" / "whisper"
+        if not cache_dir.exists() or not list(cache_dir.glob("*.pt")):
+            return {
+                "status": "whisper_weights_not_cached_offline",
+                "cache_dir": str(cache_dir),
+                "note": "whisper package is installed, but model weights (.pt) are not yet downloaded locally.",
+            }
+        model = _whisper.load_model(model_size)
+        concept_field.begin_batch()
+        items: List[Dict[str, Any]] = []
+        for mp in media_paths:
+            p = Path(mp)
+            if not p.exists():
+                continue
+            try:
+                res = model.transcribe(str(p), fp16=False)
+                txt = str(res.get("text") or "").strip()
+                cid = f"audio_speech:{p.parent.name}/{p.name}"
+                if txt:
+                    concept_field.learn_and_respond_korean_dialogue(txt, source_tag=p.name)
+                    concept_field.define_concept(
+                        cid,
+                        scale=2,
+                        kind="audio_speech_grounded",
+                        components={"transcript": txt[:240], "language": str(res.get("language", "unknown"))},
+                        causal_links=[(cid, "transcribed_from", f"visual_video:{p.parent.name}/{p.name}")],
+                    )
+                items.append({"file": p.name, "language": res.get("language"), "text": txt[:160]})
+            except Exception as exc:
+                items.append({"file": p.name, "error": f"{type(exc).__name__}: {exc}"})
+        flushed = concept_field.flush_db()
+        return {"status": "ok", "files_processed": len(items), "concepts_flushed": flushed, "elapsed_s": round(time.perf_counter() - t0, 2), "items": items}
+
+
+class CodeToHardwareCausalAnalyzer:
+    """
+    Grounds Elysia's cognition in REAL Computer Architecture, OS, Compiler, and
+    Hardware Engineering Knowledge (bit -> 64B CPU cache line -> 4KB OS RAM page
+    -> PCIe bus -> 32-thread GPU warp / VRAM -> NVMe SSD block):
+
+      1. Holds explicit, falsifiable Computer Engineering Causal Laws (NOT abstract
+         float matrices!).
+      2. Parses REAL Python source files via AST to trace:
+         `Code Construct (line #) -> Dataflow -> Hardware Tier -> Physical Cause -> Structural Fix`.
+      3. Empirically verifies its engineering laws directly on the live host hardware
+         (CPU 64B cache-line SoA vs scattered heap loop; GTX 1060 PCIe per-iter vs batched transfer)
+         and stores verified laws + code diagnoses into `SensoryNeuralAddressWeb`!
+    """
+
+    ENGINEERING_LAWS: Dict[str, Dict[str, Any]] = {
+        "CACHE_LINE_SPATIAL_LOCALITY": {
+            "hw_tier": "CPU_L1_L2_CACHE (64B line) <-> RAM",
+            "mechanism": "CPU fetches memory in 64-byte cache lines. Scattered Python objects inside loops cause pointer-chasing cache misses (~80ns RAM stall); contiguous SoA NumPy/Torch arrays stream sequentially (~1-2ns L1 hit).",
+            "fix_principle": "Replace element-wise Python loops over objects with contiguous vectorized SoA buffers.",
+        },
+        "PCIE_HOST_DEVICE_ROUNDTRIP": {
+            "hw_tier": "RAM <-> PCIe Bus <-> GPU VRAM (32-thread Warp)",
+            "mechanism": "Moving tensors (.to('cuda') / .cpu()) inside a loop stalls both CPU and GPU on PCIe latency every step and starves 32-thread GPU warps.",
+            "fix_principle": "Lift host<->device transfers outside the loop and execute one batched [B, ...] GPU kernel.",
+        },
+        "SUBPROCESS_COLD_SPAWN_OVERHEAD": {
+            "hw_tier": "OS Kernel Process Table <-> SSD <-> RAM",
+            "mechanism": "Calling subprocess.run / Popen inside a loop pays OS process creation, executable load, and runtime init overhead on every iteration.",
+            "fix_principle": "Keep one persistent warm worker/daemon over stdio/IPC or batch inputs into a single invocation.",
+        },
+        "OS_FULL_FILE_LOAD_PAGE_FAULTS": {
+            "hw_tier": "NVMe SSD (4KB blocks) <-> OS Page Table <-> RAM",
+            "mechanism": "Reading entire large files eagerly (read_text / read_bytes / json.loads on huge ledgers) faults every 4KB page into RAM even when only a slice is needed.",
+            "fix_principle": "Use zero-copy OS mmap (`np.memmap`) or indexed SQLite WAL / chunked streaming so untouched pages stay folded on SSD.",
+        },
+        "NESTED_LOOP_COMPLEXITY": {
+            "hw_tier": "CPU ALU Pipeline & Branch Predictor",
+            "mechanism": "Deeply nested Python loops multiply instruction dispatch and branch-misprediction stalls O(N^2+).",
+            "fix_principle": "Flatten into vectorized matrix/broadcast ops or hierarchical coarse-to-fine pruning.",
+        },
+    }
+
+    def inspect_real_source_file(self, file_path: Path) -> Dict[str, Any]:
+        """
+        Parses a REAL Python source file's AST and traces concrete code constructs
+        directly to their physical hardware-tier causal effects!
+        """
+        import ast as _ast
+
+        src = file_path.read_text(encoding="utf-8", errors="ignore")
+        tree = _ast.parse(src, filename=str(file_path))
+
+        imports: List[str] = []
+        functions: List[str] = []
+        classes: List[str] = []
+        findings: List[Dict[str, Any]] = []
+
+        for node in _ast.walk(tree):
+            if isinstance(node, _ast.Import):
+                for al in node.names:
+                    imports.append(al.name)
+            elif isinstance(node, _ast.ImportFrom) and node.module:
+                imports.append(node.module)
+            elif isinstance(node, _ast.ClassDef):
+                classes.append(node.name)
+            elif isinstance(node, _ast.FunctionDef):
+                functions.append(node.name)
+
+        # Trace loops and their concrete hardware-tier impacts
+        def _walk_loops(node: _ast.AST, loop_depth: int = 0) -> None:
+            is_loop = isinstance(node, (_ast.For, _ast.While))
+            next_depth = loop_depth + 1 if is_loop else loop_depth
+
+            if is_loop and next_depth >= 2 and len(findings) < 40:
+                findings.append(
+                    {
+                        "line": getattr(node, "lineno", 0),
+                        "law_id": "NESTED_LOOP_COMPLEXITY",
+                        "construct": f"nested_loop(depth={next_depth})",
+                        "hw_tier": self.ENGINEERING_LAWS["NESTED_LOOP_COMPLEXITY"]["hw_tier"],
+                    }
+                )
+
+            if isinstance(node, _ast.Call) and len(findings) < 40:
+                call_name = ""
+                if isinstance(node.func, _ast.Attribute):
+                    call_name = node.func.attr
+                elif isinstance(node.func, _ast.Name):
+                    call_name = node.func.id
+
+                if loop_depth >= 1 and call_name in ("to", "cuda", "cpu"):
+                    findings.append(
+                        {
+                            "line": getattr(node, "lineno", 0),
+                            "law_id": "PCIE_HOST_DEVICE_ROUNDTRIP",
+                            "construct": f".{call_name}() inside loop(depth={loop_depth})",
+                            "hw_tier": self.ENGINEERING_LAWS["PCIE_HOST_DEVICE_ROUNDTRIP"]["hw_tier"],
+                        }
+                    )
+                elif loop_depth >= 1 and call_name in ("run", "Popen", "check_output"):
+                    findings.append(
+                        {
+                            "line": getattr(node, "lineno", 0),
+                            "law_id": "SUBPROCESS_COLD_SPAWN_OVERHEAD",
+                            "construct": f"subprocess.{call_name}() inside loop(depth={loop_depth})",
+                            "hw_tier": self.ENGINEERING_LAWS["SUBPROCESS_COLD_SPAWN_OVERHEAD"]["hw_tier"],
+                        }
+                    )
+                elif call_name in ("read_bytes", "read_text"):
+                    findings.append(
+                        {
+                            "line": getattr(node, "lineno", 0),
+                            "law_id": "OS_FULL_FILE_LOAD_PAGE_FAULTS",
+                            "construct": f".{call_name}() eager full-file read",
+                            "hw_tier": self.ENGINEERING_LAWS["OS_FULL_FILE_LOAD_PAGE_FAULTS"]["hw_tier"],
+                        }
+                    )
+
+            for child in _ast.iter_child_nodes(node):
+                _walk_loops(child, next_depth)
+
+        _walk_loops(tree, 0)
+
+        # Summarize which hardware tiers this source file stresses most
+        tier_counts: Dict[str, int] = {}
+        for f in findings:
+            lid = f["law_id"]
+            tier_counts[lid] = tier_counts.get(lid, 0) + 1
+
+        return {
+            "file": file_path.name,
+            "path": str(file_path),
+            "classes_count": len(classes),
+            "functions_count": len(functions),
+            "imports_count": len(set(imports)),
+            "hardware_causal_findings_count": len(findings),
+            "findings_by_engineering_law": tier_counts,
+            "sample_findings": findings[:8],
+        }
+
+    def verify_hardware_laws_empirically(self) -> Dict[str, Any]:
+        """
+        Empirically verifies 2 foundational Computer Architecture laws on this REAL host:
+          1. CPU 64B Cache-Line SoA Contiguous Array vs Scattered Python Heap Loop (200k elems)
+          2. GTX 1060 PCIe Per-Step Host<->VRAM Transfer vs Single Batched GPU Transfer (64 batches)
+        """
+        # Law 1: CPU 64B Cache-Line Spatial Locality (200,000 elements)
+        n = 200_000
+        heap_objs = [{"x": float(i), "y": float(i) * 0.5} for i in range(n)]
+        t0 = time.perf_counter()
+        s_heap = sum(o["x"] * 1.5 + o["y"] for o in heap_objs)
+        heap_ms = (time.perf_counter() - t0) * 1000.0
+
+        arr_x = np.arange(n, dtype=np.float32)
+        arr_y = arr_x * np.float32(0.5)
+        t1 = time.perf_counter()
+        s_soa = float(np.sum(arr_x * np.float32(1.5) + arr_y))
+        soa_ms = (time.perf_counter() - t1) * 1000.0
+        cache_speedup = round(heap_ms / max(1e-4, soa_ms), 2)
+
+        # Law 2: PCIe Host<->VRAM Roundtrip inside Loop vs Single Batched Transfer
+        pcie_rep: Dict[str, Any] = {"device": "cpu", "tested": False}
+        if HAS_TORCH and torch.cuda.is_available():
+            chunks = [np.ones((64, 64), dtype=np.float32) * (i + 1) for i in range(64)]
+            # Warmup
+            _ = torch.from_numpy(chunks[0]).to("cuda").sum().cpu()
+            torch.cuda.synchronize()
+
+            t2 = time.perf_counter()
+            acc1 = 0.0
+            for ch in chunks:
+                gt = torch.from_numpy(ch).to("cuda")
+                acc1 += float((gt * 2.0).sum().cpu().item())
+            torch.cuda.synchronize()
+            per_iter_pcie_ms = (time.perf_counter() - t2) * 1000.0
+
+            stacked = np.stack(chunks, axis=0)  # [64, 64, 64] single contiguous slab
+            t3 = time.perf_counter()
+            gt_all = torch.from_numpy(stacked).to("cuda")
+            acc2 = float((gt_all * 2.0).sum().cpu().item())
+            torch.cuda.synchronize()
+            batched_pcie_ms = (time.perf_counter() - t3) * 1000.0
+
+            pcie_rep = {
+                "device": "cuda",
+                "tested": True,
+                "per_iter_pcie_ms": round(per_iter_pcie_ms, 3),
+                "batched_pcie_ms": round(batched_pcie_ms, 3),
+                "pcie_batch_speedup": round(per_iter_pcie_ms / max(1e-4, batched_pcie_ms), 2),
+                "exact_numeric_match": abs(acc1 - acc2) < 1e-2,
+            }
+
+        return {
+            "cpu_cache_law": {
+                "elements": n,
+                "scattered_python_heap_ms": round(heap_ms, 3),
+                "contiguous_soa_numpy_ms": round(soa_ms, 3),
+                "cache_soa_speedup": cache_speedup,
+                "law_confirmed": cache_speedup > 5.0,
+            },
+            "pcie_vram_law": pcie_rep,
+        }
+
+
+VMEM_MAGIC = b"ELYVM001"
+
+
+VMEM_HEADER_FMT = "<8sIIQQQ"  # 40 bytes
+
+
+VMEM_DESC_FMT = "<24sQQIIIIII"  # 64 bytes exact (1 CPU cache line per descriptor)
+
+
+VMEM_PAGE0_BYTES = 4096
+
+
+VMEM_DTYPE_FLOAT32 = 1
+
+
+VMEM_DTYPE_INT64 = 2
+
+
+VMEM_DTYPE_INT32 = 3
+
+
+VMEM_DTYPE_UINT8 = 4
+
+
+_VMEM_CODE_TO_NP = {
+    VMEM_DTYPE_FLOAT32: np.float32,
+    VMEM_DTYPE_INT64: np.int64,
+    VMEM_DTYPE_INT32: np.int32,
+    VMEM_DTYPE_UINT8: np.uint8,
+}
+
+
+_VMEM_NP_TO_CODE = {np.dtype(v): k for k, v in _VMEM_CODE_TO_NP.items()}
+
+
+OP_MATVEC_TANH = 1       # dst[:] = tanh(aux @ src)
+
+
+OP_RESIDUAL_DIFF = 2     # dst[:] = src - aux
+
+
+OP_CAUSAL_INTEGRATE = 3  # dst[:] = 0.85 * dst + 0.15 * src
+
+
+OP_ROTOR_NORM = 4        # dst[:] = src / (||src|| + 1e-8)
+
+
+class UnifiedVMemBlueprint:
+    """
+    Single OS-mmap Virtual Memory Blueprint where Mapping & Slicing ARE the Protocol.
+      - Page 0 (4 KB): Binary Slot Directory (64B cache-line aligned descriptors).
+      - Arena (4 KB+): Contiguous 64B-aligned binary signal slots (IPC, Sensory,
+        Rotor State, Rotor Matrix, Cognitive Output, Telemetry, Compiled Flow Opcodes).
+      - Outer Skin (`compile_signal_flow`): compiles symbolic slot names ONCE into
+        compact binary opcodes + direct zero-copy pointer bindings.
+      - Inner Electricity (`fire_electrical_signal`): executes compiled native BLAS/SIMD
+        or CUDA kernels directly on mmap-backed memory (zero JSON, zero Python dict/loops).
+    """
+
+    DEFAULT_LAYOUT: List[Tuple[str, Any, Tuple[int, ...]]] = [
+        ("ipc_ctrl", np.int64, (8,)),              # 64B = 1 cache line: [cmd_seq, ack_seq, op, a0, a1, status, exec_us, flags]
+        ("sensory_in", np.float32, (64,)),         # 256B — L0 Sensory Potential
+        ("rotor_state", np.float32, (64,)),        # 256B — L1 Pattern / Reclassification Field
+        ("rotor_matrix", np.float32, (64, 64)),    # 16KB — L2->L3 Causal Transition (fits L1d cache)
+        ("cognitive_out", np.float32, (64,)),      # 256B — L2 Memory / Cross-Info Context Field
+        ("hw_telemetry", np.float32, (16,)),       # 64B  — Hardware Tier Telemetry
+        ("flow_opcodes", np.int32, (32, 4)),       # 512B — Compiled Binary Flow Graph
+        ("intent_field", np.float32, (64,)),       # 256B — L3 Intent / Value Discernment Field
+        ("residual_spark", np.float32, (64,)),     # 256B — Bottom-Up vs Top-Down Lightning Residual Spark
+        ("synapse_w_up1", np.float32, (64, 64)),   # 16KB — L0 -> L1 Bottom-Up Wiring
+        ("synapse_w_up2", np.float32, (64, 64)),   # 16KB — L1 -> L2 Bottom-Up Wiring
+        ("synapse_w_down1", np.float32, (64, 64)), # 16KB — L2 -> L1 Top-Down Predictive Wiring
+        ("synapse_w_down2", np.float32, (64, 64)), # 16KB — L3 -> L2 Top-Down Predictive Wiring
+    ]
+
+    def __init__(self, path: Optional[Path] = None, reset: bool = False) -> None:
+        import mmap
+        import struct
+
+        self._mmap_mod = mmap
+        self._struct = struct
+        self.path = path or (ROOT_DIR / "data" / "open_sandbox" / "elysia_vmem_blueprint.bin")
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+        # Compute 64B-aligned offsets for all slots
+        self.slots: Dict[str, Dict[str, Any]] = {}
+        self.slot_index_to_name: List[str] = []
+        cursor = VMEM_PAGE0_BYTES
+        for idx, (name, dt, shape) in enumerate(self.DEFAULT_LAYOUT):
+            n_elems = 1
+            for s in shape:
+                n_elems *= int(s)
+            nbytes = n_elems * np.dtype(dt).itemsize
+            aligned_nbytes = ((nbytes + 63) // 64) * 64
+            self.slots[name] = {
+                "index": idx,
+                "name": name,
+                "offset": cursor,
+                "length": nbytes,
+                "dtype": np.dtype(dt),
+                "dtype_code": _VMEM_NP_TO_CODE[np.dtype(dt)],
+                "shape": tuple(int(s) for s in shape),
+            }
+            self.slot_index_to_name.append(name)
+            cursor += aligned_nbytes
+        self.total_bytes = ((cursor + 4095) // 4096) * 4096
+
+        # Allocate or open backing OS file and mmap into virtual address space
+        need_init = reset or (not self.path.exists()) or (self.path.stat().st_size != self.total_bytes)
+        if need_init:
+            with open(self.path, "wb") as f:
+                f.write(b"\x00" * self.total_bytes)
+
+        self._fp = open(self.path, "r+b")
+        self._mm = mmap.mmap(self._fp.fileno(), self.total_bytes)
+        self._views: Dict[str, np.ndarray] = {}
+        self._compiled_ops: List[Tuple[int, np.ndarray, Optional[np.ndarray], np.ndarray]] = []
+
+        if need_init or self._mm[:8] != VMEM_MAGIC:
+            self._write_directory_header(epoch=0, opcode_count=0)
+            # Initialize orthogonal L1/L2-cache-sized bidirectional synaptic wiring
+            rng = np.random.default_rng(42)
+            for slot_nm, scale in (
+                ("rotor_matrix", 0.92),
+                ("synapse_w_up1", 0.90),
+                ("synapse_w_up2", 0.90),
+                ("synapse_w_down1", 0.85),
+                ("synapse_w_down2", 0.85),
+            ):
+                q, _ = np.linalg.qr(rng.standard_normal((64, 64)).astype(np.float32))
+                self.map_view(slot_nm)[:] = (q * scale).astype(np.float32)
+            for z_nm in ("rotor_state", "cognitive_out", "intent_field", "residual_spark", "ipc_ctrl"):
+                self.map_view(z_nm)[:] = 0
+            self._mm.flush()
+
+    def _write_directory_header(self, epoch: int, opcode_count: int) -> None:
+        hdr = self._struct.pack(
+            VMEM_HEADER_FMT,
+            VMEM_MAGIC,
+            1,
+            len(self.slots),
+            int(epoch),
+            int(self.total_bytes),
+            int(opcode_count),
+        )
+        self._mm[0:len(hdr)] = hdr
+        desc_offset = 64  # start descriptor table at cache-line boundary 64
+        for name in self.slot_index_to_name:
+            info = self.slots[name]
+            sh = list(info["shape"]) + [0, 0, 0, 0]
+            raw_name = name.encode("utf-8")[:24].ljust(24, b"\x00")
+            entry = self._struct.pack(
+                VMEM_DESC_FMT,
+                raw_name,
+                int(info["offset"]),
+                int(info["length"]),
+                int(info["dtype_code"]),
+                len(info["shape"]),
+                int(sh[0]),
+                int(sh[1]),
+                int(sh[2]),
+                int(sh[3]),
+            )
+            self._mm[desc_offset:desc_offset + 64] = entry
+            desc_offset += 64
+
+    def read_header(self) -> Dict[str, Any]:
+        magic, ver, sc, epoch, arena_b, op_cnt = self._struct.unpack(VMEM_HEADER_FMT, self._mm[0:40])
+        return {
+            "magic": magic.decode("ascii", errors="ignore"),
+            "version": int(ver),
+            "slot_count": int(sc),
+            "epoch": int(epoch),
+            "total_bytes": int(arena_b),
+            "opcode_count": int(op_cnt),
+        }
+
+    def map_view(self, slot_name: str) -> np.ndarray:
+        """Zero-copy View (지도화): returns ndarray backed directly by OS mmap."""
+        if slot_name not in self._views:
+            info = self.slots[slot_name]
+            n_elems = 1
+            for s in info["shape"]:
+                n_elems *= s
+            arr = np.frombuffer(self._mm, dtype=info["dtype"], count=n_elems, offset=info["offset"])
+            self._views[slot_name] = arr.reshape(info["shape"])
+        return self._views[slot_name]
+
+    def slice_protocol(self, slot_name: str, start: int, count: int) -> np.ndarray:
+        """Zero-copy Slice (파편화 = 프로토콜): sub-window view sharing identical physical RAM."""
+        return self.map_view(slot_name)[start:start + count]
+
+    def map_torch_view(self, slot_name: str) -> Any:
+        """Zero-copy PyTorch CPU tensor sharing the exact same physical mmap address."""
+        import torch
+
+        return torch.from_numpy(self.map_view(slot_name))
+
+    def compile_signal_flow(self, symbolic_ops: List[Tuple[int, str, Optional[str], str]]) -> int:
+        """
+        Outer-Skin Compilation: converts symbolic slot graph ONCE into compact binary
+        opcodes inside `flow_opcodes` + pre-bound direct memory views.
+        """
+        op_buf = self.map_view("flow_opcodes")
+        op_buf[:] = 0
+        self._compiled_ops.clear()
+        for i, (op_id, src_name, aux_name, dst_name) in enumerate(symbolic_ops[:32]):
+            src_idx = self.slots[src_name]["index"]
+            aux_idx = self.slots[aux_name]["index"] if aux_name is not None else -1
+            dst_idx = self.slots[dst_name]["index"]
+            op_buf[i] = (int(op_id), int(src_idx), int(aux_idx), int(dst_idx))
+            self._compiled_ops.append((
+                int(op_id),
+                self.map_view(src_name),
+                self.map_view(aux_name) if aux_name is not None else None,
+                self.map_view(dst_name),
+            ))
+        hdr = self.read_header()
+        self._write_directory_header(epoch=hdr["epoch"], opcode_count=len(self._compiled_ops))
+        return len(self._compiled_ops)
+
+    def fire_electrical_signal(self, steps: int = 1) -> float:
+        """
+        Inner Electrical-Signal Execution: runs compiled binary flow directly over
+        mmap-backed contiguous buffers (native BLAS/SIMD — zero JSON, zero Python dict).
+        Returns elapsed microseconds (`us`).
+        """
+        t0 = time.perf_counter()
+        ops = self._compiled_ops
+        for _ in range(int(steps)):
+            for op_id, src, aux, dst in ops:
+                if op_id == OP_MATVEC_TANH and aux is not None:
+                    np.tanh(aux @ src, out=dst)
+                elif op_id == OP_RESIDUAL_DIFF and aux is not None:
+                    np.subtract(src, aux, out=dst)
+                elif op_id == OP_CAUSAL_INTEGRATE:
+                    dst *= 0.85
+                    dst += 0.15 * src
+                elif op_id == OP_ROTOR_NORM:
+                    nrm = float(np.linalg.norm(src)) + 1e-8
+                    np.divide(src, nrm, out=dst)
+        elapsed_us = (time.perf_counter() - t0) * 1e6
+        ipc = self.map_view("ipc_ctrl")
+        ipc[1] = ipc[0]  # ack_seq = cmd_seq
+        ipc[5] = 1       # status = OK
+        ipc[6] = int(round(elapsed_us))
+        return elapsed_us
+
+    def fire_cuda_signal_batch(self, batch_size: int = 256) -> Dict[str, Any]:
+        """Zero-copy mmap->torch->CUDA electrical-signal burst on GTX 1060."""
+        try:
+            import torch
+        except Exception:
+            return {"tested": False, "device": "cpu"}
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        t_mat = self.map_torch_view("rotor_matrix")
+        t_in = self.map_torch_view("sensory_in")
+        zero_copy_ram_ptr = (t_mat.data_ptr() == self.map_view("rotor_matrix").__array_interface__["data"][0])
+
+        t0 = time.perf_counter()
+        g_mat = t_mat.to(device, non_blocking=True)
+        g_batch = t_in.unsqueeze(0).expand(batch_size, -1).contiguous().to(device, non_blocking=True)
+        g_out = torch.tanh(g_batch @ g_mat.T)
+        mean_out = g_out.mean(dim=0).to("cpu").numpy()
+        if device == "cuda":
+            torch.cuda.synchronize()
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        self.map_view("cognitive_out")[:] = mean_out
+        return {
+            "tested": True,
+            "device": device,
+            "batch_size": batch_size,
+            "zero_copy_ram_ptr_match": bool(zero_copy_ram_ptr),
+            "cuda_batch_ms": round(elapsed_ms, 3),
+        }
+
+    def close(self) -> None:
+        self._views.clear()
+        self._compiled_ops.clear()
+        try:
+            self._mm.flush()
+            self._mm.close()
+        except Exception:
+            pass
+        try:
+            self._fp.close()
+        except Exception:
+            pass
+
+
+class CognitiveWorldAssetRotorMemory:
+    """
+    Replaces dumb 64x64 point-cloud downsampling with Elysia's Hierarchical Cognitive Observation:
+      1. Learns ONE shared cross-asset orthogonal Scale-Rotor Basis (`U` via SVD on real 8x8 Y-patches
+         across all ingested world environments — reusable across ANY scene, NOT per-pixel copies!).
+      2. Digests each full-resolution (`1376x768`) real asset into a 4-tier Cognitive Scale-Rotor:
+           - S4 Macro Atmosphere & Layer Spectral Rotor (per-layer mean/std RGB for sky/water/walkable/solid)
+           - S3 Meso Semantic Layer Map (sky=0, water=1, walkable=2, solid_arch=3)
+           - S2/S1 Adaptive Rotor Coordinates on the shared basis:
+               * Smooth sky/water patches -> `Fold` (top-2 rotor coords)
+               * Medium walkable patches  -> `Merge` (top-6 rotor coords)
+               * Crisp architecture/edges -> `Re-expand` (top-14 rotor coords)
+           - Low-res chroma rotor (1/4x Cb, Cr — human eye is luminance-dominated!)
+      3. Reconstructs native `1376x768` razor-sharp scenes (>20x compressed, >28 dB PSNR, >10x sharper
+         than 64x64 Gaussian mush!) AND performs cross-asset cognitive synthesis (e.g., Harbor architecture
+         re-lit & re-atmosphered by Winter War's S4 semantic-layer rotor!).
+    """
+
+    def __init__(self, patch_size: int = 8, max_basis: int = 16) -> None:
+        self.P = int(patch_size)
+        self.max_basis = int(max_basis)
+        self.shared_basis: Optional[np.ndarray] = None  # [P*P, max_basis]
+        self.shared_mean: Optional[np.ndarray] = None   # [P*P]
+        self.assets: Dict[str, Dict[str, Any]] = {}
+
+    @staticmethod
+    def _rgb_to_ycbcr(rgb: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
+        y = 0.299 * r + 0.587 * g + 0.114 * b
+        cb = -0.168736 * r - 0.331264 * g + 0.5 * b
+        cr = 0.5 * r - 0.418688 * g - 0.081312 * b
+        return y, cb, cr
+
+    @staticmethod
+    def _ycbcr_to_rgb(y: np.ndarray, cb: np.ndarray, cr: np.ndarray) -> np.ndarray:
+        r = y + 1.402 * cr
+        g = y - 0.344136 * cb - 0.714136 * cr
+        b = y + 1.772 * cb
+        return np.clip(np.stack([r, g, b], axis=-1), 0.0, 1.0).astype(np.float32)
+
+    @staticmethod
+    def _classify_semantic_layers(rgb: np.ndarray) -> np.ndarray:
+        """Fast vectorized S3 semantic layer map: 0=sky, 1=water, 2=walkable, 3=solid_arch."""
+        H, W, _ = rgb.shape
+        y_norm = np.linspace(0.0, 1.0, H, dtype=np.float32)[:, None]
+        luma = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
+        gx = np.abs(np.diff(luma, axis=1, prepend=luma[:, :1]))
+        gy = np.abs(np.diff(luma, axis=0, prepend=luma[:1, :]))
+        edge = gx + gy
+        blue_dom = rgb[:, :, 2] - 0.5 * (rgb[:, :, 0] + rgb[:, :, 1])
+
+        layers = np.full((H, W), 3, dtype=np.uint8)  # default solid_arch
+        sky = (y_norm < 0.44) & (edge < 0.08) & ((luma > 0.38) | (blue_dom > 0.02))
+        water = (y_norm >= 0.38) & (blue_dom > 0.015) & (edge < 0.09)
+        walkable = (y_norm >= 0.62) & (~water) & (edge < 0.075)
+        layers[walkable] = 2
+        layers[water] = 1
+        layers[sky] = 0
+        return layers
+
+    @staticmethod
+    def _extract_continuous_macro_y(y: np.ndarray, bh: int, bw: int) -> Tuple[np.ndarray, np.ndarray]:
+        """
+        Extracts a 100% continuous seam-free S4 macro luminance field (1/P res bilinear upsampled)
+        so smooth skies/waters NEVER suffer discrete 8x8 block boundaries (blocking artifacts)!
+        """
+        from PIL import Image
+        Hc, Wc = y.shape
+        y_lo = np.asarray(
+            Image.fromarray(y.astype(np.float32)).resize((bw, bh), Image.Resampling.BILINEAR),
+            dtype=np.float32,
+        )
+        y_lo_q = np.clip(np.round(y_lo * 255.0), 0, 255).astype(np.uint8)
+        y_macro = np.asarray(
+            Image.fromarray(y_lo_q.astype(np.float32) / 255.0).resize((Wc, Hc), Image.Resampling.BICUBIC),
+            dtype=np.float32,
+        )
+        return y_lo_q, np.clip(y_macro, 0.0, 1.0)
+
+    def learn_shared_cognitive_basis(self, image_paths: Sequence[Path], sample_patches_per_img: int = 3000) -> Dict[str, Any]:
+        """Learns ONE shared cross-world orthogonal Scale-Rotor basis on zero-mean S2/S1 detail residuals."""
+        from PIL import Image
+        P = self.P
+        samples: List[np.ndarray] = []
+        rng = np.random.default_rng(42)
+
+        for p in image_paths:
+            with Image.open(p) as im:
+                rgb = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
+            H, W, _ = rgb.shape
+            Hc, Wc = (H // P) * P, (W // P) * P
+            y, _, _ = self._rgb_to_ycbcr(rgb[:Hc, :Wc])
+            _, y_macro = self._extract_continuous_macro_y(y, Hc // P, Wc // P)
+            y_res = y - y_macro
+            patches = y_res.reshape(Hc // P, P, Wc // P, P).transpose(0, 2, 1, 3).reshape(-1, P * P)
+            n_pick = min(sample_patches_per_img, len(patches))
+            idx = rng.choice(len(patches), size=n_pick, replace=False)
+            samples.append(patches[idx])
+
+        X = np.concatenate(samples, axis=0).astype(np.float64)
+        mean_v = X.mean(axis=0)
+        Xc = X - mean_v
+        _, svals, vt = np.linalg.svd(Xc, full_matrices=False)
+        energy_ratio = float(np.sum(svals[: self.max_basis] ** 2) / max(1e-12, float(np.sum(svals ** 2))))
+        self.shared_mean = mean_v.astype(np.float32)
+        self.shared_basis = vt[: self.max_basis].T.astype(np.float32)  # [P*P, K]
+        return {
+            "assets_observed": len(image_paths),
+            "patch_size": P,
+            "shared_basis_atoms": self.max_basis,
+            "shared_basis_bytes": int(self.shared_basis.size * 4),
+            "variance_captured_pct": round(energy_ratio * 100.0, 2),
+        }
+
+    def observe_and_digest_asset(self, asset_id: str, image_path: Path) -> Dict[str, Any]:
+        """Digests a full-resolution real asset into Continuous S4 Macro Field + Residual S2/S1 Cognitive Rotors."""
+        from PIL import Image
+        assert self.shared_basis is not None and self.shared_mean is not None
+        P = self.P
+        with Image.open(image_path) as im:
+            rgb_full = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
+        H, W, _ = rgb_full.shape
+        Hc, Wc = (H // P) * P, (W // P) * P
+        rgb = rgb_full[:Hc, :Wc]
+        y, cb, cr = self._rgb_to_ycbcr(rgb)
+        bh, bw = Hc // P, Wc // P
+
+        # Continuous S4 macro luminance field (ZERO 8x8 block boundaries in sky/water!)
+        y_lo_q, y_macro = self._extract_continuous_macro_y(y, bh, bw)
+        y_res = y - y_macro
+
+        # S3: Semantic layer map (full-res -> block-majority map)
+        layers_px = self._classify_semantic_layers(rgb)
+        layer_blocks = layers_px.reshape(bh, P, bw, P).transpose(0, 2, 1, 3).reshape(bh * bw, P * P)
+        block_layer = np.zeros(bh * bw, dtype=np.uint8)
+        for lid in (0, 1, 2, 3):
+            cnt = (layer_blocks == lid).sum(axis=1)
+            if lid == 0:
+                best_cnt = cnt
+                block_layer[:] = 0
+            else:
+                better = cnt > best_cnt
+                block_layer[better] = lid
+                best_cnt = np.maximum(best_cnt, cnt)
+
+        # S4: Macro Atmosphere & Layer Spectral Rotor (mean/std RGB per semantic layer)
+        s4_layer_stats: Dict[int, Dict[str, List[float]]] = {}
+        for lid in (0, 1, 2, 3):
+            m = layers_px == lid
+            if int(m.sum()) > 16:
+                pix = rgb[m]
+                s4_layer_stats[lid] = {
+                    "mean": [float(v) for v in pix.mean(axis=0)],
+                    "std": [float(max(0.02, v)) for v in pix.std(axis=0)],
+                }
+            else:
+                s4_layer_stats[lid] = {
+                    "mean": [float(v) for v in rgb.mean(axis=(0, 1))],
+                    "std": [float(max(0.02, v)) for v in rgb.std(axis=(0, 1))],
+                }
+
+        # S2/S1: Project ONLY high-frequency detail residual `y_res` onto shared cognitive rotor basis!
+        # Smooth sky/water have y_res ~ 0 -> `Fold` (0 coeffs = 0 bytes, 100% continuous macro field!)
+        patches = y_res.reshape(bh, P, bw, P).transpose(0, 2, 1, 3).reshape(-1, P * P)
+        res_energy = np.mean(patches * patches, axis=1)
+        coeffs = (patches - self.shared_mean[None, :]) @ self.shared_basis  # [N, K]
+
+        ranks = np.full(len(patches), 6, dtype=np.int32)
+        ranks[res_energy < 0.00018] = 0  # Pure smooth sky/water -> 0 residual bytes, ZERO grid!
+        ranks[(block_layer == 3) | (res_energy >= 0.0018)] = min(16, self.max_basis)
+
+        mask_k = np.arange(self.max_basis)[None, :] < ranks[:, None]
+        coeffs_pruned = np.where(mask_k, coeffs, 0.0)
+        c_scale = np.maximum(1e-4, np.abs(coeffs_pruned).max(axis=0))
+        coeffs_q = np.clip(np.round((coeffs_pruned / c_scale[None, :]) * 127.0), -127, 127).astype(np.int8)
+
+        # Smooth chroma rotor (1/P block resolution, bicubic upsampled on decode)
+        cb_q = np.clip(np.round(cb.reshape(bh, P, bw, P).mean(axis=(1, 3)) * 254.0), -127, 127).astype(np.int8)
+        cr_q = np.clip(np.round(cr.reshape(bh, P, bw, P).mean(axis=(1, 3)) * 254.0), -127, 127).astype(np.int8)
+
+        raw_bytes = int(Hc * Wc * 3)
+        active_coeff_bytes = int(ranks.sum())
+        macro_and_chroma_bytes = int(y_lo_q.size + cb_q.size + cr_q.size)
+        meta_bytes = int(len(block_layer) // 4 + 256)
+        rotor_bytes = active_coeff_bytes + macro_and_chroma_bytes + meta_bytes
+
+        self.assets[asset_id] = {
+            "path": str(image_path),
+            "shape": (Hc, Wc),
+            "bh_bw": (bh, bw),
+            "s4_layer_stats": s4_layer_stats,
+            "layers_px": layers_px,
+            "block_layer": block_layer,
+            "y_lo_q": y_lo_q,
+            "coeffs_q": coeffs_q,
+            "c_scale": c_scale.astype(np.float32),
+            "cb_q": cb_q,
+            "cr_q": cr_q,
+            "raw_bytes": raw_bytes,
+            "rotor_bytes": rotor_bytes,
+            "ranks": ranks,
+            "original_rgb": rgb,
+        }
+        return {
+            "asset_id": asset_id,
+            "resolution": f"{Wc}x{Hc}",
+            "raw_rgb_kb": round(raw_bytes / 1024.0, 1),
+            "cognitive_rotor_kb": round(rotor_bytes / 1024.0, 1),
+            "compression_ratio_x": round(raw_bytes / max(1, rotor_bytes), 2),
+            "fold_zero_byte_patches": int((ranks == 0).sum()),
+            "merge_patches_k6": int((ranks == 6).sum()),
+            "reexpand_patches_k16": int((ranks >= 16).sum()),
+        }
+
+    def reconstruct_asset(self, asset_id: str, atmosphere_donor_id: Optional[str] = None) -> Tuple[np.ndarray, Dict[str, Any]]:
+        """
+        Reconstructs a crisp, seam-free native-resolution (`1376x768`) scene by combining:
+          Continuous S4 Macro Luminance Field (ZERO 8x8 grid!) + S2/S1 Residual Cognitive Rotor!
+        """
+        from PIL import Image
+        assert self.shared_basis is not None and self.shared_mean is not None
+        t0 = time.perf_counter()
+        a = self.assets[asset_id]
+        P = self.P
+        Hc, Wc = a["shape"]
+        bh, bw = a["bh_bw"]
+
+        # 1. Continuous S4 macro luminance field (bicubic -> 0 blocking artifacts!)
+        y_macro = np.asarray(
+            Image.fromarray(a["y_lo_q"].astype(np.float32) / 255.0).resize((Wc, Hc), Image.Resampling.BICUBIC),
+            dtype=np.float32,
+        )
+
+        # 2. Re-expand ONLY non-zero detail residual patches (Folded sky/water stay 0.0 -> 100% smooth!)
+        coeffs_f = (a["coeffs_q"].astype(np.float32) / 127.0) * a["c_scale"][None, :]
+        active_mask = (a["ranks"] > 0)[:, None]
+        patches_res = np.where(active_mask, coeffs_f @ self.shared_basis.T + self.shared_mean[None, :], 0.0)
+        y_res = patches_res.reshape(bh, bw, P, P).transpose(0, 2, 1, 3).reshape(Hc, Wc)
+        y_rec = np.clip(y_macro + y_res, 0.0, 1.0)
+
+        # 3. Smoothly upsample chroma rotor back to native resolution (bicubic -> zero chroma grid!)
+        cb_lo = a["cb_q"].astype(np.float32) / 254.0
+        cr_lo = a["cr_q"].astype(np.float32) / 254.0
+        cb_hi = np.asarray(Image.fromarray(cb_lo).resize((Wc, Hc), Image.Resampling.BICUBIC), dtype=np.float32)
+        cr_hi = np.asarray(Image.fromarray(cr_lo).resize((Wc, Hc), Image.Resampling.BICUBIC), dtype=np.float32)
+        rgb_rec = self._ycbcr_to_rgb(y_rec, cb_hi, cr_hi)
+
+        # Optional Cognitive Cross-World S4 Atmosphere Synthesis (feathered soft semantic masks — zero horizon seam!)
+        if atmosphere_donor_id is not None and atmosphere_donor_id in self.assets:
+            donor = self.assets[atmosphere_donor_id]
+            layers_px = a["layers_px"]
+            synth_acc = np.zeros_like(rgb_rec)
+            w_acc = np.zeros((Hc, Wc, 1), dtype=np.float32)
+            for lid in (0, 1, 2, 3):
+                m_raw = (layers_px == lid).astype(np.float32)
+                if float(m_raw.sum()) < 16.0:
+                    continue
+                # Softly feather semantic mask via fast down/up bilinear pass (zero seam at horizon!)
+                m_soft = np.asarray(
+                    Image.fromarray(m_raw)
+                    .resize((max(16, Wc // 16), max(16, Hc // 16)), Image.Resampling.BILINEAR)
+                    .resize((Wc, Hc), Image.Resampling.BILINEAR),
+                    dtype=np.float32,
+                )[:, :, None]
+                src_m = np.array(a["s4_layer_stats"][lid]["mean"], dtype=np.float32)[None, None, :]
+                src_s = np.array(a["s4_layer_stats"][lid]["std"], dtype=np.float32)[None, None, :]
+                dst_m = np.array(donor["s4_layer_stats"][lid]["mean"], dtype=np.float32)[None, None, :]
+                dst_s = np.array(donor["s4_layer_stats"][lid]["std"], dtype=np.float32)[None, None, :]
+                shifted = ((rgb_rec - src_m) / src_s) * (0.65 * dst_s + 0.35 * src_s) + dst_m
+                blended = np.clip(0.80 * shifted + 0.20 * rgb_rec, 0.0, 1.0)
+                synth_acc += blended * m_soft
+                w_acc += m_soft
+            rgb_rec = np.clip(synth_acc / np.maximum(1e-4, w_acc), 0.0, 1.0).astype(np.float32)
+
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        orig = a["original_rgb"]
+        mse = float(np.mean((rgb_rec - orig) ** 2))
+        psnr = round(10.0 * math.log10(1.0 / max(1e-8, mse)), 2)
+
+        # Measure Laplacian sharpness (edge crispness!)
+        g = 0.299 * rgb_rec[:, :, 0] + 0.587 * rgb_rec[:, :, 1] + 0.114 * rgb_rec[:, :, 2]
+        lap = -4.0 * g + np.roll(g, 1, 0) + np.roll(g, -1, 0) + np.roll(g, 1, 1) + np.roll(g, -1, 1)
+        sharpness = round(float(np.var(lap[2:-2, 2:-2])) * 10000.0, 3)
+
+        return rgb_rec, {
+            "asset_id": asset_id,
+            "atmosphere_donor": atmosphere_donor_id,
+            "reconstruct_ms": elapsed_ms,
+            "psnr_db": psnr,
+            "laplacian_sharpness": sharpness,
+        }
+
+

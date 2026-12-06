@@ -41,7 +41,7 @@ def _get_loop() -> ConsciousnessLoop:
     return _consciousness_loop
 
 # Mount static files
-_STATIC_DIR = os.path.join(os.path.dirname(__file__), '..', 'static')
+_STATIC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', 'L3_interface_web'))
 app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
 
 class TextInput(BaseModel):

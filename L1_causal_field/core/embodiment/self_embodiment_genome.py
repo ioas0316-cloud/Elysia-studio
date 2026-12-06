@@ -31,8 +31,8 @@ from typing import Any, Dict, List, Optional
 
 
 ROOT_DIR = Path(__file__).resolve().parents[3]
-WARDROBE_DIR = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "wardrobe"
-ASSETS_4K_DIR = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "4k"
+WARDROBE_DIR = ROOT_DIR / "L3_interface_web" / "assets" / "elysia" / "wardrobe"
+ASSETS_4K_DIR = ROOT_DIR / "L3_interface_web" / "assets" / "elysia" / "4k"
 STATE_PATH = ROOT_DIR / "data" / "open_sandbox" / "elysia_embodiment_genome.json"
 
 BASE_COUTURE_ARCHETYPES: Dict[str, Dict[str, Any]] = {

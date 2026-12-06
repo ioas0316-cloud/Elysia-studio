@@ -20500,7 +20500,7 @@
       "relation": "맥락 연쇄",
       "weight": 0.584,
       "count": 4,
-      "summary": "│  server.js + L0_substrate/mva/static/                                      │"
+      "summary": "│  server.js + L3_interface_web/                                      │"
     },
     "파동실험_5_7hz->비교_파동실험_1_5hz_vs_파동실험_5_7hz": {
       "src": "파동실험_5_7hz",

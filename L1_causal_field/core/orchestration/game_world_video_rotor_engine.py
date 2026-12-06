@@ -55,9 +55,9 @@ def _lerp_rgb(c1: Tuple[int, int, int], c2: Tuple[int, int, int], t: float) -> L
 def _inspect_material_swatches() -> List[Dict[str, Any]]:
     """Static disk assets referenced purely as surface material ingredients."""
     candidates = [
-        ("ocean_material", "해양 알베도 재료", "L0_substrate/mva/static/assets/real_world/ocean_sunlight.jpg"),
-        ("forest_material", "숲·지표 알베도 재료", "L0_substrate/mva/static/assets/real_world/forest_mist.jpg"),
-        ("glass_city_material", "도시 구조 재료", "L0_substrate/mva/static/assets/elysia/4k/conservatory_bg_4k.webp"),
+        ("ocean_material", "해양 알베도 재료", "L3_interface_web/assets/real_world/ocean_sunlight.jpg"),
+        ("forest_material", "숲·지표 알베도 재료", "L3_interface_web/assets/real_world/forest_mist.jpg"),
+        ("glass_city_material", "도시 구조 재료", "L3_interface_web/assets/elysia/4k/conservatory_bg_4k.webp"),
     ]
     out = []
     for key, label, rel in candidates:

@@ -468,7 +468,7 @@ def run_phase13_verification() -> Dict[str, Any]:
             p.unlink()
 
     img_a = ROOT_DIR / "L1_causal_field" / "core" / "ingestion" / "apple_test.jpg"
-    img_b = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "4k" / "scene_serene_4k.webp"
+    img_b = ROOT_DIR / "L3_interface_web" / "assets" / "elysia" / "4k" / "scene_serene_4k.webp"
 
     eng = LiveApertureCuriosityEngine(state_path=tmp_state, memory_path=tmp_mem)
 

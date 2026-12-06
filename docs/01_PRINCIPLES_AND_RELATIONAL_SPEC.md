@@ -118,4 +118,4 @@
 ```
 
 ---
-*연결 문서*: [02. Python 코어 ↔ 웹 엔진 통합 아키텍처](./02_UNIFIED_CORE_AND_ENGINE_ARCHITECTURE.md) · [03. 구체 레퍼런스 해부 & 통합 실행 로드맵](./03_REFERENCE_DISSECTION_AND_MASTER_ROADMAP.md) · [04. 실증실·API 및 아카이브 색인](./04_WORKBENCH_API_AND_ARCHIVE_INDEX.md)
+*연결 문서*: [00. 시스템 통합 색인](./00_SYSTEM_INDEX.md) · [02. 통합 아키텍처](./02_UNIFIED_CORE_AND_ENGINE_ARCHITECTURE.md) · [03. 레퍼런스 해부 & 로드맵](./03_REFERENCE_DISSECTION_AND_MASTER_ROADMAP.md) · [04. 실증실·API 및 아카이브 색인](./04_WORKBENCH_API_AND_ARCHIVE_INDEX.md) · [05. 학습 역량 정밀 명세](./05_LEARNING_AND_CAPABILITY_SPEC.md)

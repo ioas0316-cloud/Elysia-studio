@@ -1,7 +1,7 @@
 /**
  * Elysia Cognitive CAD MVA & Scale-Rotor Hierarchy Server (Node.js)
  * -----------------------------------------------------------------
- * Serves the existing MVA web UI (/L0_substrate/mva/static/) on 0.0.0.0:3000
+ * Serves the existing MVA web UI (/L3_interface_web/) on 0.0.0.0:3000
  * and implements continuous Scale-Rotor Hierarchy dynamics (S0..S4),
  * S^3 quaternion resonance alignment, 3D OLS symbolic regression,
  * Semantic Optimization Lock, and Mirror Cognitive Protocol natively.
@@ -20,7 +20,7 @@ const { URL } = require('node:url');
 const PORT = Number(process.env.APP_PORT || 3000);
 const HOST = '0.0.0.0';
 const ROOT_DIR = __dirname;
-const STATIC_DIR = path.resolve(__dirname, 'L0_substrate', 'mva', 'static');
+const STATIC_DIR = path.resolve(__dirname, 'L3_interface_web');
 const ASSETS_IMG_DIR = path.resolve(__dirname, 'src', 'assets', 'images');
 const DATA_DIR = path.resolve(__dirname, 'data');
 const ETERNAL_RETURN_VIDEO_DIR = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Eternal Return\\EternalReturn_Data\\StreamingAssets\\GadgetSkillVideo';
@@ -461,7 +461,7 @@ function refractThroughPrism(topFocus, delta) {
 function attachZeroCarrierWatchers() {
   if (autonomousEcology.carrierWatchers.length > 0) return;
   const watchTargets = [
-    path.join(__dirname, 'L0_substrate', 'mva', 'static'),
+    path.join(__dirname, 'L3_interface_web'),
     path.join(__dirname, 'L1_causal_field', 'core', 'embodiment'),
   ];
   watchTargets.forEach((dirPath) => {
@@ -5645,7 +5645,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === 'GET' && pathname === '/api/dynamic-engine/corpus-manifest') {
       try {
-        const assetsRoot = path.join(__dirname, 'L0_substrate', 'mva', 'static', 'assets');
+        const assetsRoot = path.join(__dirname, 'L3_interface_web', 'assets');
         const items = [];
         const walk = (dir, relBase) => {
           if (!fs.existsSync(dir)) return;
@@ -6334,7 +6334,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'GET' && pathname === '/world-5d') {
-      const htmlPath = path.join(ROOT_DIR, 'L0_substrate', 'mva', 'static', 'world_5d.html');
+      const htmlPath = path.join(ROOT_DIR, 'L3_interface_web', 'world_5d.html');
       if (fs.existsSync(htmlPath)) {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         return res.end(fs.readFileSync(htmlPath));
@@ -6514,7 +6514,26 @@ const server = http.createServer(async (req, res) => {
           op: 'self_spectrum_interact',
           utterance: String(body.utterance || body.text || ''),
           image: String(body.image || ''),
+          use_local_llm: Boolean(body.use_local_llm),
         });
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/elysia/rotor-execute') {
+      try {
+        const body = await readJsonBody(req);
+        const allowedOps = new Set([
+          'intent_realign', 'verified_plan', 'unit_deliberate', 'cross_layer_audit',
+          'bidirectional_modulation', 'rotor_fold_compute', 'generate_4k_video', 'self_limit_audit',
+        ]);
+        const op = String(body.op || 'intent_realign');
+        if (!allowedOps.has(op)) {
+          return sendJson(res, 400, { status: 'error', message: `Unsupported rotor op: ${op}` });
+        }
+        const result = await vrRotorDaemon.send({ ...body, op });
         return sendJson(res, 200, result);
       } catch (err) {
         return sendJson(res, 500, { status: 'error', message: err.message });
@@ -7450,7 +7469,7 @@ const server = http.createServer(async (req, res) => {
         // Safe helper: list readable real source files inside approved project directories
         const listSafeProjectFiles = () => {
           const allowedRoots = [
-            path.join(ROOT_DIR, 'L0_substrate', 'mva', 'static'),
+            path.join(ROOT_DIR, 'L3_interface_web'),
             path.join(ROOT_DIR, 'L1_causal_field', 'core', 'physics'),
             path.join(ROOT_DIR, 'L1_causal_field', 'core', 'consciousness'),
             path.join(ROOT_DIR, 'L1_causal_field', 'core', 'embodiment'),
@@ -7885,7 +7904,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'GET' && pathname === '/playable-world') {
-      const htmlPath = path.join(ROOT_DIR, 'L0_substrate', 'mva', 'static', 'playable_world.html');
+      const htmlPath = path.join(ROOT_DIR, 'L3_interface_web', 'playable_world.html');
       if (fs.existsSync(htmlPath)) {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         return res.end(fs.readFileSync(htmlPath));
@@ -9281,10 +9300,10 @@ const server = http.createServer(async (req, res) => {
         }
 
         const NATIVE_4K_SCENE_FILES = {
-          conservatory_4k: path.join(ROOT_DIR, 'L0_substrate', 'mva', 'static', 'assets', 'elysia', '4k', 'conservatory_bg_4k.webp'),
-          serene_4k: path.join(ROOT_DIR, 'L0_substrate', 'mva', 'static', 'assets', 'elysia', '4k', 'scene_serene_4k.webp'),
-          warm_smile_4k: path.join(ROOT_DIR, 'L0_substrate', 'mva', 'static', 'assets', 'elysia', '4k', 'scene_warm_smile_4k.webp'),
-          deep_thought_4k: path.join(ROOT_DIR, 'L0_substrate', 'mva', 'static', 'assets', 'elysia', '4k', 'scene_deep_thought_4k.webp'),
+          conservatory_4k: path.join(ROOT_DIR, 'L3_interface_web', 'assets', 'elysia', '4k', 'conservatory_bg_4k.webp'),
+          serene_4k: path.join(ROOT_DIR, 'L3_interface_web', 'assets', 'elysia', '4k', 'scene_serene_4k.webp'),
+          warm_smile_4k: path.join(ROOT_DIR, 'L3_interface_web', 'assets', 'elysia', '4k', 'scene_warm_smile_4k.webp'),
+          deep_thought_4k: path.join(ROOT_DIR, 'L3_interface_web', 'assets', 'elysia', '4k', 'scene_deep_thought_4k.webp'),
         };
         const nativeSourcePath = Object.prototype.hasOwnProperty.call(NATIVE_4K_SCENE_FILES, worldControls.scene)
           ? NATIVE_4K_SCENE_FILES[worldControls.scene]
@@ -9322,7 +9341,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (method === 'GET' && pathname === '/story-world') {
-      const htmlPath = path.join(ROOT_DIR, 'L0_substrate', 'mva', 'static', 'story_world.html');
+      const htmlPath = path.join(ROOT_DIR, 'L3_interface_web', 'story_world.html');
       if (fs.existsSync(htmlPath)) {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         return res.end(fs.readFileSync(htmlPath));

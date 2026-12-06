@@ -2710,8 +2710,8 @@ def test_open_world_autonomous_explorer_tools_and_dials() -> None:
     from core.physics.causal_fractal_rotor import OpenWorldAutonomousExplorer
 
     root = Path(__file__).resolve().parents[2]
-    day_img = root / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "aaa_world" / "harbor_day.jpg"
-    night_img = root / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "aaa_world" / "harbor_night.jpg"
+    day_img = root / "L3_interface_web" / "assets" / "elysia" / "aaa_world" / "harbor_day.jpg"
+    night_img = root / "L3_interface_web" / "assets" / "elysia" / "aaa_world" / "harbor_night.jpg"
 
     with tempfile.TemporaryDirectory() as td:
         exp = OpenWorldAutonomousExplorer(

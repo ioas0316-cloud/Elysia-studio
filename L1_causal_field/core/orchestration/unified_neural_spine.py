@@ -295,7 +295,7 @@ def probe_runtime_capabilities() -> Dict[str, Any]:
 
 def _infer_scale_from_path(rel_path: str) -> int:
     low = rel_path.lower()
-    if low.startswith("l0_substrate/") and not low.startswith("l0_substrate/mva/static/"):
+    if low.startswith("l0_substrate/") and not low.startswith("l3_interface_web/"):
         return 0
     if any(k in low for k in ("layer_0", "sensory/", "ocular", "acoustic", "retina", "desktop_embodiment")):
         return 0
@@ -303,7 +303,7 @@ def _infer_scale_from_path(rel_path: str) -> int:
         return 1
     if any(k in low for k in ("layer_2", "topology/", "memory/", "language", "corpus", "tool_forge", "embodiment/")):
         return 2
-    if any(k in low for k in ("layer_3", "causal_world", "orchestration/", "intelligence/", "evolution/", "mva/static/")):
+    if any(k in low for k in ("layer_3", "causal_world", "orchestration/", "intelligence/", "evolution/", "l3_interface_web/")):
         return 3
     if any(k in low for k in ("consciousness/", "sovereignty/", "meta/", "plastic_self", "telos", "vertical_scale_spine")):
         return 4
@@ -478,7 +478,7 @@ def scan_repository_as_scale_rotors(max_entries: int = 180) -> Dict[str, Any]:
                     continue
                 full = Path(dp) / fn
                 rel = full.relative_to(REPO_ROOT).as_posix()
-                is_static_js = rel.startswith("L0_substrate/mva/static/")
+                is_static_js = rel.startswith("L3_interface_web/")
                 try:
                     raw = full.read_text(encoding="utf-8", errors="ignore")
                     lines = raw.count("\n") + 1
@@ -489,11 +489,11 @@ def scan_repository_as_scale_rotors(max_entries: int = 180) -> Dict[str, Any]:
 
                 scale = 3 if is_static_js else 0
                 status = "LIVE_BOUND" if rel in (
-                    "L0_substrate/mva/static/elysia_live_game.js",
-                    "L0_substrate/mva/static/elysia_browser_os.js",
-                    "L0_substrate/mva/static/unified_scale_rotor_field.js",
-                    "L0_substrate/mva/static/causal_3d_atelier.mjs",
-                    "L0_substrate/mva/static/elysia_reality_view.js",
+                    "L3_interface_web/elysia_live_game.js",
+                    "L3_interface_web/elysia_browser_os.js",
+                    "L3_interface_web/unified_scale_rotor_field.js",
+                    "L3_interface_web/causal_3d_atelier.mjs",
+                    "L3_interface_web/elysia_reality_view.js",
                 ) else ("HW_KERNEL_PORT" if not is_static_js else "PURE_DORMANT_SEED")
 
                 if status == "HW_KERNEL_PORT":

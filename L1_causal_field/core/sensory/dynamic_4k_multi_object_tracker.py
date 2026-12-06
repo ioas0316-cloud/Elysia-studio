@@ -869,10 +869,10 @@ def ensure_real_4k_multi_object_demo_video(output_path: Path = DEMO_4K_VIDEO_PAT
         return output_path
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    bg_img = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "4k" / "conservatory_bg_4k.webp"
+    bg_img = ROOT_DIR / "L3_interface_web" / "assets" / "elysia" / "4k" / "conservatory_bg_4k.webp"
     fg_apple = ROOT_DIR / "L1_causal_field" / "core" / "ingestion" / "apple_test.jpg"
-    fg_cat = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "real_world" / "entity_cat.jpg"
-    fg_pup = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "real_world" / "entity_puppy.jpg"
+    fg_cat = ROOT_DIR / "L3_interface_web" / "assets" / "real_world" / "entity_cat.jpg"
+    fg_pup = ROOT_DIR / "L3_interface_web" / "assets" / "real_world" / "entity_puppy.jpg"
 
     if not bg_img.exists() or not fg_apple.exists():
         raise FileNotFoundError("4K 데모 영상 합성에 필요한 원본 사진 자산이 없습니다.")

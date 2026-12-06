@@ -1010,8 +1010,8 @@ def run_unified_organism_verification() -> Dict[str, Any]:
         tmp_state.unlink()
 
     org = UnifiedAutopoieticOrganism(state_path=tmp_state)
-    f1 = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "4k" / "scene_serene_4k.webp"
-    f2 = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "4k" / "conservatory_bg_4k.webp"
+    f1 = ROOT_DIR / "L3_interface_web" / "assets" / "elysia" / "4k" / "scene_serene_4k.webp"
+    f2 = ROOT_DIR / "L3_interface_web" / "assets" / "elysia" / "4k" / "conservatory_bg_4k.webp"
 
     r1 = org.step(f1, {"yaw_deg": 0.0, "fov_deg": 52.0, "sun_deg": 38.0, "speed": 1.0, "scene": "inzoi_ue5"})
     # Execute Elysia's OWN emitted motor command on cycle 2!

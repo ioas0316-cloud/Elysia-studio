@@ -645,7 +645,7 @@ def build_live_codebase_galaxy(
     cand_files: List[Path] = []
     for folder, pat in [
         (ROOT_DIR / "L0_substrate" / "mva", "*.js"),
-        (ROOT_DIR / "L0_substrate" / "mva" / "static", "*.js"),
+        (ROOT_DIR / "L3_interface_web", "*.js"),
         (ORCH_DIR, "*.py"),
     ]:
         if folder.exists():

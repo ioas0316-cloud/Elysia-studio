@@ -41,9 +41,9 @@ from typing import Any, Dict, List, Tuple
 
 
 ROOT_DIR = Path(__file__).resolve().parents[3]
-REAL_WORLD_DIR = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "real_world"
-ASSETS_4K_DIR = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "4k"
-OUT_VIDEO_DIR = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "rotor_flow"
+REAL_WORLD_DIR = ROOT_DIR / "L3_interface_web" / "assets" / "real_world"
+ASSETS_4K_DIR = ROOT_DIR / "L3_interface_web" / "assets" / "elysia" / "4k"
+OUT_VIDEO_DIR = ROOT_DIR / "L3_interface_web" / "assets" / "elysia" / "rotor_flow"
 
 
 def _pick_real_asset(message: str) -> Tuple[Path, str, Tuple[int, int]]:

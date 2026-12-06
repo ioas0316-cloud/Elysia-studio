@@ -47,8 +47,8 @@ ROOT_DIR = Path(__file__).resolve().parents[3]
 SANDBOX_DIR = ROOT_DIR / "data" / "open_sandbox"
 WORLD_STATE_FILE = SANDBOX_DIR / "living_world_seed.json"
 CHARTER_STATE_FILE = SANDBOX_DIR / "sovereign_self_charter.json"
-ASSETS_4K_DIR = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "4k"
-WORLD_FRAME_DIR = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "world_seed"
+ASSETS_4K_DIR = ROOT_DIR / "L3_interface_web" / "assets" / "elysia" / "4k"
+WORLD_FRAME_DIR = ROOT_DIR / "L3_interface_web" / "assets" / "elysia" / "world_seed"
 
 
 WEATHER_CYCLE = [

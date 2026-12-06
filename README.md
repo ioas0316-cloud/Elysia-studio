@@ -6,17 +6,19 @@
 
 ---
 
-## 4권 단일 정본 문서 체계 (`docs/`)
+## 6권 단일 정본 문서 체계 (`docs/`)
 
-흩어져 있던 기존 17종 문서를 `docs/archive/` 로 무손실 보존하고, 전체 프로젝트의 철학·아키텍처·레퍼런스 해부·실행 로드맵·API를 **4권의 단일 정본 체계**로 전면 재구성했습니다.
+흩어져 있던 기존 17종 문서를 `docs/archive/` 로 무손실 보존하고, 실제 저장소 코드·AST 호출 그래프·런타임 연결과 100% 일치하는 **6권의 정본 체계(`00`~`05`)**로 정렬했습니다.
 
 | 정본 문서 | 핵심 내용 |
 | :--- | :--- |
-| **[`docs/01_PRINCIPLES_AND_RELATIONAL_SPEC.md`](docs/01_PRINCIPLES_AND_RELATIONAL_SPEC.md)** | **원리·인지 헌법 통합 명세서** — 보편 인장력·결속력, 관계적 관측·위상 적응 4연산, 바닥부터 자라는 내적 소화 생태계, 신체·시간·예측 루프, 제약 궤적 간섭 로터, 시야·데이터 단일 프로토콜, LLM 정류 역할, 삼위일체 교차정보 |
-| **[`docs/02_UNIFIED_CORE_AND_ENGINE_ARCHITECTURE.md`](docs/02_UNIFIED_CORE_AND_ENGINE_ARCHITECTURE.md)** | **Python 코어 ↔ 웹 엔진 통합 아키텍처** — L1 Python 정규 인과 코어(`causal_fractal_rotor.py`, 4계층 VMem, `INTERNAL_ECOSYSTEM_STRUCTURAL_MAP`) ↔ Node 브리지(`server.js`) ↔ L0 WebGL 실세계 미디어 로터 4D 엔진 · 네이티브 C++/CUDA 기판 |
-| **[`docs/03_REFERENCE_DISSECTION_AND_MASTER_ROADMAP.md`](docs/03_REFERENCE_DISSECTION_AND_MASTER_ROADMAP.md)** | **구체 레퍼런스 해부 & 통합 실행 로드맵** — 《명조》·《아주르 프로밀리아》·GTA 6/실사 AI 드라마·도트/2.5D/3D 실구조 선행 해부 + 삼위일체 검증 게이트 기반 Phase 0~4 로드맵 |
-| **[`docs/04_WORKBENCH_API_AND_ARCHIVE_INDEX.md`](docs/04_WORKBENCH_API_AND_ARCHIVE_INDEX.md)** | **실증실·API·검증 명령 및 아카이브 색인** — 웹 라우트·REST API 표, 실행/검증 명령, `docs/archive/` 17종 구문서 추적 색인 |
-| **[`AGENTS.md`](AGENTS.md)** | Continuous Causal Intelligence 개발 헌법 (외부 실세계 자원 직접 투입, 단일 통합 코어, 무꼼수·주권 이양 원칙) |
+| **[`docs/00_SYSTEM_INDEX.md`](docs/00_SYSTEM_INDEX.md)** | **시스템 통합 색인 & 스케일 일관성 지도** — 원리↔실제 코드(파일·클래스·라인)↔런타임 상태↔테스트 1:1 추적표 및 계층화 청사진 |
+| **[`docs/01_PRINCIPLES_AND_RELATIONAL_SPEC.md`](docs/01_PRINCIPLES_AND_RELATIONAL_SPEC.md)** | **원리·인지 헌법 통합 명세서** — 보편 인장력·결속력, 관계적 관측·위상 적응 4연산, 내적 소화 생태계, LLM 정류 역할, 삼위일체 교차정보 |
+| **[`docs/02_UNIFIED_CORE_AND_ENGINE_ARCHITECTURE.md`](docs/02_UNIFIED_CORE_AND_ENGINE_ARCHITECTURE.md)** | **Python 코어 ↔ 웹 엔진 통합 아키텍처** — 실제 런타임 연결(As-Is), `causal_fractal_rotor.py` 55클래스 계층 분류, L0~L3 통합 규격 |
+| **[`docs/03_REFERENCE_DISSECTION_AND_MASTER_ROADMAP.md`](docs/03_REFERENCE_DISSECTION_AND_MASTER_ROADMAP.md)** | **구체 레퍼런스 해부 & 현행화 실행 로드맵** — 《명조》·《아주르 프로밀리아》·GTA 6 실구조 해부 + Phase 0~4 실제 통합 과제 |
+| **[`docs/04_WORKBENCH_API_AND_ARCHIVE_INDEX.md`](docs/04_WORKBENCH_API_AND_ARCHIVE_INDEX.md)** | **실증실·API·검증 명령 및 아카이브 색인** — 활성 코어 API vs 레거시 병렬 API 구분, 검증 명령, `docs/archive/` 17종 색인 |
+| **[`docs/05_LEARNING_AND_CAPABILITY_SPEC.md`](docs/05_LEARNING_AND_CAPABILITY_SPEC.md)** | **엘리시아 학습 역량 정밀 명세** — 코드 실측 기반 **현재 배울 수 있는 것 vs 배울 수 없는 것** 및 돌파 선결 조건 |
+| **[`AGENTS.md`](AGENTS.md)** | Continuous Causal Intelligence 개발 헌법 (외부 실세계 자원 직접 투입, 단일 통합 코어, 원본 기전 선행 분석) |
 
 ---
 
@@ -25,7 +27,7 @@
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │  L0-Web: 실세계 미디어 로터 & 5모드 위상 적응 4D 뷰어 (Node.js · Port 3000)   │
-│  server.js + L0_substrate/mva/static/                                        │
+│  server.js + L3_interface_web/                                        │
 │  ├─ /             : 4D 실사 로터 오픈월드 (대륙·천체·지역·마을 + 5모드 프리즘  │
 │  │                  + 외부 유튜브/MP4/WebM/라이브 웹캠 실시간 로터화)         │
 │  ├─ /sanctuary    : 엘리시아 성소 (주권 대화·관측 인터페이스)                 │

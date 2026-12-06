@@ -9166,19 +9166,19 @@ ELYSIA_REAL_WORLD_GALLERY: List[Dict[str, str]] = [
     {
         "id": "harbor_day",
         "title_ko": "항구 왕국 · 맑은 낮",
-        "disk_path": "L0_substrate/mva/static/assets/elysia/aaa_world/harbor_day.jpg",
+        "disk_path": "L3_interface_web/assets/elysia/aaa_world/harbor_day.jpg",
         "web_url": "/assets/elysia/aaa_world/harbor_day.jpg",
     },
     {
         "id": "harbor_night",
         "title_ko": "항구 왕국 · 별빛 밤",
-        "disk_path": "L0_substrate/mva/static/assets/elysia/aaa_world/harbor_night.jpg",
+        "disk_path": "L3_interface_web/assets/elysia/aaa_world/harbor_night.jpg",
         "web_url": "/assets/elysia/aaa_world/harbor_night.jpg",
     },
     {
         "id": "harbor_winter",
         "title_ko": "겨울 바다 · 눈폭풍",
-        "disk_path": "L0_substrate/mva/static/assets/elysia/aaa_world/harbor_winter_war.jpg",
+        "disk_path": "L3_interface_web/assets/elysia/aaa_world/harbor_winter_war.jpg",
         "web_url": "/assets/elysia/aaa_world/harbor_winter_war.jpg",
     },
     {
@@ -10087,10 +10087,10 @@ class ElysiaVRWorldGenesisEngine:
 
         # Measure real seasonal anchor spectra directly from pixel-locked 4K seasonal plates on disk
         season_refs = {
-            "spring": "L0_substrate/mva/static/assets/elysia/aaa_world/harbor_spring.jpg",
-            "summer": "L0_substrate/mva/static/assets/elysia/aaa_world/harbor_day.jpg",
-            "autumn": "L0_substrate/mva/static/assets/elysia/aaa_world/harbor_autumn.jpg",
-            "winter": "L0_substrate/mva/static/assets/elysia/aaa_world/harbor_winter.jpg",
+            "spring": "L3_interface_web/assets/elysia/aaa_world/harbor_spring.jpg",
+            "summer": "L3_interface_web/assets/elysia/aaa_world/harbor_day.jpg",
+            "autumn": "L3_interface_web/assets/elysia/aaa_world/harbor_autumn.jpg",
+            "winter": "L3_interface_web/assets/elysia/aaa_world/harbor_winter.jpg",
         }
         measured: Dict[str, Dict[str, Any]] = {}
         for sk, relp in season_refs.items():

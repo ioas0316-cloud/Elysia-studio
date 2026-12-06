@@ -402,7 +402,7 @@ function createSovereignArbitrator({ rootDir, pythonBin, l1ScaleRotor }) {
     'open_sandbox',
     'elysia_embodiment_genome.json'
   );
-  const assets4kDir = path.join(rootDir, 'L0_substrate', 'mva', 'static', 'assets', 'elysia', '4k');
+  const assets4kDir = path.join(rootDir, 'L3_interface_web', 'assets', 'elysia', '4k');
 
   function loadPersistedLook() {
     try {

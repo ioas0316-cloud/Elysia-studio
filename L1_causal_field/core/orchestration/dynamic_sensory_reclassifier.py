@@ -38,9 +38,9 @@ from typing import Any, Dict, List, Optional, Tuple
 ROOT_DIR = Path(__file__).resolve().parents[3]
 SANDBOX_DIR = ROOT_DIR / "data" / "open_sandbox"
 CONCEPT_WORLD_FILE = SANDBOX_DIR / "living_concept_world.json"
-REAL_WORLD_DIR = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "real_world"
-ELYSIA_4K_DIR = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "4k"
-INGEST_PUBLIC_DIR = ROOT_DIR / "L0_substrate" / "mva" / "static" / "assets" / "elysia" / "sensory_ingest"
+REAL_WORLD_DIR = ROOT_DIR / "L3_interface_web" / "assets" / "real_world"
+ELYSIA_4K_DIR = ROOT_DIR / "L3_interface_web" / "assets" / "elysia" / "4k"
+INGEST_PUBLIC_DIR = ROOT_DIR / "L3_interface_web" / "assets" / "elysia" / "sensory_ingest"
 
 
 REAL_SCENE_CATALOG: Dict[str, Dict[str, Any]] = {

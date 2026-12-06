@@ -1604,7 +1604,7 @@ class MacroProgramArchitectureRotor:
             "id": "L0_visual_studio",
             "name_ko": "L0 실시간 캔버스·광학 렌즈 투영기",
             "layer": "L0_substrate",
-            "rel_path": "L0_substrate/mva/static/dynamic_imagination_engine.js",
+            "rel_path": "L3_interface_web/dynamic_imagination_engine.js",
             "domain": "visual",
             "base_residual": 0.032,
             "vram_gb": 0.15,

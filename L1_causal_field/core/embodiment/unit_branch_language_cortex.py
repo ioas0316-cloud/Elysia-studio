@@ -1962,7 +1962,7 @@ def run_volumetric_3dgs_tetra_protocol_lab() -> Dict[str, Any]:
     t0 = time.perf_counter()
     human_glb = WORKSPACE_ROOT / "data" / "open_source_3d" / "CesiumMan.glb"
     fox_glb = WORKSPACE_ROOT / "data" / "open_source_3d" / "Fox.glb"
-    cat_photo = WORKSPACE_ROOT / "L0_substrate" / "mva" / "static" / "assets" / "real_world" / "entity_cat.jpg"
+    cat_photo = WORKSPACE_ROOT / "L3_interface_web" / "assets" / "real_world" / "entity_cat.jpg"
 
     # 1. Digest REAL `.glb` meshes into ZERO-TRIANGLE 3D Gaussian <-> Tetrahedral Scale-Rotor fields!
     human_orig = VolumetricGaussianTetraRotorField.digest_glb(str(human_glb), num_rotors=128, name="CesiumMan_Volumetric")
@@ -2541,7 +2541,7 @@ def run_cage_gaussian_bidirectional_lab() -> Dict[str, Any]:
     # =========================================================================
     # EXP 3: Real-World Photo Adaptive Cage Evolution (Yellow Residual -> Selective Blue Split!)
     # =========================================================================
-    cat_photo = WORKSPACE_ROOT / "L0_substrate" / "mva" / "static" / "assets" / "real_world" / "entity_cat.jpg"
+    cat_photo = WORKSPACE_ROOT / "L3_interface_web" / "assets" / "real_world" / "entity_cat.jpg"
     res_photo = 96
     bgr = cv2.imread(str(cat_photo), cv2.IMREAD_COLOR)
     rgb_cat = cv2.cvtColor(cv2.resize(bgr, (res_photo, res_photo), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB)
