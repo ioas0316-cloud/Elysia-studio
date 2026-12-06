@@ -1,412 +1,370 @@
 <!doctype html>
 <html lang="ko">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Elysia Scale-Rotor Causal Engine</title>
-  <meta name="description" content="Interactive 3D Cognitive CAD and 5-scale fractal rotor hierarchy (S0-S4) visualizer with continuous causal field resonance." />
-  <meta property="og:title" content="Elysia Scale-Rotor Causal Engine" />
-  <meta property="og:description" content="Interactive 3D Cognitive CAD and 5-scale fractal rotor hierarchy (S0-S4) visualizer with continuous causal field resonance." />
-  <style>
-    :root {
-      --bg: #090b0f;
-      --panel: #11151d;
-      --panel-2: #161c27;
-      --border: #232b3a;
-      --text: #e6ecf5;
-      --muted: #8b99b0;
-      --accent: #10b981;
-      --accent-blue: #38bdf8;
-      --accent-amber: #f59e0b;
-      --accent-rose: #f43f5e;
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    html, body {
-      width: 100%;
-      height: 100dvh;
-      overflow: hidden;
-      background: var(--bg);
-      color: var(--text);
-      font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-      font-size: 13px;
-      line-height: 1.35;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    .app-shell {
-      display: flex;
-      flex-direction: column;
-      width: 100%;
-      height: 100dvh;
-      background: var(--bg);
-    }
-
-    /* Top Ingestion & Brain Control Bar */
-    .top-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 8px 14px;
-      background: var(--panel);
-      border-bottom: 1px solid var(--border);
-      flex-wrap: wrap;
-      flex-shrink: 0;
-    }
-
-    .brand {
-      display: flex;
-      align-items: baseline;
-      gap: 8px;
-      white-space: nowrap;
-    }
-
-    .brand-title {
-      font-size: 14px;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      color: var(--text);
-    }
-
-    .brand-sub {
-      font-size: 11px;
-      color: var(--muted);
-    }
-
-    .controls-row {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-
-    .url-form {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-    }
-
-    .url-input {
-      width: 210px;
-      height: 29px;
-      padding: 0 9px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 4px;
-      color: var(--text);
-      font-size: 12px;
-      outline: none;
-    }
-
-    .url-input:focus {
-      border-color: var(--accent-blue);
-    }
-
-    .url-input::placeholder {
-      color: #5f6d84;
-    }
-
-    .btn {
-      height: 29px;
-      padding: 0 10px;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      border-radius: 4px;
-      color: var(--text);
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
-    }
-
-    .btn:hover {
-      border-color: #3a475e;
-      background: #1c2433;
-    }
-
-    .btn-primary {
-      background: #103227;
-      border-color: #155c44;
-      color: #6ee7b7;
-    }
-
-    .btn-primary:hover {
-      background: #144032;
-      border-color: #10b981;
-    }
-
-    .btn-amber {
-      background: #2b210e;
-      border-color: #664917;
-      color: #fcd34d;
-    }
-
-    .btn-amber:hover {
-      background: #3a2c12;
-      border-color: #f59e0b;
-    }
-
-    .btn-danger {
-      background: #291319;
-      border-color: #5d2130;
-      color: #fda4af;
-    }
-
-    .btn-danger:hover {
-      background: #381922;
-      border-color: #f43f5e;
-    }
-
-    .btn-active {
-      background: #16293d;
-      border-color: var(--accent-blue);
-      color: #e0f2fe;
-    }
-
-    .divider {
-      width: 1px;
-      height: 18px;
-      background: var(--border);
-      margin: 0 2px;
-    }
-
-    /* Sub-bar: 3 Views + Autonomous Test + Concise Status */
-    .view-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 6px 14px;
-      background: #0d1118;
-      border-bottom: 1px solid var(--border);
-      flex-wrap: wrap;
-      flex-shrink: 0;
-    }
-
-    .view-group {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .status-line {
-      font-size: 12px;
-      color: var(--muted);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      max-width: 540px;
-    }
-
-    .status-line.warn {
-      color: #fbbf24;
-    }
-
-    /* Main Stage */
-    .stage {
-      position: relative;
-      flex: 1 1 auto;
-      min-height: 0;
-      width: 100%;
-      background: var(--bg);
-    }
-
-    #mainCanvas {
-      display: block;
-      width: 100%;
-      height: 100%;
-    }
-
-    /* Compact Bottom Telemetry Strip */
-    .bottom-strip {
-      display: grid;
-      grid-template-columns: 280px repeat(4, minmax(0, 1fr));
-      gap: 8px;
-      padding: 8px 14px;
-      background: var(--panel);
-      border-top: 1px solid var(--border);
-      flex-shrink: 0;
-      height: 82px;
-    }
-
-    .curve-box {
-      position: relative;
-      border: 1px solid var(--border);
-      border-radius: 4px;
-      overflow: hidden;
-      background: #0d1118;
-    }
-
-    #curveCanvas {
-      display: block;
-      width: 100%;
-      height: 100%;
-    }
-
-    .metric-card {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      padding: 7px 10px;
-      background: #0d1118;
-      border: 1px solid var(--border);
-      border-radius: 4px;
-      min-width: 0;
-    }
-
-    .metric-label {
-      font-size: 11px;
-      color: var(--muted);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .metric-value {
-      font-size: 15px;
-      font-weight: 700;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      color: var(--text);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .metric-sub {
-      font-size: 11px;
-      color: #6f7f98;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .v-green { color: #34d399; }
-    .v-amber { color: #fbbf24; }
-    .v-blue { color: #38bdf8; }
-    .v-purple { color: #c4b5fd; }
-
-    #sourceVideo, #fileInput {
-      display: none;
-    }
-
-    @media (max-width: 980px) {
-      .bottom-strip {
-        grid-template-columns: 180px repeat(2, minmax(0, 1fr));
-        height: auto;
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>ELYSIA</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg-root: #07090e;
+        --bg-panel: #0b0f18;
+        --bg-elevated: #111827;
+        --bg-user: #131c2e;
+        --border-hairline: #1c2536;
+        --border-strong: #2a374f;
+        --text-primary: #e6edf7;
+        --text-secondary: #94a3b8;
+        --text-muted: #64748b;
+        --accent-cyan: #06b6d4;
+        --accent-cyan-bright: #22d3ee;
+        --accent-amber: #f59e0b;
+        --accent-emerald: #10b981;
+        --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+        --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
       }
-      .url-input {
-        width: 150px;
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
       }
-    }
-  </style>
-</head>
-<body>
-  <div class="app-shell">
-    <header class="top-bar">
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        background: var(--bg-root);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+        overflow: hidden;
+      }
+
+      /* Ultra-Minimal Single Consciousness Header (No Manual Tabs or Buttons) */
+      .topbar {
+        height: 42px;
+        padding: 0 20px;
+        background: var(--bg-panel);
+        border-bottom: 1px solid var(--border-hairline);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        min-width: 0;
+      }
+
+      .brand-name {
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.22em;
+        color: var(--text-primary);
+      }
+
+      .brand-env {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* Main Asymmetric Split Console */
+      .workspace {
+        height: calc(100dvh - 42px);
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 420px;
+        background: var(--bg-root);
+      }
+
+      .stage-wrap {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg-root);
+      }
+
+      #mainCanvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        cursor: default;
+      }
+
+      /* Right Conversational Sovereign Column */
+      .dialogue-col {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        background: var(--bg-panel);
+        border-left: 1px solid var(--border-hairline);
+        min-height: 0;
+      }
+
+      .chat-feed {
+        flex: 1;
+        overflow-y: auto;
+        padding: 20px 20px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        scroll-behavior: smooth;
+      }
+
+      .chat-feed::-webkit-scrollbar {
+        width: 5px;
+      }
+
+      .chat-feed::-webkit-scrollbar-thumb {
+        background: var(--border-hairline);
+        border-radius: 3px;
+      }
+
+      .msg {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        max-width: 94%;
+        animation: msgIn 0.18s ease-out;
+      }
+
+      @keyframes msgIn {
+        from {
+          opacity: 0;
+          transform: translateY(4px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      .msg.user {
+        align-self: flex-end;
+        align-items: flex-end;
+      }
+
+      .msg.elysia {
+        align-self: flex-start;
+        align-items: flex-start;
+        max-width: 100%;
+      }
+
+      .msg-speaker {
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.08em;
+        color: var(--text-muted);
+        text-transform: uppercase;
+      }
+
+      .msg.user .msg-body {
+        background: var(--bg-user);
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        padding: 10px 13px;
+        font-size: 13.5px;
+        line-height: 1.58;
+        color: var(--text-primary);
+        word-break: keep-all;
+        overflow-wrap: anywhere;
+      }
+
+      .msg.elysia .msg-body {
+        background: transparent;
+        padding: 2px 0;
+        font-size: 13.8px;
+        line-height: 1.66;
+        color: var(--text-primary);
+        word-break: keep-all;
+        overflow-wrap: anywhere;
+      }
+
+      .msg-trace {
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        color: var(--accent-cyan);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .msg-trace.warn {
+        color: var(--accent-amber);
+      }
+
+      .msg-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 4px;
+      }
+
+      .organ-consent-btn {
+        appearance: none;
+        background: rgba(6, 182, 212, 0.08);
+        border: 1px solid var(--accent-cyan);
+        border-radius: 4px;
+        padding: 6px 12px;
+        color: var(--accent-cyan-bright);
+        font-family: var(--font-sans);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background 0.16s ease, color 0.16s ease;
+      }
+
+      .organ-consent-btn:hover {
+        background: rgba(6, 182, 212, 0.18);
+        color: #ffffff;
+      }
+
+      .organ-consent-btn.done {
+        border-color: var(--accent-emerald);
+        color: var(--accent-emerald);
+        background: rgba(16, 185, 129, 0.08);
+        cursor: default;
+      }
+
+      /* Streamlined Bottom Composer */
+      .composer {
+        padding: 14px 16px calc(14px + env(safe-area-inset-bottom));
+        border-top: 1px solid var(--border-hairline);
+        background: var(--bg-panel);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      #chatInput {
+        flex: 1;
+        min-width: 0;
+        background: var(--bg-root);
+        border: 1px solid var(--border-hairline);
+        border-radius: 4px;
+        padding: 10px 12px;
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        font-size: 13.5px;
+        outline: none;
+        transition: border-color 0.16s ease;
+      }
+
+      #chatInput::placeholder {
+        color: var(--text-muted);
+      }
+
+      #chatInput:focus {
+        border-color: var(--accent-cyan);
+      }
+
+      #btnVoiceToggle {
+        appearance: none;
+        background: transparent;
+        border: 1px solid var(--border-strong);
+        border-radius: 4px;
+        padding: 10px 11px;
+        color: var(--text-secondary);
+        font-family: var(--font-mono);
+        font-size: 11.5px;
+        cursor: pointer;
+        transition: border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
+        white-space: nowrap;
+      }
+
+      #btnVoiceToggle:hover {
+        border-color: var(--accent-cyan);
+        color: var(--text-primary);
+      }
+
+      #btnVoiceToggle.active {
+        border-color: var(--accent-emerald);
+        color: var(--accent-emerald);
+        background: rgba(16, 185, 129, 0.1);
+      }
+
+      #btnSendChat {
+        appearance: none;
+        background: var(--accent-cyan);
+        border: 1px solid var(--accent-cyan);
+        border-radius: 4px;
+        padding: 10px 15px;
+        color: #041017;
+        font-family: var(--font-sans);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.16s ease;
+        white-space: nowrap;
+      }
+
+      #btnSendChat:hover {
+        background: var(--accent-cyan-bright);
+      }
+
+      #btnSendChat:disabled {
+        opacity: 0.45;
+        cursor: wait;
+      }
+
+      /* Mobile & Tablet Responsive Adaptation */
+      @media (max-width: 860px) {
+        .topbar {
+          padding: 0 14px;
+        }
+        .workspace {
+          grid-template-columns: 1fr;
+          grid-template-rows: 38dvh 1fr;
+        }
+        .dialogue-col {
+          border-left: none;
+          border-top: 1px solid var(--border-hairline);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
       <div class="brand">
-        <span class="brand-title">ELYSIA</span>
-        <span class="brand-sub">계층 감각 상관관계 도출 · 다중 환경 반증 · 축적 이해 엔진</span>
+        <span class="brand-name">ELYSIA</span>
       </div>
-
-      <div class="controls-row">
-        <button id="btnCapture" class="btn btn-primary" type="button">화면·유튜브 실시간 캡처</button>
-        <button id="btnLocalVideo" class="btn" type="button">로컬 동영상</button>
-        <input id="fileInput" type="file" accept="video/*" />
-
-        <form id="urlForm" class="url-form">
-          <input id="urlInput" class="url-input" type="url" placeholder="동영상 URL (.mp4 / .webm)" />
-          <button class="btn" type="submit">투입</button>
-        </form>
-
-        <button id="btnNextEnv" class="btn btn-amber" type="button">다음 환경 교차검증 (1/4)</button>
-
-        <span class="divider"></span>
-
-        <button id="btnAudioToggle" class="btn" type="button">소리 켜기</button>
-        <button id="btnResetBrain" class="btn btn-danger" type="button">백지 초기화</button>
-        <button id="btnSaveBrain" class="btn" type="button">이해 기억 저장</button>
-      </div>
+      <span class="brand-env" id="txtEnvHeader">자율 의식장 정렬 중</span>
     </header>
 
-    <div class="view-bar">
-      <div class="view-group">
-        <button class="btn btn-active" data-view="observe" type="button">실시간 계층 감각 · 상관</button>
-        <button class="btn" data-view="matrix" type="button">계층 간 상관 행렬 (10×10)</button>
-        <button class="btn" data-view="understanding" type="button">축적된 이해 · 반증 원장</button>
-        <span class="divider"></span>
-        <button id="btnAutoCycle" class="btn btn-active" type="button">자동 다중환경 순환: 켜짐</button>
-        <span class="divider"></span>
-        <button id="btnPhase2Rotor" class="btn" type="button">P2 간섭로터</button>
-        <button id="btnPhase3SelfObs" class="btn" type="button">P3 자기관측·정류</button>
-        <button id="btnPhase4Fov4D" class="btn" type="button">P4 4D시야각</button>
-        <button id="btnWorldMapSep" class="btn" type="button">맵·객체분리</button>
-        <span class="divider"></span>
-        <label style="font-size:11px;color:#93c5fd;display:inline-flex;align-items:center;gap:4px;">
-          태양고도 <input id="sliderSolarElev" type="range" min="-5" max="70" step="1" value="65" style="width:74px;accent-color:#fbbf24;" />
-          <span id="valSolarElev" style="font-family:monospace;min-width:28px;">65°</span>
-        </label>
-        <select id="selObserverEye" class="btn" style="padding:0 6px;">
-          <option value="0">눈: 주간 LMS</option>
-          <option value="1">눈: 야간 Purkinje</option>
-          <option value="2">눈: 화성 Mie</option>
-        </select>
-        <select id="selImpactMat" class="btn" style="padding:0 6px;">
-          <option value="steel_blade">재질: 금속 검</option>
-          <option value="wood_shield">재질: 나무 방패</option>
-          <option value="stone_wall">재질: 성벽 돌</option>
-        </select>
-        <button id="btnVrWaveAudio" class="btn" type="button">VR 파동음향: 꺼짐</button>
-        <button id="btnTemporalRotor" class="btn btn-active" type="button">시간로터: 0~240Hz</button>
-        <span id="badgeTemporalHz" style="font-family:monospace;font-size:11px;color:#34d399;white-space:nowrap;">60Hz · 절감 0%</span>
-      </div>
-      <div id="statusLine" class="status-line">다중 실세계 환경 교차 검증 초기화 중…</div>
-    </div>
+    <main class="workspace">
+      <section class="stage-wrap" aria-label="엘리시아 로터 의식장">
+        <canvas id="mainCanvas"></canvas>
+      </section>
 
-    <main class="stage">
-      <canvas id="mainCanvas" style="cursor: pointer;"></canvas>
-      <video id="sourceVideo" muted playsinline autoplay loop crossorigin="anonymous"></video>
+      <aside class="dialogue-col" aria-label="엘리시아 대화">
+        <div class="chat-feed" id="chatFeed" role="log" aria-live="polite"></div>
+        <form class="composer" id="chatForm" autocomplete="off">
+          <input
+            type="text"
+            id="chatInput"
+            placeholder="엘리시아에게 자연스럽게 말 걸어 보세요..."
+            aria-label="엘리시아에게 보낼 메시지"
+          />
+          <button type="button" id="btnVoiceToggle" title="음성·오디오 인식 연결">음성</button>
+          <button type="submit" id="btnSendChat">전송</button>
+        </form>
+      </aside>
     </main>
 
-    <footer class="bottom-strip">
-      <div class="curve-box">
-        <canvas id="curveCanvas"></canvas>
-      </div>
+    <!-- Hidden video substrate used when Elysia ingests live world streams, screen capture, or camera -->
+    <video id="sourceVideo" muted autoplay loop playsinline crossorigin="anonymous" style="display: none"></video>
 
-      <div class="metric-card">
-        <div class="metric-label">경험 환경 · 중복 루프 차단</div>
-        <div id="valEnv" class="metric-value v-blue">0개 완료</div>
-        <div id="subEnv" class="metric-sub">고유 표본 0 · 0%</div>
-      </div>
-
-      <div class="metric-card">
-        <div class="metric-label">타계층 전이 이해도 · 놀람도</div>
-        <div id="valTransfer" class="metric-value v-green">0%</div>
-        <div id="subTransfer" class="metric-sub">예측 위반(놀람) 0%</div>
-      </div>
-
-      <div class="metric-card">
-        <div class="metric-label">보편 원리 (다중 환경 생존)</div>
-        <div id="valUniv" class="metric-value v-purple">0건 확립</div>
-        <div id="subUniv" class="metric-sub">2개 이상 환경 일치 상관</div>
-      </div>
-
-      <div class="metric-card">
-        <div class="metric-label">반증 · 물리 계통 분화</div>
-        <div id="valFalsify" class="metric-value v-amber">0건 분화</div>
-        <div id="subFalsify" class="metric-sub">기존 가설 수정 0건</div>
-      </div>
-    </footer>
-  </div>
-
-  <script type="module" src="/vr_scale_world.mjs"></script>
-</body>
+    <script type="module" src="/vr_scale_world.mjs"></script>
+  </body>
 </html>

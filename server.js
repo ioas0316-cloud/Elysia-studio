@@ -8,6 +8,7 @@
  */
 
 const http = require('node:http');
+const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -16,7 +17,7 @@ const net = require('node:net');
 const { spawn, execFile } = require('node:child_process');
 const { URL } = require('node:url');
 
-const PORT = Number(process.env.PORT || 3000);
+const PORT = Number(process.env.APP_PORT || 3000);
 const HOST = '0.0.0.0';
 const ROOT_DIR = __dirname;
 const STATIC_DIR = path.resolve(__dirname, 'L0_substrate', 'mva', 'static');
@@ -7008,6 +7009,250 @@ const server = http.createServer(async (req, res) => {
           const n = Number(v);
           return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fb;
         };
+        const safeRotor = (arr) =>
+          Array.isArray(arr) && arr.length === 4
+            ? arr.map((x) => Number(safeNum(x, -1, 1, 0).toFixed(5)))
+            : [1, 0, 0, 0];
+
+        if (Number(body.version) === 5) {
+          const streams = Array.isArray(body.streams)
+            ? body.streams.slice(0, 16).map((st) => ({
+                id: String(st?.id || '').slice(0, 48),
+                domain: String(st?.domain || '').slice(0, 80),
+                shortLabel: String(st?.shortLabel || '').slice(0, 32),
+                rawAtomCount: safeNum(st?.rawAtomCount, 0, 1e6, 0),
+                phaseOffset: safeNum(st?.phaseOffset, 0, 64, 0),
+                resolutionStride: safeNum(st?.resolutionStride, 1, 16, 1),
+                maxDepth: safeNum(st?.maxDepth, 0, 16, 0),
+                totalUnits: safeNum(st?.totalUnits, 0, 1e6, 0),
+                rootRotor: safeRotor(st?.rootRotor),
+                levelPeriods: Array.isArray(st?.levelPeriods)
+                  ? st.levelPeriods.slice(0, 12).map((p) => Number(safeNum(p, 0, 1e6, 0).toFixed(1)))
+                  : [],
+              }))
+            : [];
+          const principles = Array.isArray(body.principles)
+            ? body.principles.slice(0, 24).map((p) => ({
+                id: String(p?.id || '').slice(0, 48),
+                rotor: safeRotor(p?.rotor),
+                plane: String(p?.plane || '').slice(0, 60),
+                angle_deg: Number(safeNum(p?.angle_deg, 0, 180, 0).toFixed(1)),
+                spread_deg: Number(safeNum(p?.spread_deg, 0, 180, 0).toFixed(1)),
+                avg_period_ratio: Number(safeNum(p?.avg_period_ratio, 0, 1000, 1).toFixed(2)),
+                cross_domain_count: safeNum(p?.cross_domain_count, 0, 32, 0),
+                domains: Array.isArray(p?.domains) ? p.domains.slice(0, 12).map((d) => String(d).slice(0, 32)) : [],
+              }))
+            : [];
+          const contrasts = Array.isArray(body.contrasts)
+            ? body.contrasts.slice(0, 32).map((c) => ({
+                id: String(c?.id || '').slice(0, 120),
+                streamA: String(c?.streamA || '').slice(0, 48),
+                streamB: String(c?.streamB || '').slice(0, 48),
+                rotor: safeRotor(c?.rotor),
+                angle_deg: Number(safeNum(c?.angle_deg, 0, 180, 0).toFixed(1)),
+                jump_contrast_deg: Number(safeNum(c?.jump_contrast_deg, 0, 180, 0).toFixed(1)),
+                period_ratio_log2: Number(safeNum(c?.period_ratio_log2, -20, 20, 0).toFixed(2)),
+              }))
+            : [];
+          const falsifications = Array.isArray(body.falsifications)
+            ? body.falsifications.slice(0, 24).map((f) => ({
+                id: String(f?.id || '').slice(0, 48),
+                streamId: String(f?.streamId || '').slice(0, 48),
+                domain: String(f?.domain || '').slice(0, 80),
+                fromOffset: safeNum(f?.fromOffset, 0, 64, 0),
+                toOffset: safeNum(f?.toOffset, 0, 64, 0),
+                beforeInternalDeg: Number(safeNum(f?.beforeInternalDeg, 0, 180, 0).toFixed(1)),
+                afterInternalDeg: Number(safeNum(f?.afterInternalDeg, 0, 180, 0).toFixed(1)),
+                recoveryAngleDeg: Number(safeNum(f?.recoveryAngleDeg, 0, 180, 0).toFixed(1)),
+                plane: String(f?.plane || '').slice(0, 60),
+                timestamp: safeNum(f?.timestamp, 0, 1e15, Date.now()),
+              }))
+            : [];
+          const cognitiveUnits = Array.isArray(body.cognitive_units)
+            ? body.cognitive_units.slice(0, 32).map((cu) => ({
+                id: String(cu?.id || '').slice(0, 64),
+                discipline: String(cu?.discipline || '').slice(0, 48),
+                title: String(cu?.title || '').slice(0, 96),
+                causalChainText: String(cu?.causalChainText || '').slice(0, 600),
+                constraintsText: String(cu?.constraintsText || '').slice(0, 360),
+                l3Rotor: safeRotor(cu?.l3Rotor),
+                l4Rotor: safeRotor(cu?.l4Rotor),
+              }))
+            : [];
+          const cognitiveDifferentiations = Array.isArray(body.cognitive_differentiations)
+            ? body.cognitive_differentiations.slice(0, 24).map((d) => ({
+                id: String(d?.id || '').slice(0, 120),
+                unitA: String(d?.unitA || '').slice(0, 80),
+                disciplineA: String(d?.disciplineA || '').slice(0, 48),
+                unitB: String(d?.unitB || '').slice(0, 80),
+                disciplineB: String(d?.disciplineB || '').slice(0, 48),
+                l3_resonance_deg: Number(safeNum(d?.l3_resonance_deg, 0, 180, 0).toFixed(1)),
+                l4_divergence_deg: Number(safeNum(d?.l4_divergence_deg, 0, 180, 0).toFixed(1)),
+                l4_plane: String(d?.l4_plane || '').slice(0, 60),
+              }))
+            : [];
+          const imaginedUnits = Array.isArray(body.imagined_units)
+            ? body.imagined_units.slice(0, 16).map((im) => ({
+                id: String(im?.id || '').slice(0, 120),
+                origin: 'INTERNAL_IMAGINED',
+                status: String(im?.status || 'UNVERIFIED_INTERNAL').slice(0, 32),
+                sourceAId: String(im?.sourceAId || '').slice(0, 64),
+                sourceBId: String(im?.sourceBId || '').slice(0, 64),
+                title: String(im?.title || '').slice(0, 120),
+                collision_deg: Number(safeNum(im?.collision_deg, 0, 180, 0).toFixed(1)),
+                feasibility_label: String(im?.feasibility_label || '').slice(0, 48),
+                verification_question: String(im?.verification_question || '').slice(0, 240),
+                verified_by: im?.verified_by ? String(im.verified_by).slice(0, 120) : null,
+              }))
+            : [];
+          const causalDiscernments = Array.isArray(body.causal_discernments)
+            ? body.causal_discernments.slice(0, 24).map((cd) => ({
+                id: String(cd?.id || '').slice(0, 120),
+                unitAId: String(cd?.unitAId || '').slice(0, 64),
+                unitBId: String(cd?.unitBId || '').slice(0, 64),
+                labelA: String(cd?.labelA || '').slice(0, 96),
+                labelB: String(cd?.labelB || '').slice(0, 96),
+                verdict: String(cd?.verdict || 'DISCONNECTED_CAUSALITY').slice(0, 32),
+                verdict_label: String(cd?.verdict_label || '').slice(0, 48),
+                l3_angle_deg: Number(safeNum(cd?.l3_angle_deg, 0, 180, 0).toFixed(1)),
+                l4_angle_deg: Number(safeNum(cd?.l4_angle_deg, 0, 180, 0).toFixed(1)),
+                bridge_label: cd?.bridge_label ? String(cd.bridge_label).slice(0, 120) : null,
+              }))
+            : [];
+          const inquiryLog = Array.isArray(body.inquiry_log)
+            ? body.inquiry_log.slice(0, 24).map((iq) => ({
+                id: String(iq?.id || '').slice(0, 64),
+                trigger: String(iq?.trigger || '').slice(0, 48),
+                title: String(iq?.title || '').slice(0, 120),
+                detail: String(iq?.detail || '').slice(0, 260),
+                tension_deg: Number(safeNum(iq?.tension_deg, 0, 180, 0).toFixed(1)),
+                timestamp: safeNum(iq?.timestamp, 0, 1e15, Date.now()),
+              }))
+            : [];
+          const safeParams = (p) => {
+            if (!p || typeof p !== 'object') return null;
+            const kind = String(p.kind || '').slice(0, 40);
+            if (kind === 'PERSISTENCE') return { kind };
+            if (kind === 'DRIFT_INVARIANT') {
+              return { kind, meanRotor: safeRotor(p.meanRotor), gain: safeNum(p.gain, 0, 1, 0.75) };
+            }
+            if (kind === 'ACCELERATION_CURVATURE') {
+              return { kind, accelRotor: safeRotor(p.accelRotor), gain: safeNum(p.gain, 0, 1, 0.5) };
+            }
+            if (kind === 'RESIDUAL_ORTHO_COUPLING') {
+              return { kind, couplingRotor: safeRotor(p.couplingRotor), gain: safeNum(p.gain, 0, 1, 0.5) };
+            }
+            if (kind === 'PERIODIC_BOUNDARY_FOLD') {
+              return {
+                kind,
+                period: safeNum(p.period, 2, 32, 2),
+                phasePrototypes: Array.isArray(p.phasePrototypes) ? p.phasePrototypes.slice(0, 32).map(safeRotor) : [],
+                phaseConfidences: Array.isArray(p.phaseConfidences) ? p.phaseConfidences.slice(0, 32).map((c) => safeNum(c, 0, 1, 0.5)) : [],
+              };
+            }
+            if (kind === 'REGIME_TRANSITION_MAP') {
+              return {
+                kind,
+                K: safeNum(p.K, 1, 8, 2),
+                centroids: Array.isArray(p.centroids) ? p.centroids.slice(0, 8).map(safeRotor) : [],
+                transitions: Array.isArray(p.transitions) ? p.transitions.slice(0, 8).map(safeRotor) : [],
+                confidences: Array.isArray(p.confidences) ? p.confidences.slice(0, 8).map((c) => safeNum(c, 0, 1, 0.5)) : [],
+              };
+            }
+            return null;
+          };
+          const methodRepertoire = Array.isArray(body.method_repertoire)
+            ? body.method_repertoire.slice(0, 32).map((m) => ({
+                id: String(m?.id || '').slice(0, 80),
+                label: String(m?.label || '').slice(0, 96),
+                tier: safeNum(m?.tier, 0, 32, 0),
+                dof: safeNum(m?.dof, 0, 16, 1),
+                ops: Array.isArray(m?.ops) ? m.ops.slice(0, 8).map((o) => String(o).slice(0, 48)) : [],
+                rotor: safeRotor(m?.rotor),
+                uses: safeNum(m?.uses, 0, 1e6, 0),
+                successes: safeNum(m?.successes, 0, 1e6, 0),
+                failures: safeNum(m?.failures, 0, 1e6, 0),
+                competence: Number(safeNum(m?.competence, 0, 1, 0.5).toFixed(3)),
+                avgTestGainDeg: Number(safeNum(m?.avgTestGainDeg, -180, 180, 0).toFixed(2)),
+              }))
+            : [];
+          const emergentLayers = Array.isArray(body.emergent_layers)
+            ? body.emergent_layers.slice(0, 24).map((ly) => ({
+                tier: safeNum(ly?.tier, 0, 32, 0),
+                id: String(ly?.id || '').slice(0, 64),
+                name: String(ly?.name || '').slice(0, 96),
+                origin: String(ly?.origin || 'SELF_GROWN').slice(0, 32),
+                mechanism: String(ly?.mechanism || 'PERSISTENCE').slice(0, 40),
+                sourceStreamId: ly?.sourceStreamId ? String(ly.sourceStreamId).slice(0, 80) : null,
+                verifiedStreams: Array.isArray(ly?.verifiedStreams)
+                  ? ly.verifiedStreams.slice(0, 16).map((s) => String(s).slice(0, 80))
+                  : [],
+                accommodations: safeNum(ly?.accommodations, 0, 1000, 0),
+                testGainDeg: Number(safeNum(ly?.testGainDeg, -180, 180, 0).toFixed(2)),
+                node_count: safeNum(ly?.node_count, 0, 1e5, 0),
+                rotor: safeRotor(ly?.rotor),
+                params: safeParams(ly?.params),
+                reason: String(ly?.reason || '').slice(0, 200),
+              }))
+            : [];
+          const sovereignEpisodes = Array.isArray(body.sovereign_episodes)
+            ? body.sovereign_episodes.slice(0, 24).map((ep) => ({
+                id: String(ep?.id || '').slice(0, 64),
+                cycle: safeNum(ep?.cycle, 0, 1e6, 0),
+                goal: String(ep?.goal || '').slice(0, 160),
+                streamId: ep?.streamId ? String(ep.streamId).slice(0, 80) : null,
+                l0_baseline_err_deg: Number(safeNum(ep?.l0_baseline_err_deg, 0, 180, 0).toFixed(2)),
+                before_err_deg: Number(safeNum(ep?.before_err_deg ?? ep?.before_tension_deg, 0, 180, 0).toFixed(2)),
+                after_err_deg: Number(safeNum(ep?.after_err_deg ?? ep?.after_tension_deg, 0, 180, 0).toFixed(2)),
+                planA_label: String(ep?.planA_label || '').slice(0, 96),
+                planA_succeeded: Boolean(ep?.planA_succeeded),
+                diagnosis: ep?.diagnosis ? String(ep.diagnosis).slice(0, 180) : null,
+                planB_label: ep?.planB_label ? String(ep.planB_label).slice(0, 96) : null,
+                planB_succeeded: Boolean(ep?.planB_succeeded),
+                method_delta_deg: Number(safeNum(ep?.method_delta_deg, 0, 180, 0).toFixed(1)),
+                outcome: String(ep?.outcome || '').slice(0, 48),
+                growth_note: String(ep?.growth_note || '').slice(0, 220),
+              }))
+            : [];
+          const brainV5 = {
+            version: 5,
+            saved_at: new Date().toISOString(),
+            observation_count: safeNum(body.observation_count, 0, 1e9, 0),
+            streams,
+            principles,
+            contrasts,
+            falsifications,
+            cognitive_units: cognitiveUnits,
+            cognitive_differentiations: cognitiveDifferentiations,
+            temporal_summary: {
+              count: safeNum(body.temporal_summary?.count, 0, 10000, 0),
+              latest_prediction_error_deg: Number(safeNum(body.temporal_summary?.latest_prediction_error_deg, 0, 180, 0).toFixed(1)),
+            },
+            imagined_units: imaginedUnits,
+            causal_discernments: causalDiscernments,
+            inquiry_log: inquiryLog,
+            method_repertoire: methodRepertoire,
+            emergent_layers: emergentLayers,
+            sovereign_episodes: sovereignEpisodes,
+          };
+          fs.writeFileSync(brainPath, JSON.stringify(brainV5, null, 2), 'utf8');
+          return sendJson(res, 200, {
+            status: 'ok',
+            saved_at: brainV5.saved_at,
+            streams_count: streams.length,
+            principles_count: principles.length,
+            contrasts_count: contrasts.length,
+            cognitive_units_count: cognitiveUnits.length,
+            differentiations_count: cognitiveDifferentiations.length,
+            imagined_count: imaginedUnits.length,
+            causal_discernments_count: causalDiscernments.length,
+            inquiry_count: inquiryLog.length,
+            methods_count: methodRepertoire.length,
+            emergent_layers_count: emergentLayers.length,
+            sovereign_episodes_count: sovereignEpisodes.length,
+          });
+        }
+
         const sceneProfiles = Array.isArray(body.scene_profiles)
           ? body.scene_profiles.slice(-24).map((sp) => ({
               id: String(sp?.id || '').slice(0, 48),
@@ -7050,6 +7295,411 @@ const server = http.createServer(async (req, res) => {
         });
       } catch (err) {
         return sendJson(res, 500, { status: 'error', message: err instanceof Error ? err.message : '학습 기억 저장 오류' });
+      }
+    }
+
+    // =========================================================================
+    // Unified External Reality Bridge (Live Telemetry + Active Foraging + do(X))
+    // =========================================================================
+    if (!global.__elysiaRealityBridge) {
+      const readCpuTotals = () => {
+        const cpus = os.cpus() || [];
+        let idle = 0;
+        let total = 0;
+        for (const c of cpus) {
+          const t = c.times;
+          idle += t.idle;
+          total += t.user + t.nice + t.sys + t.irq + t.idle;
+        }
+        return { idle, total };
+      };
+      let prevCpu = readCpuTotals();
+      let prevTickMs = Date.now();
+      const ring = [];
+      const sampleHostNow = () => {
+        const now = Date.now();
+        const curCpu = readCpuTotals();
+        const dIdle = Math.max(0, curCpu.idle - prevCpu.idle);
+        const dTotal = Math.max(1, curCpu.total - prevCpu.total);
+        const cpuUtil = Math.max(0, Math.min(1, 1 - dIdle / dTotal));
+        prevCpu = curCpu;
+        const memRatio = Math.max(0, Math.min(1, 1 - os.freemem() / Math.max(1, os.totalmem())));
+        const heap = process.memoryUsage();
+        const heapRatio = Math.max(0, Math.min(1, heap.heapUsed / Math.max(1, heap.heapTotal)));
+        const load1 = Math.min(4, (os.loadavg()[0] || 0) / Math.max(1, (os.cpus() || []).length));
+        const loopJitter = Math.max(0, Math.min(1, Math.abs(now - prevTickMs - 1000) / 1000));
+        prevTickMs = now;
+        const entry = {
+          ts: now,
+          cpu: Number(cpuUtil.toFixed(4)),
+          mem: Number(memRatio.toFixed(4)),
+          heap: Number(heapRatio.toFixed(4)),
+          load: Number(load1.toFixed(4)),
+          jitter: Number(loopJitter.toFixed(4)),
+          v: Number((cpuUtil * 0.45 + heapRatio * 0.30 + load1 * 0.15 + loopJitter * 0.10).toFixed(4)),
+        };
+        ring.push(entry);
+        if (ring.length > 96) ring.shift();
+        return entry;
+      };
+      // Seed initial real host readings at startup & keep sampling every 1s
+      for (let i = 0; i < 6; i++) sampleHostNow();
+      const timer = setInterval(sampleHostNow, 1000);
+      if (timer.unref) timer.unref();
+
+      global.__elysiaRealityBridge = {
+        ring,
+        sampleHostNow,
+        weatherCache: { fetchedAt: 0, connected: false, location: 'Seoul (37.57N, 126.98E)', series: [], summary: '' },
+        // Real persistent 2-body nonlinear coupled physical oscillator (true RK4 integration)
+        coupledSystem: {
+          x1: 0.72,
+          v1: 0.0,
+          x2: -0.35,
+          v2: 0.18,
+          k1: 1.4,
+          k2: 1.9,
+          coupling: 0.45,
+          damping: 0.08,
+          driveFreq: 1.15,
+          t: 0,
+          interventions: 0,
+        },
+        visitedCodeFiles: new Set(),
+      };
+    }
+
+    if (method === 'GET' && pathname === '/api/reality/live-telemetry') {
+      try {
+        const br = global.__elysiaRealityBridge;
+        br.sampleHostNow();
+        // Refresh real public physical weather/wind/pressure time-series at most once every 5 minutes
+        const now = Date.now();
+        if (now - br.weatherCache.fetchedAt > 300000) {
+          br.weatherCache.fetchedAt = now;
+          try {
+            const ctrl = new AbortController();
+            const to = setTimeout(() => ctrl.abort(), 3200);
+            const wUrl =
+              'https://api.open-meteo.com/v1/forecast?latitude=37.5665&longitude=126.9780&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m,surface_pressure&past_days=2&forecast_days=1';
+            const wRes = await fetch(wUrl, { signal: ctrl.signal });
+            clearTimeout(to);
+            if (wRes.ok) {
+              const wJson = await wRes.json();
+              const temps = Array.isArray(wJson?.hourly?.temperature_2m) ? wJson.hourly.temperature_2m : [];
+              const winds = Array.isArray(wJson?.hourly?.wind_speed_10m) ? wJson.hourly.wind_speed_10m : [];
+              const press = Array.isArray(wJson?.hourly?.surface_pressure) ? wJson.hourly.surface_pressure : [];
+              const times = Array.isArray(wJson?.hourly?.time) ? wJson.hourly.time : [];
+              const len = Math.min(72, temps.length, winds.length, press.length);
+              if (len >= 24) {
+                const tMin = Math.min(...temps.slice(0, len));
+                const tSpan = Math.max(0.5, Math.max(...temps.slice(0, len)) - tMin);
+                const wMax = Math.max(1, ...winds.slice(0, len));
+                const pMin = Math.min(...press.slice(0, len));
+                const pSpan = Math.max(0.5, Math.max(...press.slice(0, len)) - pMin);
+                const series = [];
+                for (let i = 0; i < len; i++) {
+                  const tn = (temps[i] - tMin) / tSpan;
+                  const wn = winds[i] / wMax;
+                  const pn = (press[i] - pMin) / pSpan;
+                  series.push({
+                    time: times[i] || `h${i}`,
+                    tempC: temps[i],
+                    windKmh: winds[i],
+                    pressureHpa: press[i],
+                    v: Number((tn * 0.5 + wn * 0.25 + pn * 0.25).toFixed(4)),
+                  });
+                }
+                br.weatherCache.connected = true;
+                br.weatherCache.series = series;
+                const latest = series[series.length - 1];
+                br.weatherCache.summary = `실시간 기상 실측(서울): ${latest.tempC}°C · 풍속 ${latest.windKmh}km/h · 기압 ${latest.pressureHpa}hPa (${len}시간 연속)`;
+              }
+            }
+          } catch {
+            // Graceful fallback to pure live host telemetry when outbound network is restricted
+          }
+        }
+
+        const hostSeries = br.ring.slice(-64);
+        const useWeather = br.weatherCache.connected && br.weatherCache.series.length >= 24;
+        return sendJson(res, 200, {
+          status: 'ok',
+          timestamp: now,
+          external_connected: useWeather,
+          source_label: useWeather
+            ? `실시간 외부 기상(Open-Meteo) + 호스트 물리 계측`
+            : `실시간 호스트 물리 계측 (CPU·메모리·지터)`,
+          weather_summary: br.weatherCache.summary || '호스트 실시간 물리 센서 스트림 활성',
+          weather_series: br.weatherCache.series.slice(-64),
+          host_series: hostSeries,
+        });
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err instanceof Error ? err.message : '라이브 외부 계측 오류' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/reality/forage') {
+      try {
+        const body = await readJsonBody(req);
+        const query = String(body?.query || '').trim().slice(0, 80);
+        const pref = String(body?.source || 'auto').trim().toLowerCase();
+        const rawUrl = typeof body?.url === 'string' ? body.url.trim().slice(0, 400) : '';
+        const br = global.__elysiaRealityBridge;
+
+        // Safe helper: list readable real source files inside approved project directories
+        const listSafeProjectFiles = () => {
+          const allowedRoots = [
+            path.join(ROOT_DIR, 'L0_substrate', 'mva', 'static'),
+            path.join(ROOT_DIR, 'L1_causal_field', 'core', 'physics'),
+            path.join(ROOT_DIR, 'L1_causal_field', 'core', 'consciousness'),
+            path.join(ROOT_DIR, 'L1_causal_field', 'core', 'embodiment'),
+          ];
+          const out = [path.join(ROOT_DIR, 'AGENTS.md'), path.join(ROOT_DIR, 'README.md')].filter((p) => fs.existsSync(p));
+          for (const dir of allowedRoots) {
+            if (!fs.existsSync(dir)) continue;
+            try {
+              for (const ent of fs.readdirSync(dir)) {
+                if (!/\.(mjs|js|py|md)$/i.test(ent)) continue;
+                const full = path.resolve(dir, ent);
+                if (full.startsWith(ROOT_DIR + path.sep) && fs.statSync(full).isFile()) {
+                  out.push(full);
+                }
+              }
+            } catch {
+              // ignore unreadable dirs
+            }
+          }
+          return out;
+        };
+
+        // 1. Optional direct external URL fetch (strict SSRF guard!)
+        if (pref === 'external_url' && rawUrl) {
+          let parsedExt;
+          try {
+            parsedExt = new URL(rawUrl);
+          } catch {
+            return sendJson(res, 400, { status: 'error', message: '유효하지 않은 외부 URL입니다.' });
+          }
+          if (parsedExt.protocol !== 'https:' && parsedExt.protocol !== 'http:') {
+            return sendJson(res, 400, { status: 'error', message: 'http/https 프로토콜만 허용됩니다.' });
+          }
+          const h = parsedExt.hostname.toLowerCase();
+          if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) {
+            return sendJson(res, 403, { status: 'error', message: '내부 호스트 접근은 차단됩니다.' });
+          }
+          const addrs = await dns.lookup(h, { all: true }).catch(() => []);
+          const isPrivateIp = (ip) =>
+            ip.startsWith('10.') ||
+            ip.startsWith('127.') ||
+            ip.startsWith('169.254.') ||
+            ip.startsWith('192.168.') ||
+            /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ||
+            ip === '::1' ||
+            ip.startsWith('fc') ||
+            ip.startsWith('fd') ||
+            ip.startsWith('fe80');
+          if (addrs.length === 0 || addrs.some((a) => isPrivateIp(a.address))) {
+            return sendJson(res, 403, { status: 'error', message: '사설 네트워크 주소는 차단됩니다.' });
+          }
+          const ctrl = new AbortController();
+          const to = setTimeout(() => ctrl.abort(), 4000);
+          const fRes = await fetch(parsedExt.toString(), { signal: ctrl.signal, headers: { 'User-Agent': 'ElysiaObservatory/1.0' } });
+          clearTimeout(to);
+          if (!fRes.ok) {
+            return sendJson(res, 502, { status: 'error', message: `외부 URL 응답 오류 (${fRes.status})` });
+          }
+          const rawHtml = (await fRes.text()).slice(0, 48000);
+          const plainText = rawHtml
+            .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+            .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 1200);
+          return sendJson(res, 200, {
+            status: 'ok',
+            source_type: 'EXTERNAL_WEB',
+            title: parsedExt.hostname + parsedExt.pathname.slice(0, 40),
+            query: rawUrl,
+            raw_text: plainText,
+            origin_url: parsedExt.toString(),
+          });
+        }
+
+        // 2. Real Wikipedia External Knowledge lookup (using existing fetchWikiConceptBundle)
+        if ((pref === 'wiki' || pref === 'auto') && query) {
+          try {
+            const bundle = await fetchWikiConceptBundle(query);
+            if (bundle && bundle.extract && bundle.extract.length >= 40) {
+              return sendJson(res, 200, {
+                status: 'ok',
+                source_type: 'WIKIPEDIA_LIVE',
+                title: bundle.title || query,
+                query,
+                raw_text: `${bundle.title || query}: ${bundle.extract}`.slice(0, 1200),
+                links: Array.isArray(bundle.links) ? bundle.links.slice(0, 8) : [],
+                origin_url: bundle.pageUrl || '',
+              });
+            }
+          } catch {
+            if (pref === 'wiki') {
+              return sendJson(res, 200, {
+                status: 'ok',
+                source_type: 'WIKIPEDIA_OFFLINE',
+                title: query,
+                query,
+                raw_text: '',
+                offline: true,
+              });
+            }
+          }
+        }
+
+        // 3. Real Local Codebase Inspection (fallback for auto or explicit 'codebase')
+        const files = listSafeProjectFiles();
+        const tokens = query
+          .toLowerCase()
+          .split(/[^a-z0-9가-힣_]+/)
+          .filter((t) => t.length >= 2);
+        let bestFile = null;
+        let bestScore = -1;
+        for (const fp of files) {
+          const rel = path.relative(ROOT_DIR, fp).toLowerCase();
+          let score = br.visitedCodeFiles.has(rel) ? 0 : 3;
+          for (const tk of tokens) {
+            if (rel.includes(tk)) score += 5;
+          }
+          if (score > bestScore) {
+            bestScore = score;
+            bestFile = fp;
+          }
+        }
+        if (!bestFile) {
+          return sendJson(res, 404, { status: 'error', message: '탐색 가능한 로컬 소스 파일을 찾지 못했습니다.' });
+        }
+        const relPath = path.relative(ROOT_DIR, bestFile);
+        br.visitedCodeFiles.add(relPath.toLowerCase());
+        const content = fs.readFileSync(bestFile, 'utf8');
+        const lines = content.split(/\r?\n/);
+        const branchMatches = (content.match(/\b(if|else|switch|for|while|catch)\b/g) || []).length;
+        const fnMatches = (content.match(/\b(function|def|class)\b/g) || []).length;
+        const snippet = content.replace(/\s+/g, ' ').trim().slice(0, 1100);
+        return sendJson(res, 200, {
+          status: 'ok',
+          source_type: 'LOCAL_CODEBASE_REAL',
+          title: relPath,
+          query: query || relPath,
+          raw_text: snippet,
+          meta: {
+            line_count: lines.length,
+            branch_count: branchMatches,
+            function_count: fnMatches,
+          },
+          origin_url: `file://${relPath}`,
+        });
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err instanceof Error ? err.message : '외부 현실 탐색 오류' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/reality/intervene') {
+      try {
+        const body = await readJsonBody(req);
+        const actionType = String(body?.action || 'COUPLED_OSCILLATOR_DO').trim().toUpperCase();
+        const br = global.__elysiaRealityBridge;
+
+        if (actionType === 'HOST_WORK_PULSE') {
+          // Real bounded hardware latency & memory reaction experiment (strictly <= 12ms)
+          const workUnits = Math.max(2000, Math.min(80000, Number(body?.work_units || 25000)));
+          const t0 = process.hrtime.bigint();
+          const memBefore = process.memoryUsage().heapUsed;
+          let acc = 0;
+          const samples = [];
+          for (let s = 0; s < 32; s++) {
+            const st = process.hrtime.bigint();
+            const chunk = Math.floor(workUnits / 32);
+            for (let i = 0; i < chunk; i++) acc += Math.sin((i + s) * 0.013) * Math.cos((i - s) * 0.007);
+            const dtUs = Number(process.hrtime.bigint() - st) / 1000;
+            samples.push(Number(Math.min(1, dtUs / 1200).toFixed(4)));
+          }
+          const totalMs = Number(process.hrtime.bigint() - t0) / 1e6;
+          const memDeltaKb = Number(((process.memoryUsage().heapUsed - memBefore) / 1024).toFixed(1));
+          return sendJson(res, 200, {
+            status: 'ok',
+            action: 'HOST_WORK_PULSE',
+            work_units: workUnits,
+            checksum: Number(acc.toFixed(3)),
+            elapsed_ms: Number(totalMs.toFixed(3)),
+            mem_delta_kb: memDeltaKb,
+            reaction_series: samples,
+            summary: `실측 CPU 펄스(${workUnits} ops): 소요 ${totalMs.toFixed(2)}ms · 힙 변화 ${memDeltaKb}KB`,
+          });
+        }
+
+        // Default: Real 2-body nonlinear coupled physical oscillator RK4 intervention!
+        const cs = br.coupledSystem;
+        const doCoupling = body?.coupling !== undefined ? Math.max(0.05, Math.min(2.5, Number(body.coupling))) : cs.coupling;
+        const doDriveFreq = body?.drive_freq !== undefined ? Math.max(0.3, Math.min(3.5, Number(body.drive_freq))) : cs.driveFreq;
+        const doImpulse = body?.impulse !== undefined ? Math.max(-1.5, Math.min(1.5, Number(body.impulse))) : 0.45;
+        const doDamping = body?.damping !== undefined ? Math.max(0.01, Math.min(0.6, Number(body.damping))) : cs.damping;
+
+        const beforeState = { x1: cs.x1, v1: cs.v1, x2: cs.x2, v2: cs.v2, coupling: cs.coupling, driveFreq: cs.driveFreq };
+        // Apply real physical do(X) intervention directly to the persistent server system!
+        cs.coupling = doCoupling;
+        cs.driveFreq = doDriveFreq;
+        cs.damping = doDamping;
+        cs.v1 += doImpulse;
+        cs.interventions += 1;
+
+        const deriv = (x1, v1, x2, v2, t) => {
+          const drive = 0.55 * Math.sin(cs.driveFreq * t);
+          const a1 = -cs.k1 * x1 - 0.18 * x1 * x1 * x1 - cs.coupling * (x1 - x2) - cs.damping * v1 + drive;
+          const a2 = -cs.k2 * x2 - 0.12 * x2 * x2 * x2 - cs.coupling * (x2 - x1) - cs.damping * v2;
+          return [v1, a1, v2, a2];
+        };
+
+        const dt = 0.12;
+        const trajectory = [];
+        let energySum = 0;
+        let phaseLagSum = 0;
+        for (let step = 0; step < 36; step++) {
+          const [k1x1, k1v1, k1x2, k1v2] = deriv(cs.x1, cs.v1, cs.x2, cs.v2, cs.t);
+          const [k2x1, k2v1, k2x2, k2v2] = deriv(cs.x1 + 0.5 * dt * k1x1, cs.v1 + 0.5 * dt * k1v1, cs.x2 + 0.5 * dt * k1x2, cs.v2 + 0.5 * dt * k1v2, cs.t + 0.5 * dt);
+          const [k3x1, k3v1, k3x2, k3v2] = deriv(cs.x1 + 0.5 * dt * k2x1, cs.v1 + 0.5 * dt * k2v1, cs.x2 + 0.5 * dt * k2x2, cs.v2 + 0.5 * dt * k2v2, cs.t + 0.5 * dt);
+          const [k4x1, k4v1, k4x2, k4v2] = deriv(cs.x1 + dt * k3x1, cs.v1 + dt * k3v1, cs.x2 + dt * k3x2, cs.v2 + dt * k3v2, cs.t + dt);
+          cs.x1 += (dt / 6) * (k1x1 + 2 * k2x1 + 2 * k3x1 + k4x1);
+          cs.v1 += (dt / 6) * (k1v1 + 2 * k2v1 + 2 * k3v1 + k4v1);
+          cs.x2 += (dt / 6) * (k1x2 + 2 * k2x2 + 2 * k3x2 + k4x2);
+          cs.v2 += (dt / 6) * (k1v2 + 2 * k2v2 + 2 * k3v2 + k4v2);
+          cs.t += dt;
+          const energy = 0.5 * (cs.v1 * cs.v1 + cs.v2 * cs.v2 + cs.k1 * cs.x1 * cs.x1 + cs.k2 * cs.x2 * cs.x2);
+          energySum += energy;
+          phaseLagSum += Math.abs(cs.x1 - cs.x2);
+          trajectory.push({
+            t: Number(cs.t.toFixed(2)),
+            x1: Number(cs.x1.toFixed(4)),
+            x2: Number(cs.x2.toFixed(4)),
+            v1: Number(cs.v1.toFixed(4)),
+            v2: Number(cs.v2.toFixed(4)),
+            v: Number(Math.tanh((cs.x1 - cs.x2) * 0.8 + cs.v2 * 0.35).toFixed(4)),
+          });
+        }
+        return sendJson(res, 200, {
+          status: 'ok',
+          action: 'COUPLED_OSCILLATOR_DO',
+          intervention_index: cs.interventions,
+          before_state: beforeState,
+          applied_do: { coupling: cs.coupling, drive_freq: cs.driveFreq, impulse: doImpulse, damping: cs.damping },
+          after_state: { x1: Number(cs.x1.toFixed(4)), v1: Number(cs.v1.toFixed(4)), x2: Number(cs.x2.toFixed(4)), v2: Number(cs.v2.toFixed(4)) },
+          mean_energy: Number((energySum / trajectory.length).toFixed(3)),
+          mean_phase_lag: Number((phaseLagSum / trajectory.length).toFixed(3)),
+          reaction_series: trajectory.map((pt) => pt.v),
+          trajectory,
+          summary: `do(결합=${cs.coupling.toFixed(2)}, 충격=${doImpulse.toFixed(2)}, 주파수=${cs.driveFreq.toFixed(2)}) → 실측 에너지 ${(energySum / trajectory.length).toFixed(2)} · 위상차 ${(phaseLagSum / trajectory.length).toFixed(2)}`,
+        });
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err instanceof Error ? err.message : '능동 개입 실험 오류' });
       }
     }
 
