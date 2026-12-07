@@ -183,6 +183,29 @@
   document.getElementById('btnHealSelfish')?.addEventListener('click', () => postAction({ kind: 'heal_selfish' }));
   document.getElementById('btnForkCow')?.addEventListener('click', () => postAction({ kind: 'fork_cow_branch' }));
 
+  async function runUnifiedConsole() {
+    const inp = document.getElementById('unifiedInput');
+    const outEl = document.getElementById('unifiedOutput');
+    const text = (inp?.value || '').trim();
+    if (!text || !outEl) return;
+    outEl.textContent = '141K 통합 프로토콜·로터 실행 중...';
+    try {
+      const res = await fetch('/api/unified/respond', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input: text }),
+      });
+      const data = await res.json();
+      outEl.textContent = JSON.stringify(data, null, 2);
+    } catch (err) {
+      outEl.textContent = '오류: ' + (err instanceof Error ? err.message : String(err));
+    }
+  }
+  document.getElementById('btnUnifiedRun')?.addEventListener('click', runUnifiedConsole);
+  document.getElementById('unifiedInput')?.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') runUnifiedConsole();
+  });
+
   poll();
   window.setInterval(poll, 900);
   window.requestAnimationFrame(draw);

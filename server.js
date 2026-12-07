@@ -5261,6 +5261,22 @@ const server = http.createServer(async (req, res) => {
         });
       }
     }
+    if (method === 'POST' && pathname === '/api/unified/respond') {
+      const body = await readJsonBody(req);
+      try {
+        const out = await vrRotorDaemon.send({
+          op: 'unified_respond',
+          input: typeof body?.input === 'string' ? body.input : '',
+          desired_target: typeof body?.desired_target === 'string' ? body.desired_target : '',
+        });
+        return sendJson(res, 200, out);
+      } catch (uErr) {
+        return sendJson(res, 500, {
+          status: 'error',
+          message: uErr instanceof Error ? uErr.message : '통합 프로토콜 응답 오류',
+        });
+      }
+    }
     if (method === 'POST' && pathname === '/api/spine/sense-flow') {
       const body = await readJsonBody(req);
       try {

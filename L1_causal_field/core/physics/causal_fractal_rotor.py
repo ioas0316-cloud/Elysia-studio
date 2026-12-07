@@ -27,6 +27,18 @@ from L1_causal_core import *  # noqa: F401, F403
 if __name__ == "__main__":
     if "--daemon" in sys.argv:
         run_daemon_stdio()
+    elif "--shell" in sys.argv:
+        core = ElysiaSovereignCore()
+        print("Elysia Unified Protocol Shell ready (141K DB + Codebase + SSD + World Tree). Type 'exit' to quit.")
+        while True:
+            try:
+                line = input("elysia> ").strip()
+            except EOFError:
+                break
+            if not line or line.lower() in ("exit", "quit"):
+                break
+            out = core.respond_unified(line)
+            print(json.dumps(out, ensure_ascii=False, indent=2))
     else:
         core = ElysiaSovereignCore()
         s1 = core.step_tick(dt=1.0)
