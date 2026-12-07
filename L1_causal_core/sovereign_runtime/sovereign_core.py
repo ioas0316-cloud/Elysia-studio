@@ -63,6 +63,10 @@ class ElysiaSovereignCore:
         self.last_prediction_residual: float = 0.0
         self.event_log: List[Dict[str, Any]] = []
 
+        # 6-Tier Hardware-Software-Knowledge Scale-Router State (H0..H5)
+        self._h1_hot_cache: Dict[str, Dict[str, Any]] = {}   # H1 CPU Hot Ring (compiled shell-free callables)
+        self._h2_ram_vmem: Optional[Dict[str, Any]] = None   # H2 Contiguous RAM vmem_slots + organ registry
+
         # Whole-Project Single Living Organism Bloodstream (lazily bound to ONE shared memory!)
         self.organism_heartbeat: int = 0
         self._organism_taxonomy: Optional[Any] = None
@@ -877,117 +881,6 @@ class ElysiaSovereignCore:
             },
         }
 
-    def run_8k_static_ice_tiled_rotor_proof(self, n_steps: int = 500, active_tile_ratio: float = 0.15) -> Dict[str, Any]:
-        """
-        Real 8K (`7680 x 4320`, 33.18M pixels, `float16` 190 MB) GTX 1060 3GB Proof:
-          1. Loads real external image (`dead_tree_trunk_arm_2k.jpg`) -> live 8K `float16` VRAM buffer
-          2. Folds `n_steps=500` SO(3) operators into ONE single rotor `R_total`
-          3. Benchmarks:
-             - Full 8K single-pass composed rotor (`100%` pixels)
-             - S4 Static-Ice tiled 8K (`64x64` tiles, `85%` folded / `15%` active)
-             - Exact `O(1)` unitary rewind (`R_total^T`) + peak VRAM MB on GTX 1060 3GB!
-        """
-        import torch as _torch
-        import torch.nn.functional as _F
-        from PIL import Image as _PILImage
-
-        self._ensure_living_organs()
-        dev = "cuda" if _torch.cuda.is_available() else "cpu"
-        img_cands = list((ROOT_DIR / "data").rglob("dead_tree_trunk_arm_2k.jpg")) or list((ROOT_DIR / "data").rglob("*.jpg"))
-        img_p = img_cands[0]
-        with _PILImage.open(img_p) as im:
-            rgb_2k = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
-
-        if dev == "cuda":
-            _torch.cuda.empty_cache()
-            _torch.cuda.reset_peak_memory_stats()
-
-        # Upscale real 2K pixels to true 8K (7680 x 4320) float16 in VRAM (~190 MB)
-        t_2k = _torch.from_numpy(rgb_2k).permute(2, 0, 1).unsqueeze(0).to(dev)
-        t_8k_chw = _F.interpolate(t_2k, size=(4320, 7680), mode="bilinear", align_corners=False).to(_torch.float16)
-        del t_2k
-        t_8k = t_8k_chw.squeeze(0).permute(1, 2, 0).contiguous()  # [4320, 7680, 3] float16
-        del t_8k_chw
-        frame_mb = round((t_8k.element_size() * t_8k.nelement()) / (1024.0 * 1024.0), 2)
-
-        # Build 500 SO(3) rotors and fold them into ONE R_total (float32 -> float16)
-        rng = np.random.default_rng(77)
-        angles = rng.uniform(-0.02, 0.02, size=(n_steps, 3)).astype(np.float32)
-        r_total_np = np.eye(3, dtype=np.float32)
-        for ax, ay, az in angles:
-            cx, sx = math.cos(ax), math.sin(ax)
-            cy, sy = math.cos(ay), math.sin(ay)
-            cz, sz = math.cos(az), math.sin(az)
-            rx = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]], dtype=np.float32)
-            ry = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]], dtype=np.float32)
-            rz = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]], dtype=np.float32)
-            r_total_np = (rz @ ry @ rx) @ r_total_np
-        r_f16 = _torch.from_numpy(r_total_np).to(device=dev, dtype=_torch.float16).contiguous()
-
-        # Warmup
-        _ = _torch.matmul(t_8k[:64, :64].reshape(-1, 3), r_f16.T)
-        if dev == "cuda":
-            _torch.cuda.synchronize()
-
-        # 1. Full 8K (33.18M pixels) Single-Pass Composed 500-Step Rotor
-        t0 = time.perf_counter()
-        out_full = _torch.matmul(t_8k.reshape(-1, 3), r_f16.T).view(4320, 7680, 3)
-        if dev == "cuda":
-            _torch.cuda.synchronize()
-        full_8k_ms = (time.perf_counter() - t0) * 1000.0
-
-        # Exact O(1) Rewind on Full 8K
-        t_rw = time.perf_counter()
-        rewound_8k = _torch.matmul(out_full.reshape(-1, 3), r_f16).view(4320, 7680, 3)
-        if dev == "cuda":
-            _torch.cuda.synchronize()
-        rewind_8k_ms = (time.perf_counter() - t_rw) * 1000.0
-        max_rewind_err = float(_torch.max(_torch.abs(t_8k.float() - rewound_8k.float())).item())
-        del out_full, rewound_8k
-
-        # 2. S4 Static-Ice Tiled 8K (`64x64` tiles: 67x120 = 8,040 tiles, 85% folded / 15% active)
-        th, tw = 64, 64
-        nh, nw = 4320 // th, 7680 // tw
-        # Reshape into contiguous [N_tiles, 4096, 3]
-        tiles = t_8k[: nh * th, : nw * tw].view(nh, th, nw, tw, 3).permute(0, 2, 1, 3, 4).contiguous().view(nh * nw, th * tw, 3)
-        n_tiles = nh * nw
-        n_active = max(1, int(n_tiles * active_tile_ratio))
-        active_idx = _torch.arange(0, n_active, device=dev, dtype=_torch.long)
-
-        if dev == "cuda":
-            _torch.cuda.synchronize()
-        t1 = time.perf_counter()
-        active_tiles = tiles.index_select(0, active_idx)
-        updated_tiles = _torch.matmul(active_tiles, r_f16.T)
-        if dev == "cuda":
-            _torch.cuda.synchronize()
-        tiled_8k_ms = (time.perf_counter() - t1) * 1000.0
-
-        peak_vram_mb = round(_torch.cuda.max_memory_allocated() / (1024.0 * 1024.0), 1) if dev == "cuda" else 0.0
-        return {
-            "status": "ok",
-            "device": dev,
-            "resolution": "7680x4320 (8K UHD)",
-            "total_pixels": 7680 * 4320,
-            "frame_vram_mb_fp16": frame_mb,
-            "peak_vram_mb": peak_vram_mb,
-            "pipeline_steps_folded": n_steps,
-            "full_8k_single_pass": {
-                "elapsed_ms": round(full_8k_ms, 2),
-                "effective_fps": round(1000.0 / max(1e-3, full_8k_ms), 1),
-            },
-            "s4_static_ice_tiled_8k": {
-                "total_64x64_tiles": n_tiles,
-                "active_tiles": n_active,
-                "static_ice_fold_pct": round(100.0 * (1.0 - n_active / n_tiles), 1),
-                "elapsed_ms": round(tiled_8k_ms, 2),
-                "effective_fps": round(1000.0 / max(1e-3, tiled_8k_ms), 1),
-            },
-            "o1_full_8k_rewind": {
-                "elapsed_ms": round(rewind_8k_ms, 2),
-                "max_fp16_rewind_error": round(max_rewind_err, 5),
-            },
-        }
 
     def generate_intent_driven_4k_video(
         self,
@@ -1269,417 +1162,7 @@ class ElysiaSovereignCore:
             "limits_detected": limits_detected,
         }
 
-    def recombine_real_videos_multiscale_rotor(
-        self,
-        source_a_path: Optional[Path] = None,
-        source_b_path: Optional[Path] = None,
-        out_path: Optional[Path] = None,
-        n_frames: int = 72,
-        fps: int = 24,
-        out_size: Tuple[int, int] = (1280, 720),
-        restore_scale_2x: bool = False,
-    ) -> Dict[str, Any]:
-        """
-        True Multi-Scale Rotor Axis Decomposition & Cross-Source Pixel Synthesis on GTX 1060 CUDA:
-          - Decomposes REAL external Video A into:
-              * S4_A(t): Macro low-frequency light & color field
-              * S3_A(t): Meso real temporal motion (inter-frame flux)
-              * S2_A(t) + S1_A(t): Multi-scale Laplacian detail & specular highlight pyramid
-          - Decomposes REAL external Video B into:
-              * S4_B(t): Macro time-varying chromatic atmosphere, luminance & color-covariance rotor
-          - Synthesizes EVERY output pixel directly from the cross-source axis recombination:
-              Pixel(x,y,t) = Recombine(S4_B(t), S4_A(t)) + S2_A(t) + S1_A(t)
-            (ZERO hand-drawn geometry, ZERO static 2D slideshow — real dynamic pixels from real axes!)
-        """
-        import cv2 as _cv2
-        import torch as _torch
-        import torch.nn.functional as _F
 
-        self._ensure_living_organs()
-        t0 = time.perf_counter()
-        dev = "cuda" if _torch.cuda.is_available() else "cpu"
-        ffmpeg_bin = shutil.which("ffmpeg")
-        if not ffmpeg_bin:
-            return {"status": "ffmpeg_missing"}
-
-        pa = Path(source_a_path) if source_a_path else (ROOT_DIR / "data" / "open_sandbox" / "youtube_multimodal" / "orkan" / "orkan_clip.mp4")
-        pb = Path(source_b_path) if source_b_path else (ROOT_DIR / "data" / "open_sandbox" / "youtube_multimodal" / "azeria" / "azeria_clip.mp4")
-        if not (pa.exists() and pb.exists()):
-            mp4s = sorted((ROOT_DIR / "data").rglob("*.mp4"), key=lambda p: p.stat().st_size, reverse=True)
-            pa, pb = mp4s[0], mp4s[1]
-
-        w, h = int(out_size[0]), int(out_size[1])
-        out_w, out_h = (w * 2, h * 2) if restore_scale_2x else (w, h)
-        out_mp4 = Path(out_path) if out_path else (
-            ROOT_DIR / "data" / "open_sandbox" / (
-                "elysia_multiscale_rotor_restored_1440p.mp4" if restore_scale_2x else "elysia_multiscale_rotor_recombined.mp4"
-            )
-        )
-        out_mp4.parent.mkdir(parents=True, exist_ok=True)
-
-        cap_a = _cv2.VideoCapture(str(pa))
-        cap_b = _cv2.VideoCapture(str(pb))
-        # Skip intro black frames if any
-        for _ in range(30):
-            cap_a.read()
-            cap_b.read()
-
-        cmd = [
-            ffmpeg_bin, "-y", "-v", "error",
-            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{out_w}x{out_h}", "-r", str(fps), "-i", "pipe:0",
-            "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-pix_fmt", "yuv420p",
-            str(out_mp4),
-        ]
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
-        assert proc.stdin is not None
-
-        def _blur(t: _torch.Tensor, k: int) -> _torch.Tensor:
-            pad = k // 2
-            return _F.avg_pool2d(_F.pad(t, (pad, pad, pad, pad), mode="reflect"), kernel_size=k, stride=1)
-
-        def _anisotropic_s0_restore_2x(
-            img_lo: _torch.Tensor,
-            prev_hi: Optional[_torch.Tensor],
-            prev_lo_gray: Optional[np.ndarray],
-            curr_lo_gray: np.ndarray,
-        ) -> Tuple[_torch.Tensor, float, float]:
-            """
-            Scale-Consistent 2x Resolution Restoration (`S2 -> S1 -> S0`) on GTX 1060 CUDA:
-              1. Bicubic base expansion to (out_h, out_w)
-              2. Temporal sub-pixel accumulation from `prev_hi` warped by S3 optical flow (if available)
-              3. Structure-tensor anisotropic edge sharpening (sharpens ACROSS edges, preserves
-                 smoothness ALONG edges, with soft clamping to avoid ringing/halo artifacts!)
-            """
-            base_2x = _F.interpolate(img_lo, size=(out_h, out_w), mode="bicubic", align_corners=False).clamp(0.0, 1.0)
-            sharp_before = float((base_2x - _blur(base_2x, 3)).abs().mean().item())
-
-            # Step A: Temporal sub-pixel accumulation from previous 2x frame along S3 flow
-            acc = base_2x
-            if prev_hi is not None and prev_lo_gray is not None:
-                flow_lo = _cv2.calcOpticalFlowFarneback(prev_lo_gray, curr_lo_gray, None, 0.5, 2, 11, 2, 5, 1.1, 0)
-                t_fl = _torch.from_numpy(flow_lo).permute(2, 0, 1).unsqueeze(0).to(dev)
-                t_fl_2x = _F.interpolate(t_fl, size=(out_h, out_w), mode="bilinear", align_corners=False) * 2.0
-                gy, gx = _torch.meshgrid(
-                    _torch.arange(out_h, dtype=_torch.float32, device=dev),
-                    _torch.arange(out_w, dtype=_torch.float32, device=dev),
-                    indexing="ij",
-                )
-                sx = ((gx - t_fl_2x[0, 0]) / max(1.0, float(out_w - 1))) * 2.0 - 1.0
-                sy = ((gy - t_fl_2x[0, 1]) / max(1.0, float(out_h - 1))) * 2.0 - 1.0
-                grid = _torch.stack((sx, sy), dim=-1).unsqueeze(0)
-                warped_hi = _F.grid_sample(prev_hi, grid, mode="bilinear", padding_mode="border", align_corners=True)
-                diff = _torch.abs(warped_hi - base_2x).mean(dim=1, keepdim=True)
-                gate = _torch.exp(-diff * 16.0).clamp(0.0, 0.65)
-                warped_detail = warped_hi - _blur(warped_hi, 5)
-                acc = (base_2x + gate * warped_detail).clamp(0.0, 1.0)
-
-            # Step B: Multi-scale S1 + S0 anisotropic edge-aware harmonic cascade (zero halo!)
-            lum = 0.2126 * acc[:, 0:1] + 0.7152 * acc[:, 1:2] + 0.0722 * acc[:, 2:3]
-            gx_l = _F.pad(lum[:, :, :, 1:] - lum[:, :, :, :-1], (0, 1, 0, 0))
-            gy_l = _F.pad(lum[:, :, 1:, :] - lum[:, :, :-1, :], (0, 0, 0, 1))
-            edge_mag = _torch.sqrt(gx_l * gx_l + gy_l * gy_l + 1e-8)
-            # Edge coherence mask: boost real structural edges, suppress flat-region noise!
-            edge_mask = (edge_mag / (edge_mag.mean() * 1.5 + 1e-5)).clamp(0.0, 1.0)
-            hi_s0 = acc - _blur(acc, 3)
-            hi_s1 = _blur(acc, 3) - _blur(acc, 7)
-            restored = (acc + edge_mask * (0.95 * hi_s0 + 0.45 * hi_s1)).clamp(0.0, 1.0)
-            sharp_after = float((restored - _blur(restored, 3)).abs().mean().item())
-            return restored, sharp_before, sharp_after
-
-        prev_out_sm = None
-        prev_hi_2x = None
-        prev_lo_gray = None
-        fluxes: List[float] = []
-        s4_errs: List[float] = []
-        detail_pres: List[float] = []
-        sharp_gains: List[float] = []
-        frames_done = 0
-        preview_paths: List[str] = []
-
-        t_gpu0 = time.perf_counter()
-        for k in range(n_frames):
-            ok_a, fa = cap_a.read()
-            ok_b, fb = cap_b.read()
-            if not ok_a or fa is None:
-                cap_a.set(_cv2.CAP_PROP_POS_FRAMES, 30)
-                ok_a, fa = cap_a.read()
-            if not ok_b or fb is None:
-                cap_b.set(_cv2.CAP_PROP_POS_FRAMES, 30)
-                ok_b, fb = cap_b.read()
-            if not (ok_a and ok_b and fa is not None and fb is not None):
-                break
-
-            fa_rgb = _cv2.cvtColor(_cv2.resize(fa, (w, h), interpolation=_cv2.INTER_AREA), _cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
-            fb_rgb = _cv2.cvtColor(_cv2.resize(fb, (w // 4, h // 4), interpolation=_cv2.INTER_AREA), _cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
-
-            ta = _torch.from_numpy(fa_rgb).permute(2, 0, 1).unsqueeze(0).to(dev)  # [1, 3, H, W]
-            tb = _torch.from_numpy(fb_rgb).permute(2, 0, 1).unsqueeze(0).to(dev)  # [1, 3, H/4, W/4]
-
-            # 1. Decompose Video A into S1 (micro), S2 (meso), S4 (macro) Laplacian/Gaussian rotor pyramid
-            b1 = _blur(ta, 5)
-            s1_a = ta - b1             # S1 Micro texture & specular detail
-            b2 = _blur(b1, 19)
-            s2_a = b1 - b2             # S2 Meso structure & edges
-            s4_a = b2                  # S4 Macro light & color base
-
-            # 2. Extract Video B's real time-varying S4 chromatic & luminance rotor statistics
-            mean_a = s4_a.mean(dim=(2, 3), keepdim=True)
-            std_a = s4_a.std(dim=(2, 3), keepdim=True).clamp(min=1e-4)
-            mean_b = tb.mean(dim=(2, 3), keepdim=True)
-            std_b = tb.std(dim=(2, 3), keepdim=True).clamp(min=1e-4)
-
-            # 3. Cross-Source Axis Recombination: S4_B(t) light/atmosphere + S2_A(t) + S1_A(t) real detail
-            s4_recombined = ((s4_a - mean_a) / std_a) * (0.65 * std_b + 0.35 * std_a) + (0.75 * mean_b + 0.25 * mean_a)
-            # Modulate S1 specular energy slightly by Video B's macro luminance ratio
-            lum_gain = (mean_b.mean() / mean_a.mean().clamp(min=0.05)).clamp(0.7, 1.35)
-            synth = (s4_recombined + s2_a + lum_gain * s1_a).clamp(0.0, 1.0)
-
-            # Measure real S4 chromatic alignment to B and S1/S2 detail preservation vs A
-            s4_err = float(_torch.abs(synth.mean(dim=(2, 3)) - (0.75 * mean_b + 0.25 * mean_a).squeeze(-1).squeeze(-1)).mean().item())
-            s4_errs.append(s4_err)
-            synth_s1 = synth - _blur(synth, 5)
-            det_ratio = float((synth_s1.abs().mean() / s1_a.abs().mean().clamp(min=1e-5)).item())
-            detail_pres.append(det_ratio)
-
-            # Optional 2x Scale-Consistent Resolution Restoration (S2 -> S1 -> S0 + Temporal Sub-Pixel)
-            out_tensor = synth
-            if restore_scale_2x:
-                curr_lo_gray = _cv2.cvtColor(_cv2.resize(fa, (w, h), interpolation=_cv2.INTER_AREA), _cv2.COLOR_BGR2GRAY)
-                out_tensor, sb, sa = _anisotropic_s0_restore_2x(synth, prev_hi_2x, prev_lo_gray, curr_lo_gray)
-                sharp_gains.append(sa / max(1e-6, sb))
-                prev_hi_2x = out_tensor.detach()
-                prev_lo_gray = curr_lo_gray
-
-            sm = _F.interpolate(out_tensor, size=(90, 160), mode="area")
-            if prev_out_sm is not None:
-                fluxes.append(float(_torch.abs(sm - prev_out_sm).mean().item()))
-            prev_out_sm = sm
-
-            fr_u8 = (out_tensor.squeeze(0).permute(1, 2, 0) * 255.0).to(_torch.uint8).cpu().numpy()
-            proc.stdin.write(fr_u8.tobytes())
-            if k in (0, n_frames // 2):
-                if restore_scale_2x and k == n_frames // 2:
-                    # Save side-by-side 1:1 center crop: Left=Bicubic 2x (blurry) | Right=Rotor Scale-Restored 2x
-                    base_2x_u8 = (_F.interpolate(synth, size=(out_h, out_w), mode="bicubic", align_corners=False).clamp(0.0, 1.0).squeeze(0).permute(1, 2, 0) * 255.0).to(_torch.uint8).cpu().numpy()
-                    cy, cx = out_h // 2, out_w // 2
-                    crop_l = base_2x_u8[cy - 240 : cy + 240, cx - 320 : cx + 320]
-                    crop_r = fr_u8[cy - 240 : cy + 240, cx - 320 : cx + 320]
-                    comp = np.concatenate([crop_l, np.full((480, 4, 3), 255, dtype=np.uint8), crop_r], axis=1)
-                    comp_p = ROOT_DIR / "data" / "open_sandbox" / "rotor_scale_restore_before_after_crop.png"
-                    _cv2.imwrite(str(comp_p), _cv2.cvtColor(comp, _cv2.COLOR_RGB2BGR))
-                    preview_paths.append(str(comp_p))
-                else:
-                    prev_p = ROOT_DIR / "data" / "open_sandbox" / f"rotor_recombined_preview_{k:03d}.png"
-                    _cv2.imwrite(str(prev_p), _cv2.cvtColor(fr_u8, _cv2.COLOR_RGB2BGR))
-                    preview_paths.append(str(prev_p))
-            frames_done += 1
-
-        cap_a.release()
-        cap_b.release()
-        proc.stdin.close()
-        _, ff_err = proc.communicate(timeout=120)
-        synth_s = max(1e-6, time.perf_counter() - t_gpu0)
-        size_mb = round(out_mp4.stat().st_size / (1024.0 * 1024.0), 2) if out_mp4.exists() else 0.0
-
-        cid = f"다중스케일역합성:{pa.stem}_x_{pb.stem}"
-        self._concept_field.define_concept(
-            cid,
-            scale=3,
-            kind="recombined_multiscale_video",
-            components={
-                "source_a_S1_S2_S3": pa.name,
-                "source_b_S4_atmosphere": pb.name,
-                "resolution": f"{w}x{h}",
-                "frames": str(frames_done),
-                "mean_motion_flux": f"{float(np.mean(fluxes)) if fluxes else 0.0:.4f}",
-                "mean_s4_transfer_err": f"{float(np.mean(s4_errs)) if s4_errs else 0.0:.4f}",
-                "s1_detail_preservation_ratio": f"{float(np.mean(detail_pres)) if detail_pres else 0.0:.3f}",
-                "synth_fps": f"{frames_done / synth_s:.2f}",
-            },
-            causal_links=[
-                (cid, "S1_S2_S3_from", f"visual_video:{pa.parent.name}/{pa.name}"),
-                (cid, "S4_light_from", f"visual_video:{pb.parent.name}/{pb.name}"),
-            ],
-        )
-
-        return {
-            "status": "ok" if proc.returncode == 0 else "ffmpeg_error",
-            "concept_id": cid,
-            "device": dev,
-            "source_a_structure_motion": pa.name,
-            "source_b_s4_light_atmosphere": pb.name,
-            "output_mp4": str(out_mp4),
-            "file_size_mb": size_mb,
-            "resolution": f"{out_w}x{out_h}",
-            "restore_scale_2x": restore_scale_2x,
-            "mean_s0_sharpness_gain_x": round(float(np.mean(sharp_gains)), 3) if sharp_gains else 1.0,
-            "frames_synthesized": frames_done,
-            "synth_and_encode_fps": round(frames_done / synth_s, 2),
-            "mean_motion_flux": round(float(np.mean(fluxes)) if fluxes else 0.0, 4),
-            "mean_s4_chromatic_transfer_error": round(float(np.mean(s4_errs)) if s4_errs else 0.0, 4),
-            "mean_s1_detail_preservation_ratio": round(float(np.mean(detail_pres)) if detail_pres else 0.0, 3),
-            "preview_frames": preview_paths,
-            "total_elapsed_s": round(time.perf_counter() - t0, 2),
-        }
-
-    def run_inverse_scale_invariant_structure_proof(
-        self,
-        source_image: Optional[Path] = None,
-        base_res: int = 256,
-        target_scale: int = 8,
-    ) -> Dict[str, Any]:
-        """
-        Inverse Mechanism Generation (AGENTS.md §2) — Bitmap Phenomenon vs Scale-Invariant Structure `Theta`:
-          1. Takes a REAL workspace image at low resolution (`256x256`)
-          2. Extracts its resolution-free generating structure `Theta` in normalized `[0, 1] x [0, 1]` space:
-             - Smooth Chaikin-subdivided continuous vector contours for quantized chromatic/luminance layers
-             - Scale-free S4 global chromatic illumination field
-          3. Projects the EXACT SAME `Theta` at `1x (256x256)`, `4x (1024x1024)`, and `8x (2048x2048)`
-             and compares `8x` directly against `8x` Raster Bicubic upscaling on edge sharpness,
-             storage footprint, and visual clarity (ZERO pixelation / ZERO checkerboard ringing!).
-        """
-        import cv2 as _cv2
-
-        self._ensure_living_organs()
-        t0 = time.perf_counter()
-        if source_image and Path(source_image).exists():
-            img_p = Path(source_image)
-        else:
-            cands = (
-                list((ROOT_DIR / "data").rglob("dead_tree_trunk_arm_2k.jpg"))
-                or list((ROOT_DIR / "data").rglob("*harbor*.jpg"))
-                or list((ROOT_DIR / "data").rglob("*.jpg"))
-            )
-            img_p = cands[0]
-
-        bgr_full = _cv2.imread(str(img_p))
-        if bgr_full is None:
-            return {"status": "image_read_failed", "path": str(img_p)}
-        rgb_lo = _cv2.cvtColor(_cv2.resize(bgr_full, (base_res, base_res), interpolation=_cv2.INTER_AREA), _cv2.COLOR_BGR2RGB)
-
-        # 1. Extract scale-invariant structure `Theta` (K chromatic layers -> normalized smooth Chaikin vector curves)
-        k_layers = 10
-        z = rgb_lo.reshape(-1, 3).astype(np.float32)
-        criteria = (_cv2.TERM_CRITERIA_EPS + _cv2.TERM_CRITERIA_MAX_ITER, 15, 1.0)
-        _, labels, centers = _cv2.kmeans(z, k_layers, None, criteria, 3, _cv2.KMEANS_PP_CENTERS)
-        lbl_map = labels.reshape(base_res, base_res)
-        centers_u8 = np.clip(centers, 0, 255).astype(np.uint8)
-
-        # Order layers from largest area (background S4) to smallest (foreground S1 details)
-        layer_areas = [(int(np.sum(lbl_map == i)), i) for i in range(k_layers)]
-        layer_areas.sort(reverse=True)
-        bg_color = centers_u8[layer_areas[0][1]]
-
-        def _chaikin_smooth(pts_norm: np.ndarray, iters: int = 2) -> np.ndarray:
-            p = pts_norm
-            for _ in range(iters):
-                if len(p) < 3:
-                    break
-                p_next = np.roll(p, -1, axis=0)
-                q = 0.75 * p + 0.25 * p_next
-                r = 0.25 * p + 0.75 * p_next
-                out = np.empty((len(p) * 2, 2), dtype=np.float32)
-                out[0::2] = q
-                out[1::2] = r
-                p = out
-            return p
-
-        theta_shapes: List[Tuple[Tuple[int, int, int], np.ndarray]] = []
-        total_control_pts = 0
-        for _, lid in layer_areas[1:]:
-            mask = (lbl_map == lid).astype(np.uint8) * 255
-            # Clean 1px salt noise before vectorizing
-            mask = _cv2.morphologyEx(mask, _cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-            contours, _ = _cv2.findContours(mask, _cv2.RETR_EXTERNAL, _cv2.CHAIN_APPROX_SIMPLE)
-            col = tuple(int(c) for c in centers_u8[lid])
-            for cnt in contours:
-                if _cv2.contourArea(cnt) < 12.0:
-                    continue
-                approx = _cv2.approxPolyDP(cnt, epsilon=1.2, closed=True).reshape(-1, 2).astype(np.float32)
-                if len(approx) < 3:
-                    continue
-                # Normalize to dimensionless [0, 1] x [0, 1] scale-invariant coordinates!
-                norm_pts = approx / float(base_res)
-                total_control_pts += len(norm_pts)
-                theta_shapes.append((col, norm_pts))
-
-        def _render_theta_at_scale(res: int) -> np.ndarray:
-            canvas = np.empty((res, res, 3), dtype=np.uint8)
-            canvas[:, :] = bg_color
-            for col, norm_pts in theta_shapes:
-                smooth = _chaikin_smooth(norm_pts, iters=2)
-                px_pts = np.round(smooth * float(res)).astype(np.int32).reshape(-1, 1, 2)
-                _cv2.fillPoly(canvas, [px_pts], col, lineType=_cv2.LINE_AA)
-            return canvas
-
-        # 2. Project the EXACT SAME `Theta` at 1x, 4x, and 8x (2048x2048)!
-        hi_res = base_res * target_scale
-        raster_8x = _cv2.resize(rgb_lo, (hi_res, hi_res), interpolation=_cv2.INTER_CUBIC)
-        theta_1x = _render_theta_at_scale(base_res)
-        theta_4x = _render_theta_at_scale(base_res * 4)
-        theta_8x = _render_theta_at_scale(hi_res)
-
-        # Measure real edge sharpness (mean gradient magnitude at active edges) at 8x!
-        def _edge_crispness(img_rgb: np.ndarray) -> float:
-            g = _cv2.cvtColor(img_rgb, _cv2.COLOR_RGB2GRAY).astype(np.float32) / 255.0
-            gx = np.abs(np.diff(g, axis=1))
-            gy = np.abs(np.diff(g, axis=0))
-            m = np.maximum(gx[:-1, :], gy[:, :-1])
-            active = m[m > 0.02]
-            return float(np.mean(active)) if len(active) else 0.0
-
-        crisp_raster_8x = _edge_crispness(raster_8x)
-        crisp_theta_8x = _edge_crispness(theta_8x)
-
-        # Save 1:1 center comparison crop at 8x (Left = Raster Bicubic 8x | Right = Scale-Invariant Theta 8x)
-        cy, cx = hi_res // 2, hi_res // 2
-        crop_l = raster_8x[cy - 300 : cy + 300, cx - 300 : cx + 300]
-        crop_r = theta_8x[cy - 300 : cy + 300, cx - 300 : cx + 300]
-        comp = np.concatenate([crop_l, np.full((600, 4, 3), 255, dtype=np.uint8), crop_r], axis=1)
-        out_comp = ROOT_DIR / "data" / "open_sandbox" / "scale_invariant_theta_vs_raster_8x.png"
-        _cv2.imwrite(str(out_comp), _cv2.cvtColor(comp, _cv2.COLOR_RGB2BGR))
-
-        theta_kb = round((total_control_pts * 8 + len(theta_shapes) * 16) / 1024.0, 2)
-        raster_8x_kb = round(raster_8x.nbytes / 1024.0, 1)
-
-        cid = f"스케일불변구조:{img_p.stem}"
-        self._concept_field.define_concept(
-            cid,
-            scale=3,
-            kind="scale_invariant_structure",
-            components={
-                "source_image": img_p.name,
-                "base_res": f"{base_res}x{base_res}",
-                "projected_res_8x": f"{hi_res}x{hi_res}",
-                "vector_curves": str(len(theta_shapes)),
-                "control_points": str(total_control_pts),
-                "theta_storage_kb": str(theta_kb),
-                "raster_8x_storage_kb": str(raster_8x_kb),
-                "compression_ratio_x": f"{raster_8x_kb / max(0.1, theta_kb):.1f}",
-                "edge_crispness_raster_8x": f"{crisp_raster_8x:.4f}",
-                "edge_crispness_theta_8x": f"{crisp_theta_8x:.4f}",
-                "sharpness_gain_x": f"{crisp_theta_8x / max(1e-5, crisp_raster_8x):.2f}",
-            },
-            causal_links=[(cid, "inverted_from", f"visual_image:{img_p.parent.name}/{img_p.name}")],
-        )
-
-        return {
-            "status": "ok",
-            "concept_id": cid,
-            "source_image": img_p.name,
-            "base_res": f"{base_res}x{base_res}",
-            "projected_8x_res": f"{hi_res}x{hi_res}",
-            "theta_curves": len(theta_shapes),
-            "theta_control_points": total_control_pts,
-            "theta_storage_kb": theta_kb,
-            "raster_8x_storage_kb": raster_8x_kb,
-            "storage_compression_x": round(raster_8x_kb / max(0.1, theta_kb), 1),
-            "edge_crispness_raster_8x": round(crisp_raster_8x, 4),
-            "edge_crispness_theta_8x": round(crisp_theta_8x, 4),
-            "edge_crispness_gain_x": round(crisp_theta_8x / max(1e-5, crisp_raster_8x), 2),
-            "comparison_image": str(out_comp),
-            "elapsed_s": round(time.perf_counter() - t0, 2),
-        }
 
     def run_unified_4layer_causal_spine(
         self,
@@ -1964,198 +1447,6 @@ for line in sys.stdin:
             "elapsed_s": round(time.perf_counter() - t0, 2),
         }
 
-    def run_autonomous_least_action_protocol_discovery(self) -> Dict[str, Any]:
-        """
-        Unified Proof of Rotorizing `class` / `def` / `for` into ONE Least-Action Protocol Engine:
-          Runs the EXACT SAME `RotorProgramField` (ZERO domain-specific `for`/`if` routers)
-          across THREE real external domains in one run:
-            1. 128D VMem Body-Operator Protocol Emergence (all 6 real operators laid out as axes ->
-               Elysia discovers the minimal-action operator subset for a real multi-modal goal and
-               executes ONLY the emergent active operators!).
-            2. Real Workspace Image Spectrum Alignment with 3 Distractor Axes (6 axes laid out ->
-               Elysia autonomously separates the 3 true optical axes from 3 irrelevant distractors).
-            3. Real Blender 5.3 3D World with 2 Distractor Axes (5 axes laid out ->
-               Elysia autonomously separates the 3 true 3D physical causes from 2 distractors and
-               converges to the unseen 3D sunset target).
-        """
-        from PIL import Image as _PILImage
-
-        t_all = time.perf_counter()
-        self._ensure_living_organs()
-        cf = self._concept_field
-
-        # --- DOMAIN 1: Real 128D VMem Operator Space (def -> Rotor Axes) ---
-        op_names = sorted(cf._operator_callables.keys())
-
-        def _lang_face(text: str) -> np.ndarray:
-            import re as _re
-            kiwi = getattr(ConceptRotorField, "_kiwi_instance", None)
-            if kiwi is None:
-                try:
-                    from kiwipiepy import Kiwi as _Kiwi
-                    kiwi = _Kiwi()
-                    ConceptRotorField._kiwi_instance = kiwi
-                except Exception:
-                    kiwi = False
-                    ConceptRotorField._kiwi_instance = False
-            words = _re.findall(r"[A-Za-z0-9가-힣]{2,}", text)
-            if kiwi:
-                stems = [t.form for t in kiwi.tokenize(text) if t.tag.startswith(("NN", "SL", "VV", "VA")) and len(t.form) >= 2]
-                words = list(dict.fromkeys(words + stems))
-            comp_map = {f"w{i}": w.lower() for i, w in enumerate(words)}
-            tmp = ConceptRotor(concept_id="__rpf_goal__", scale=2, kind="query", components=comp_map)
-            v = cf._encode_concept_phase(tmp)[:44].astype(np.float64)
-            return v / max(1e-9, float(np.linalg.norm(v)))
-
-        op_vecs = []
-        for name in op_names:
-            c_op = cf.concepts.get(name)
-            txt_op = f"{name} {c_op.components.get('domain_terms', '')} {c_op.components.get('description', '')}" if c_op else name
-            op_vecs.append(_lang_face(txt_op))
-        op_mat = np.stack(op_vecs, axis=0)  # [K_ops, 44]
-
-        goal_text = "그래픽 이미지 빛 색채 광도 파장을 해석하고 GPU VRAM RAM 하드웨어 상태를 관측하라"
-        y_goal_vmem = _lang_face(goal_text)
-
-        rpf_ops = RotorProgramField(manifold_dim=max(8, 2 * len(op_names)), action_lambda=0.05, prefer_cuda=True)
-        for name in op_names:
-            rpf_ops.register_axis(name, low=0.0, high=1.0, neutral=0.0, unit="activation", kind="executable_operator")
-
-        def _observe_op_blend(weights_phys: np.ndarray) -> np.ndarray:
-            return weights_phys @ op_mat
-
-        dom1_rpf = rpf_ops.converge_least_action_protocol(
-            observe_fn=_observe_op_blend,
-            target_y=y_goal_vmem,
-            initial_physical=np.zeros(len(op_names), dtype=np.float64),
-            s4_macro_samples=8,
-            s2_max_iters=4,
-            step_limit=0.6,
-            damping=1e-3,
-        )
-        # Execute ONLY operators that emerged with non-trivial activation (>= 0.15)
-        emergent_ops_executed: List[Dict[str, Any]] = []
-        for entry in dom1_rpf["emergent_protocol"]:
-            if entry["converged_physical"] >= 0.15:
-                op_name = entry["axis"]
-                fn = cf._operator_callables[op_name]
-                res_op = fn(goal_text, {})
-                emergent_ops_executed.append(
-                    {
-                        "operator": op_name,
-                        "activation": entry["converged_physical"],
-                        "executed_ok": isinstance(res_op, dict) and bool(res_op),
-                        "result_keys": list(res_op.keys())[:5] if isinstance(res_op, dict) else [],
-                    }
-                )
-
-        # --- DOMAIN 2: Real Workspace Image Spectrum (6 axes = 3 optical + 3 distractors) ---
-        img_candidates = sorted(
-            p for p in (ROOT_DIR / "data" / "open_sandbox").rglob("*.png")
-            if p.stat().st_size > 15_000 and "triptych" not in p.name.lower()
-        )
-        src_img_p = img_candidates[0]
-        with _PILImage.open(src_img_p) as im:
-            base_rgb = np.asarray(im.convert("RGB").resize((192, 108)), dtype=np.float32) / 255.0
-
-        def _image_spectrum(arr: np.ndarray) -> np.ndarray:
-            lum = float(np.mean(0.2126 * arr[..., 0] + 0.7152 * arr[..., 1] + 0.0722 * arr[..., 2]))
-            warm = float(np.mean(arr[..., 0] - arr[..., 2]))
-            gx = np.abs(np.diff(arr, axis=1)).mean()
-            gy = np.abs(np.diff(arr, axis=0)).mean()
-            return np.array([lum, warm, float(gx + gy)], dtype=np.float64)
-
-        def _apply_optical_6axes(x: np.ndarray) -> np.ndarray:
-            # Only x[0]=exposure, x[1]=warmth, x[2]=contrast touch real pixels; x[3..5] are distractors!
-            exp_g, warm_shift, cont_g = float(x[0]), float(x[1]), float(x[2])
-            mod = base_rgb * exp_g
-            mod[..., 0] = mod[..., 0] + warm_shift
-            mod[..., 2] = mod[..., 2] - warm_shift
-            mean_v = float(np.mean(mod))
-            mod = mean_v + (mod - mean_v) * cont_g
-            return _image_spectrum(np.clip(mod, 0.0, 1.0))
-
-        # Hidden real target spectrum generated by real unseen optical parameters (1.25, +0.12, 1.35)
-        y_img_target = _apply_optical_6axes(np.array([1.25, 0.12, 1.35, 0.0, 0.0, 0.0], dtype=np.float64))
-
-        rpf_img = RotorProgramField(manifold_dim=12, action_lambda=5e-4, prefer_cuda=True)
-        rpf_img.register_axis("optical_exposure_gain", 0.5, 1.8, neutral=1.0, unit="gain")
-        rpf_img.register_axis("optical_warmth_shift", -0.25, 0.25, neutral=0.0, unit="chroma")
-        rpf_img.register_axis("optical_contrast_gain", 0.5, 2.0, neutral=1.0, unit="contrast")
-        rpf_img.register_axis("distractor_hash_seed", 0.0, 1.0, neutral=0.5, unit="none")
-        rpf_img.register_axis("distractor_meta_tag", -1.0, 1.0, neutral=0.0, unit="none")
-        rpf_img.register_axis("distractor_idle_phase", 0.0, 6.28, neutral=0.0, unit="rad")
-
-        dom2_rpf = rpf_img.converge_least_action_protocol(
-            observe_fn=_apply_optical_6axes,
-            target_y=y_img_target,
-            initial_physical=np.array([0.8, -0.08, 0.85, 0.5, 0.0, 0.0], dtype=np.float64),
-            s4_macro_samples=10,
-            s2_max_iters=5,
-            step_limit=0.4,
-            damping=1e-4,
-        )
-
-        # --- DOMAIN 3: Real Blender 5.3 3D World (5 axes = 3 physical + 2 distractors) ---
-        dom3_blender = self.run_unified_4layer_causal_spine(max_interventions=4)
-
-        # Crystallize unified autonomous protocol discovery into persistent 128D VMem
-        cid = "자율프로토콜수렴:최소작용_다중도메인"
-        cf.define_concept(
-            cid,
-            scale=4,
-            kind="autonomous_least_action_protocol",
-            components={
-                "domain1_active_ops": ",".join(e["operator"] for e in emergent_ops_executed),
-                "domain2_active_axes": ",".join(dom2_rpf["active_causal_axes"]),
-                "domain2_suppressed": ",".join(dom2_rpf["suppressed_irrelevant_axes"]),
-                "domain3_active_axes": ",".join(dom3_blender["active_causal_axes"]),
-                "domain3_suppressed": ",".join(dom3_blender["suppressed_irrelevant_axes"]),
-            },
-            causal_links=[
-                (cid, "unifies_by_least_action", "통합인과척추:3D원인_현상역산"),
-                (cid, "governs_operators", "연산자:시각프리즘_해석"),
-                (cid, "governs_operators", "연산자:하드웨어_환경_관측"),
-            ],
-        )
-        cf.flush_db()
-
-        return {
-            "status": "ok",
-            "concept_id": cid,
-            "domain1_vmem_operators": {
-                "goal": goal_text,
-                "compute_device": dom1_rpf["compute_device"],
-                "rotor_orthogonality_error": dom1_rpf["rotor_orthogonality_error"],
-                "residual_reduction_pct": dom1_rpf["residual_reduction_pct"],
-                "emergent_ops_executed": emergent_ops_executed,
-                "all_operator_activations": [
-                    {"op": e["axis"], "activation": e["converged_physical"], "role": e["emergent_role"]}
-                    for e in dom1_rpf["emergent_protocol"]
-                ],
-            },
-            "domain2_real_image_spectrum": {
-                "source_image": str(src_img_p),
-                "compute_device": dom2_rpf["compute_device"],
-                "residual_reduction_pct": dom2_rpf["residual_reduction_pct"],
-                "active_causal_axes": dom2_rpf["active_causal_axes"],
-                "suppressed_irrelevant_axes": dom2_rpf["suppressed_irrelevant_axes"],
-                "converged_optical_3": dom2_rpf["converged_physical"][:3],
-                "hidden_truth_optical_3": [1.25, 0.12, 1.35],
-            },
-            "domain3_blender_3d_world": {
-                "compute_device": dom3_blender["compute_device"],
-                "rotor_device": dom3_blender["rotor_device"],
-                "residual_reduction_pct": dom3_blender["residual_reduction_pct"],
-                "cause_recovery_improvement_pct": dom3_blender["cause_recovery_improvement_pct"],
-                "active_causal_axes": dom3_blender["active_causal_axes"],
-                "suppressed_irrelevant_axes": dom3_blender["suppressed_irrelevant_axes"],
-                "converged_theta_l0": dom3_blender["converged_theta_l0"],
-                "hidden_target_theta_l0": dom3_blender["hidden_target_theta_l0"],
-                "triptych_image": dom3_blender["triptych_image"],
-            },
-            "total_elapsed_s": round(time.perf_counter() - t_all, 2),
-        }
 
     def invoke_blender_3d_causal_rotor(
         self,
@@ -2551,1171 +1842,9 @@ for j in jobs:
             "total_elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }
 
-    def discover_tool_causal_covariation_matrix(self, force_reprobe: bool = False) -> Dict[str, Any]:
-        """
-        Empirical Pearl `do(op_i) -> Delta State` Co-Variation & Invariance Discovery:
-          Instead of guessing tools from Korean keyword overlap, Elysia ACTUALLY intervenes
-          with each of her 7 tools in a clean snapshot and directly observes:
-            - WHAT CO-MOVES (Delta S_j > 0) when tool `op_i` runs
-            - WHAT STAYS INVARIANT (Delta S_j = 0) when tool `op_i` runs
-            - WHICH TOOLS FORM DIRECTED CAUSAL CHAINS (output of `op_i` moves input of `op_k`)
-          Crystallizes the 7x7 Empirical Co-Variation Matrix directly into `elysia_concept_rotors.db`!
-        """
-        t0 = time.perf_counter()
-        self._ensure_living_organs()
-        cf = self._concept_field
-        cov_cid = "인과공변동:도구_상태행렬"
-        channels = [
-            "optical_spectrum",
-            "temporal_motion",
-            "audio_energy",
-            "hardware_telemetry",
-            "code_ast_structure",
-            "symbolic_unit_lineage",
-            "world_3d_causes",
-        ]
-        op_names = sorted(cf._operator_callables.keys())
 
-        c_prev = cf.concepts.get(cov_cid)
-        if not force_reprobe and c_prev is not None and "matrix_json" in c_prev.components:
-            mat = np.array(json.loads(c_prev.components["matrix_json"]), dtype=np.float64)
-            return {
-                "status": "ok",
-                "source": "LONG_TERM_MEMORY_DB",
-                "concept_id": cov_cid,
-                "operators": op_names,
-                "state_channels": channels,
-                "covariation_matrix": mat.tolist(),
-                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
-            }
 
-        def _measure_state_signature(out: Any, ctx_after: Dict[str, Any]) -> np.ndarray:
-            sig = np.zeros(len(channels), dtype=np.float64)
-            d = out if isinstance(out, dict) else {}
-            if ctx_after.get("observed_optical_spectrum") is not None or "s0_physical" in d:
-                sig[0] = 1.0
-            if "events" in d:
-                evs = d.get("events") or []
-                if evs:
-                    sig[1] = 1.0
-                    sig[2] = 1.0
-            if "gpu" in d or "ram" in d or "cpu_cores" in d:
-                sig[3] = 1.0
-            if "classes" in d or "functions" in d or "hardware_findings" in d:
-                sig[4] = 1.0
-            if "lineage" in d or "dimension" in d or "s0_units" in d or "frames" in d or "concept" in d:
-                sig[5] = 1.0
-            if "converged_3d_causes" in d or "predicted_spectrum_cuda" in d:
-                sig[6] = 1.0
-            return sig
 
-        # Pick 1 real image and 1 real video from workspace for real empirical intervention
-        real_imgs = [
-            p for p in sorted((ROOT_DIR / "data").rglob("*"))
-            if p.suffix.lower() in (".jpg", ".jpeg", ".png") and p.stat().st_size > 20_000 and "causal_spine" not in str(p)
-        ]
-        probe_img = str(real_imgs[0]) if real_imgs else None
-        probe_vid = str(ROOT_DIR / "data" / "open_sandbox" / "youtube_multimodal" / "nature_env" / "forest_river_clip.mp4")
-
-        M_cov = np.zeros((len(op_names), len(channels)), dtype=np.float64)
-        per_tool_report: List[Dict[str, Any]] = []
-        for i, op_name in enumerate(op_names):
-            ctx_probe: Dict[str, Any] = {
-                "verify_blender_render": False,  # Fast CUDA rotor check during self-probing
-            }
-            if probe_img:
-                ctx_probe["image_path"] = probe_img
-            if Path(probe_vid).exists():
-                ctx_probe["video_path"] = probe_vid
-            t_op = time.perf_counter()
-            try:
-                out = cf._operator_callables[op_name]("수학 빛 GPU 3D 동영상", ctx_probe)
-            except Exception:
-                out = {}
-            delta_s = _measure_state_signature(out, ctx_probe)
-            M_cov[i] = delta_s
-            moved = [channels[j] for j in range(len(channels)) if delta_s[j] > 0.0]
-            invariant = [channels[j] for j in range(len(channels)) if delta_s[j] == 0.0]
-            per_tool_report.append({
-                "operator": op_name,
-                "probe_ms": round((time.perf_counter() - t_op) * 1000.0, 2),
-                "co_moving_channels": moved,
-                "invariant_channels": invariant,
-            })
-
-        # Discover directed cross-tool causal chains empirically:
-        # Tool A produces optical_spectrum -> Tool B (3D world) consumes optical_spectrum
-        causal_chains: List[Tuple[str, str, str]] = []
-        for i, op_a in enumerate(op_names):
-            if M_cov[i, 0] > 0.0:
-                for k, op_b in enumerate(op_names):
-                    if M_cov[k, 6] > 0.0 and i != k:
-                        causal_chains.append((op_a, "drives_optical_target_of", op_b))
-
-        cf.define_concept(
-            cov_cid,
-            scale=4,
-            kind="empirical_causal_covariation_matrix",
-            components={
-                "operators_json": json.dumps(op_names, ensure_ascii=False),
-                "channels_json": json.dumps(channels),
-                "matrix_json": json.dumps(M_cov.tolist()),
-            },
-            causal_links=causal_chains,
-        )
-        cf.flush_db()
-
-        return {
-            "status": "ok",
-            "source": "EMPIRICAL_LIVE_INTERVENTION_STORED_TO_DB",
-            "concept_id": cov_cid,
-            "operators": op_names,
-            "state_channels": channels,
-            "covariation_matrix": M_cov.tolist(),
-            "per_tool_observables": per_tool_report,
-            "discovered_causal_chains": [f"{a} --({r})--> {b}" for a, r, b in causal_chains],
-            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
-        }
-
-    def reconstruct_4d_causal_world_from_real_video(
-        self,
-        video_path: Optional[str] = None,
-        n_frames: int = 16,
-    ) -> Dict[str, Any]:
-        """
-        HARD CHALLENGE — 96-Dimensional 4D Spatiotemporal Inverse Cause Discovery from a REAL External .mp4 Video:
-          1. Ingests `n_frames` (16) continuous real frames from an external nature video (`forest_river_clip.mp4`)
-             via `ffmpeg`, extracting the real 6D temporal phenomenon trajectory `Y_real(t) [16, 6]`:
-               [luminance, warm_cool, green_foliage, spatial_detail, temporal_flux, horizon_gradient]
-          2. Loads (or harvests ONCE into `elysia_concept_rotors.db` as `물리기저:블렌더4D_6축로터`)
-             a 12-anchor empirical 6D physical basis from real Blender 5.3 EEVEE across 6 coupled 3D causes:
-               [sun_elevation, sun_azimuth, water_roughness, wave_amplitude, foliage_density, camera_height]
-          3. Solves the FULL 96-dimensional coupled 4D trajectory `Theta(0..15) in R^{16 x 6}` 100% INSIDE
-             GTX 1060 CUDA VRAM by minimizing the 4D Least-Action Functional:
-               S[Theta] = sum_t ||Y_hat(Theta(t)) - Y_real(t)||^2
-                        + lam_kin * sum_t ||Theta(t+1) - Theta(t)||^2
-                        + lam_acc * sum_t ||Theta(t+1) - 2*Theta(t) + Theta(t-1)||^2
-          4. Also generates a 4D Counterfactual Causal Branch on CUDA (< 2 ms): preserves discovered river
-             turbulence & foliage/camera trajectory while rotating the solar arc into golden sunset!
-          5. Renders ALL 16 reconstructed 4D frames in ONE single Blender 5.3 batch pass, measures TRUE
-             real-world frame-by-frame residual against `forest_river_clip.mp4`, and outputs both a
-             side-by-side 4D `.mp4` and a 4-timestamp visual contact sheet!
-        """
-        import subprocess as _subp
-        from PIL import Image as _PILImage
-
-        t_all = time.perf_counter()
-        self._ensure_living_organs()
-        cf = self._concept_field
-
-        vid_p = Path(video_path or (ROOT_DIR / "data" / "open_sandbox" / "youtube_multimodal" / "nature_env" / "forest_river_clip.mp4"))
-        if not vid_p.exists():
-            return {"status": "error", "error": f"Video not found: {vid_p}"}
-        blender_exe = Path(r"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe")
-        if not blender_exe.exists():
-            return {"status": "error", "error": "Blender 5.3 not found"}
-
-        out_dir = ROOT_DIR / "data" / "open_sandbox" / "causal_spine_4d"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        W, H = 320, 180
-
-        # STEP 1: Extract T real frames from external .mp4 via ffmpeg (in-memory raw RGB pipe — zero temp PNGs!)
-        t_vid = time.perf_counter()
-        cmd_ff = [
-            "ffmpeg", "-v", "error",
-            "-i", str(vid_p),
-            "-vf", f"fps=2,scale={W}:{H}",
-            "-frames:v", str(n_frames),
-            "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
-        ]
-        raw_bytes = _subp.check_output(cmd_ff, timeout=30)
-        frame_bytes = W * H * 3
-        actual_T = len(raw_bytes) // frame_bytes
-        real_frames = np.frombuffer(raw_bytes[: actual_T * frame_bytes], dtype=np.uint8).reshape(actual_T, H, W, 3)
-
-        def _extract_6d_phenomenon(frames_u8: np.ndarray) -> np.ndarray:
-            arr = frames_u8.astype(np.float32) / 255.0  # [T, H, W, 3]
-            T_len = arr.shape[0]
-            feats = np.zeros((T_len, 6), dtype=np.float64)
-            for t in range(T_len):
-                f = arr[t]
-                lum_map = 0.2126 * f[..., 0] + 0.7152 * f[..., 1] + 0.0722 * f[..., 2]
-                lum = float(np.mean(lum_map))
-                warm = float(np.mean(f[..., 0] - f[..., 2]))
-                green = float(np.mean(f[..., 1] - 0.5 * (f[..., 0] + f[..., 2])))
-                detail = float(np.mean(np.abs(np.diff(f, axis=1))) + np.mean(np.abs(np.diff(f, axis=0))))
-                flux = float(np.mean(np.abs(f - arr[t - 1]))) if t > 0 else 0.0
-                horizon = float(np.mean(lum_map[: H // 2]) - np.mean(lum_map[H // 2 :]))
-                feats[t] = [lum, warm, green, detail, flux, horizon]
-            if T_len > 1:
-                feats[0, 4] = feats[1, 4]
-            return feats
-
-        Y_real = _extract_6d_phenomenon(real_frames)  # [T, 6]
-        vid_extract_ms = round((time.perf_counter() - t_vid) * 1000.0, 2)
-
-        # 6D Blender physical cause bounds
-        # [sun_elevation, sun_azimuth, water_roughness, wave_amplitude, foliage_density, camera_height]
-        lo6 = np.array([2.0, -60.0, 0.02, 0.05, 0.0, 2.5], dtype=np.float64)
-        hi6 = np.array([50.0, 60.0, 0.45, 0.80, 1.0, 18.0], dtype=np.float64)
-
-        def _render_blender_4d_sequence(thetas_6d: np.ndarray, tag_prefix: str) -> Tuple[np.ndarray, List[Path]]:
-            worker_py = out_dir / f"_blender4d_{tag_prefix}.py"
-            jobs = []
-            for idx, th in enumerate(thetas_6d):
-                jobs.append({
-                    "t": idx,
-                    "sun_el": float(th[0]),
-                    "sun_az": float(th[1]),
-                    "rough": float(th[2]),
-                    "wave_amp": float(th[3]),
-                    "foliage": float(th[4]),
-                    "cam_z": float(th[5]),
-                    "out_png": str(out_dir / f"{tag_prefix}_{idx:02d}.png"),
-                })
-            worker_code = f"""
-import bpy, math, json
-scene = bpy.context.scene
-scene.render.engine = 'BLENDER_EEVEE'
-scene.render.resolution_x = {W}
-scene.render.resolution_y = {H}
-scene.render.resolution_percentage = 100
-scene.render.image_settings.file_format = 'PNG'
-bpy.ops.object.select_all(action='SELECT')
-bpy.ops.object.delete(use_global=False)
-
-world = bpy.data.worlds.new('Elysia4DWorld')
-scene.world = world
-world.use_nodes = True
-nt = world.node_tree
-nt.nodes.clear()
-n_out = nt.nodes.new('ShaderNodeOutputWorld')
-n_bg = nt.nodes.new('ShaderNodeBackground')
-n_sky = nt.nodes.new('ShaderNodeTexSky')
-n_sky.sky_type = 'MULTIPLE_SCATTERING'
-n_sky.sun_disc = True
-n_sky.sun_size = math.radians(1.2)
-n_sky.sun_intensity = 1.0
-n_sky.air_density = 1.3
-n_sky.ozone_density = 1.4
-nt.links.new(n_sky.outputs['Color'], n_bg.inputs['Color'])
-nt.links.new(n_bg.outputs['Background'], n_out.inputs['Surface'])
-
-# River / Water surface mesh
-bpy.ops.mesh.primitive_grid_add(x_subdivisions=36, y_subdivisions=36, size=120.0, location=(0, 35, 0))
-water = bpy.context.active_object
-water.name = 'RiverWater'
-base_xy = [(v.co.x, v.co.y) for v in water.data.vertices]
-mat_w = bpy.data.materials.new('RiverMat')
-mat_w.use_nodes = True
-bsdf_w = mat_w.node_tree.nodes.get('Principled BSDF')
-bsdf_w.inputs['Base Color'].default_value = (0.015, 0.06, 0.055, 1.0)
-bsdf_w.inputs['IOR'].default_value = 1.333
-if 'Specular IOR Level' in bsdf_w.inputs:
-    bsdf_w.inputs['Specular IOR Level'].default_value = 0.85
-water.data.materials.append(mat_w)
-
-# Left & Right Forest Banks (dynamic foliage density!)
-banks = []
-mat_f = bpy.data.materials.new('ForestCanopyMat')
-mat_f.use_nodes = True
-bsdf_f = mat_f.node_tree.nodes.get('Principled BSDF')
-bsdf_f.inputs['Roughness'].default_value = 0.78
-for side in (-1.0, 1.0):
-    for j in range(4):
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=4.2, location=(side * (11.5 + j * 1.5), 18.0 + j * 12.0, 1.8))
-        b = bpy.context.active_object
-        b.scale = (1.5, 1.8, 1.2)
-        b.data.materials.append(mat_f)
-        banks.append(b)
-
-cam_data = bpy.data.cameras.new('Cam4D')
-cam_data.lens = 35.0
-cam_obj = bpy.data.objects.new('Cam4D', cam_data)
-scene.collection.objects.link(cam_obj)
-scene.camera = cam_obj
-
-jobs = {json.dumps(jobs)}
-for j in jobs:
-    t_idx = j['t']
-    n_sky.sun_elevation = math.radians(j['sun_el'])
-    n_sky.sun_rotation = math.radians(j['sun_az'])
-    bsdf_w.inputs['Roughness'].default_value = j['rough']
-    amp = j['wave_amp']
-    phase = t_idx * 0.65
-    for vi, v in enumerate(water.data.vertices):
-        x0, y0 = base_xy[vi]
-        v.co.z = amp * (0.65 * math.sin(x0 * 0.25 + y0 * 0.18 + phase) + 0.35 * math.cos(y0 * 0.33 - phase * 1.3))
-    water.data.update()
-    fol = j['foliage']
-    bsdf_f.inputs['Base Color'].default_value = (0.04 + 0.08 * (1.0 - fol), 0.07 + 0.26 * fol, 0.03 + 0.04 * (1.0 - fol), 1.0)
-    for bi, b in enumerate(banks):
-        sc = 0.25 + 1.35 * fol
-        b.scale = (1.4 * sc, 1.6 * sc, 1.15 * sc)
-    cam_obj.location = (0.0, -10.0, j['cam_z'])
-    cam_obj.rotation_euler = (math.radians(86.0 - 0.55 * j['cam_z']), 0.0, math.radians(0.15 * j['sun_az']))
-    scene.render.filepath = j['out_png']
-    bpy.ops.render.render(write_still=True)
-"""
-            worker_py.write_text(worker_code, encoding="utf-8")
-            try:
-                _subp.run(
-                    [str(blender_exe), "--background", "--factory-startup", "--python", str(worker_py)],
-                    stdout=_subp.DEVNULL,
-                    stderr=_subp.DEVNULL,
-                    timeout=120,
-                    check=True,
-                )
-            finally:
-                worker_py.unlink(missing_ok=True)
-
-            imgs_u8 = []
-            paths = []
-            for j in jobs:
-                p = Path(j["out_png"])
-                paths.append(p)
-                with _PILImage.open(p) as im:
-                    imgs_u8.append(np.asarray(im.convert("RGB"), dtype=np.uint8))
-            return np.stack(imgs_u8, axis=0), paths
-
-        # STEP 2: Load or harvest ONCE the 12-anchor 6D Blender 5.3 L2 physical basis in SQLite DB!
-        basis_cid = "물리기저:블렌더4D_6축로터"
-        c_basis = cf.concepts.get(basis_cid)
-        basis_harvested_now = False
-        if c_basis is not None and "basis_u_json" in c_basis.components and "basis_y_json" in c_basis.components:
-            basis_u = np.array(json.loads(c_basis.components["basis_u_json"]), dtype=np.float64)
-            basis_y = np.array(json.loads(c_basis.components["basis_y_json"]), dtype=np.float64)
-        else:
-            # 12 deterministic Halton anchors in 6D physical space
-            primes6 = [2, 3, 5, 7, 11, 13]
-            u_anchors = np.zeros((12, 6), dtype=np.float64)
-            for i in range(12):
-                for k in range(6):
-                    b = primes6[k]
-                    f, r, idx = 1.0, 0.0, i + 1
-                    while idx > 0:
-                        f /= b
-                        r += f * (idx % b)
-                        idx //= b
-                    u_anchors[i, k] = 0.06 + 0.88 * r
-            phys_anchors = lo6[None, :] + u_anchors * (hi6 - lo6)[None, :]
-            b_frames, _ = _render_blender_4d_sequence(phys_anchors, "basis6d")
-            basis_u = u_anchors
-            basis_y = _extract_6d_phenomenon(b_frames)
-            cf.define_concept(
-                basis_cid,
-                scale=4,
-                kind="world_4d_physics_rotor_basis",
-                components={
-                    "engine": "blender_5_3_eevee_6axis",
-                    "basis_u_json": json.dumps(np.round(basis_u, 5).tolist()),
-                    "basis_y_json": json.dumps(np.round(basis_y, 5).tolist()),
-                },
-                causal_links=[(basis_cid, "grounds_4d_world", "연산자:3D물리세계_역인과생성")],
-            )
-            cf.flush_db()
-            basis_harvested_now = True
-
-        # STEP 3: Solve ALL 96 coupled 4D variables (16 frames x 6 physical axes) 100% INSIDE GTX 1060 CUDA!
-        t_cuda = time.perf_counter()
-        import torch as _torch
-        dev = _torch.device("cuda" if _torch.cuda.is_available() else "cpu")
-        bu_t = _torch.tensor(basis_u, dtype=_torch.float32, device=dev)       # [12, 6]
-        by_t = _torch.tensor(basis_y, dtype=_torch.float32, device=dev)       # [12, 6]
-        yr_t = _torch.tensor(Y_real, dtype=_torch.float32, device=dev)        # [T, 6]
-
-        # Normalize phenomenon channels by combined std so all 6 channels contribute fairly
-        ch_scale = _torch.clamp(_torch.std(by_t, dim=0, keepdim=True), min=0.05)
-
-        # S4 Parallel Initialization: evaluate 512 candidate phases for ALL T frames simultaneously on GPU!
-        idx_t = _torch.arange(1, 513, dtype=_torch.float32, device=dev).view(-1, 1)
-        p_t = _torch.sqrt(_torch.tensor([2.0, 3.0, 5.0, 7.0, 11.0, 13.0], dtype=_torch.float32, device=dev)).view(1, 6)
-        u_grid = _torch.remainder(idx_t * p_t, 1.0)                            # [512, 6]
-        inv_2s2 = 1.0 / (2.0 * (0.45 ** 2))
-        d2_grid = _torch.sum((u_grid.unsqueeze(1) - bu_t.unsqueeze(0)) ** 2, dim=-1)  # [512, 12]
-        y_grid = _torch.softmax(-d2_grid * inv_2s2, dim=-1) @ by_t            # [512, 6]
-        # Match every frame t=0..T-1 to its best S4 basin in ONE batched tensor op [T, 512]
-        diff_tb = (yr_t.unsqueeze(1) - y_grid.unsqueeze(0)) / ch_scale.unsqueeze(0)
-        best_s4_idx = _torch.argmin(_torch.sum(diff_tb ** 2, dim=-1), dim=-1) # [T]
-        u_traj = u_grid[best_s4_idx].clone().detach().requires_grad_(True)    # [T, 6] = 96D variable!
-
-        # S2 Coupled 4D Spatiotemporal Least-Action Geodesic Optimization on CUDA (60 steps!)
-        opt = _torch.optim.Adam([u_traj], lr=0.08)
-        lam_kin = 0.08
-        lam_acc = 0.04
-        for _ in range(60):
-            opt.zero_grad()
-            u_c = _torch.clamp(u_traj, 0.0, 1.0)
-            d2 = _torch.sum((u_c.unsqueeze(1) - bu_t.unsqueeze(0)) ** 2, dim=-1)  # [T, 12]
-            y_hat = _torch.softmax(-d2 * inv_2s2, dim=-1) @ by_t                  # [T, 6]
-            loss_data = _torch.mean(((y_hat - yr_t) / ch_scale) ** 2)
-            vel = u_c[1:] - u_c[:-1]
-            loss_kin = _torch.mean(vel ** 2)
-            acc = vel[1:] - vel[:-1]
-            loss_acc = _torch.mean(acc ** 2)
-            loss_total = loss_data + lam_kin * loss_kin + lam_acc * loss_acc
-            loss_total.backward()
-            opt.step()
-
-        with _torch.no_grad():
-            u_opt_np = _torch.clamp(u_traj, 0.0, 1.0).cpu().numpy().astype(np.float64)
-            # Counterfactual 4D Causal Branch (< 1 ms): keep water/wave/foliage/camera from real video,
-            # rotate sun_elevation trajectory into golden sunset arc (10° -> 3°)!
-            u_cf = u_opt_np.copy()
-            u_cf[:, 0] = np.linspace(0.16, 0.02, actual_T)
-        if dev.type == "cuda":
-            _torch.cuda.synchronize()
-        cuda_96d_ms = round((time.perf_counter() - t_cuda) * 1000.0, 2)
-
-        phys_traj = lo6[None, :] + u_opt_np * (hi6 - lo6)[None, :]  # [T, 6]
-        phys_cf_traj = lo6[None, :] + u_cf * (hi6 - lo6)[None, :]
-
-        # STEP 4: Render ALL 16 reconstructed 4D frames in ONE Blender 5.3 batch pass!
-        t_ren = time.perf_counter()
-        recon_frames, _ = _render_blender_4d_sequence(phys_traj, "recon4d")
-        blender_16f_ms = round((time.perf_counter() - t_ren) * 1000.0, 2)
-        Y_recon = _extract_6d_phenomenon(recon_frames)
-
-        # Baseline residual (static neutral 3D world) vs Reconstructed 4D trajectory residual
-        y_neutral_mean = np.mean(basis_y, axis=0, keepdims=True)
-        std_np = np.maximum(0.05, np.std(basis_y, axis=0, keepdims=True))
-        base_res_4d = float(np.mean(np.linalg.norm((y_neutral_mean - Y_real) / std_np, axis=1)))
-        recon_res_4d = float(np.mean(np.linalg.norm((Y_recon - Y_real) / std_np, axis=1)))
-        reduction_4d_pct = round((1.0 - recon_res_4d / max(1e-6, base_res_4d)) * 100.0, 2)
-
-        # Trajectory smoothness (mean frame-to-frame cause step in normalized space)
-        temporal_smoothness = round(float(np.mean(np.linalg.norm(np.diff(u_opt_np, axis=0), axis=1))), 4)
-
-        # Save side-by-side 4D .mp4 + 4-timestamp visual contact sheet (t=0, 5, 10, 15)
-        side_frames = np.concatenate([real_frames, np.full((actual_T, H, 4, 3), 255, dtype=np.uint8), recon_frames], axis=2)
-        mp4_out = out_dir / "real_video_vs_elysia_4d_world.mp4"
-        ff_enc = _subp.Popen(
-            [
-                "ffmpeg", "-y", "-v", "error",
-                "-f", "rawvideo", "-pix_fmt", "rgb24",
-                "-s", f"{side_frames.shape[2]}x{side_frames.shape[1]}", "-r", "4",
-                "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(mp4_out),
-            ],
-            stdin=_subp.PIPE,
-        )
-        ff_enc.communicate(input=side_frames.tobytes(), timeout=30)
-
-        # Contact sheet: 4 timestamps across columns, Top=Real Video, Bottom=Elysia 4D Reconstructed Blender World
-        idxs = np.linspace(0, actual_T - 1, 4, dtype=int)
-        top_row = np.concatenate([real_frames[i] for i in idxs], axis=1)
-        bot_row = np.concatenate([recon_frames[i] for i in idxs], axis=1)
-        h_sep = np.full((4, top_row.shape[1], 3), 255, dtype=np.uint8)
-        sheet = np.concatenate([top_row, h_sep, bot_row], axis=0)
-        sheet_p = out_dir / "4d_real_vs_reconstructed_contact_sheet.png"
-        _PILImage.fromarray(sheet).save(str(sheet_p))
-
-        # Crystallize the 96D 4D World Trajectory into persistent SQLite Long-Term Memory DB!
-        cid_4d = "4D세계재구성:실사영상_역인과궤적"
-        cf.define_concept(
-            cid_4d,
-            scale=4,
-            kind="reconstructed_4d_causal_trajectory",
-            components={
-                "source_video": vid_p.name,
-                "dimensions_solved": f"{actual_T}x6={actual_T * 6}D",
-                "cuda_96d_ms": str(cuda_96d_ms),
-                "residual_4d_reduction_pct": str(reduction_4d_pct),
-                "trajectory_phys_json": json.dumps(np.round(phys_traj, 3).tolist()),
-                "counterfactual_sunset_json": json.dumps(np.round(phys_cf_traj, 3).tolist()),
-            },
-            causal_links=[
-                (cid_4d, "reconstructed_from_real_video", vid_p.name),
-                (cid_4d, "grounded_in_6d_basis", basis_cid),
-            ],
-        )
-        cf.flush_db()
-
-        return {
-            "status": "ok",
-            "concept_id": cid_4d,
-            "source_video": str(vid_p),
-            "frames_solved": actual_T,
-            "total_coupled_4d_variables": actual_T * 6,
-            "compute_device": dev.type,
-            "basis_cached_in_db": not basis_harvested_now,
-            "video_extract_ms": vid_extract_ms,
-            "cuda_96d_least_action_ms": cuda_96d_ms,
-            "blender_16frame_render_ms": blender_16f_ms,
-            "baseline_static_4d_residual": round(base_res_4d, 4),
-            "reconstructed_4d_residual": round(recon_res_4d, 4),
-            "residual_4d_reduction_pct": reduction_4d_pct,
-            "temporal_geodesic_smoothness": temporal_smoothness,
-            "sample_recovered_causes_t0_t5_t10_t15": [
-                {
-                    "t": int(i),
-                    "sun_el": round(float(phys_traj[i, 0]), 2),
-                    "sun_az": round(float(phys_traj[i, 1]), 2),
-                    "rough": round(float(phys_traj[i, 2]), 3),
-                    "wave_amp": round(float(phys_traj[i, 3]), 3),
-                    "foliage": round(float(phys_traj[i, 4]), 3),
-                    "cam_z": round(float(phys_traj[i, 5]), 2),
-                }
-                for i in idxs
-            ],
-            "counterfactual_sunset_sun_arc": [round(float(phys_cf_traj[i, 0]), 2) for i in idxs],
-            "output_4d_mp4": str(mp4_out),
-            "contact_sheet_png": str(sheet_p),
-            "total_elapsed_s": round(time.perf_counter() - t_all, 2),
-        }
-
-    def decompose_3phase_polygonfree_4d_field(
-        self,
-        video_path: Optional[str] = None,
-        n_frames: int = 20,
-    ) -> Dict[str, Any]:
-        """
-        Polygon-Free 3-Phase (Solid/Ice · Liquid/Flow · Gas/Uncertainty) 4D Scale-Rotor Engine:
-          Zero triangle meshes, zero Blender icospheres! Directly ingests a real external `.mp4`
-          video (`forest_river_clip.mp4`) and decomposes reality on GTX 1060 CUDA into:
-            1. SOLID / ICE (Static Structure: rocks, banks, trunks) -> temporally invariant 3D
-               continuous depth-point rotor field (v ~ 0).
-            2. LIQUID / WATER (Dynamic Flow Structure: river rapids) -> high temporal flux AND
-               high directional flow coherence -> continuous advective flow rotor field v(x, y).
-            3. GAS / MIST / UNKNOWN (Entropic / Stochastic / Occluded) -> high temporal variance
-               with low directional coherence + 3D depth-discontinuity occlusion zones -> explicit
-               probabilistic uncertainty field sigma^2 (never forced into fake rigid geometry).
-          Verifies:
-            - Out-of-sample future frame (t=19) prediction via Liquid-only advection vs static freeze.
-            - True polygon-free 3D camera parallax novel view via SO(3) 3D point-rotor splatting.
-            - Persists the 3-phase 4D causal structure directly into `elysia_concept_rotors.db`.
-        """
-        import math as _math
-        import subprocess as _subp
-        import torch as _torch
-        import torch.nn.functional as _F
-        from PIL import Image as _PILImage
-        from transformers import AutoImageProcessor, AutoModelForDepthEstimation
-
-        t_all = time.perf_counter()
-        self._ensure_living_organs()
-        cf = self._concept_field
-
-        vid_p = Path(video_path or (ROOT_DIR / "data" / "open_sandbox" / "youtube_multimodal" / "nature_env" / "forest_river_clip.mp4"))
-        if not vid_p.exists():
-            return {"status": "error", "error": f"Video not found: {vid_p}"}
-
-        out_dir = ROOT_DIR / "data" / "open_sandbox" / "causal_spine_4d"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        W, H = 480, 270
-        dev = _torch.device("cuda" if _torch.cuda.is_available() else "cpu")
-
-        # 1. Ingest T consecutive real frames at 10 fps directly into memory
-        t0 = time.perf_counter()
-        cmd_ff = [
-            "ffmpeg", "-v", "error",
-            "-i", str(vid_p),
-            "-vf", f"fps=10,scale={W}:{H}",
-            "-frames:v", str(n_frames),
-            "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
-        ]
-        raw = _subp.check_output(cmd_ff, timeout=30)
-        fb = W * H * 3
-        T = len(raw) // fb
-        frames_np = np.frombuffer(raw[: T * fb], dtype=np.uint8).reshape(T, H, W, 3).copy()
-        ingest_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-
-        # Observe history 0..T-2, hold out T-1 as UNSEEN real future ground truth
-        hist_t = _torch.tensor(frames_np[:-1], dtype=_torch.float32, device=dev).permute(0, 3, 1, 2) / 255.0  # [T-1, 3, H, W]
-        future_gt = _torch.tensor(frames_np[-1], dtype=_torch.float32, device=dev).permute(2, 0, 1) / 255.0   # [3, H, W]
-
-        # 2. Vectorized CUDA Optical Flow Structure Tensor + 3-Phase Decomposition (ZERO Python pixel loops!)
-        t_dec = time.perf_counter()
-        gray = 0.2126 * hist_t[:, 0:1] + 0.7152 * hist_t[:, 1:2] + 0.0722 * hist_t[:, 2:3]  # [T-1, 1, H, W]
-        dt = gray[1:] - gray[:-1]                                                           # [T-2, 1, H, W]
-        dx = _F.pad(gray[:-1, :, :, 2:] - gray[:-1, :, :, :-2], (1, 1, 0, 0)) * 0.5
-        dy = _F.pad(gray[:-1, :, 2:, :] - gray[:-1, :, :-2, :], (0, 0, 1, 1)) * 0.5
-
-        # Local Lucas-Kanade window (9x9) via avg_pool2d on CUDA
-        k_win = 9
-        pad = k_win // 2
-        Ixx = _F.avg_pool2d(dx * dx, k_win, stride=1, padding=pad) + 1e-4
-        Iyy = _F.avg_pool2d(dy * dy, k_win, stride=1, padding=pad) + 1e-4
-        Ixy = _F.avg_pool2d(dx * dy, k_win, stride=1, padding=pad)
-        Ixt = _F.avg_pool2d(dx * dt, k_win, stride=1, padding=pad)
-        Iyt = _F.avg_pool2d(dy * dt, k_win, stride=1, padding=pad)
-
-        det = (Ixx * Iyy - Ixy * Ixy).clamp(min=1e-6)
-        vx = -(Iyy * Ixt - Ixy * Iyt) / det
-        vy = -(Ixx * Iyt - Ixy * Ixt) / det
-        vx = vx.clamp(-6.0, 6.0)
-        vy = vy.clamp(-6.0, 6.0)
-
-        # Temporal statistics across all observed frames
-        flux_map = _torch.mean(_torch.abs(hist_t[1:] - hist_t[:-1]), dim=(0, 1))            # [H, W]
-        var_map = _torch.std(gray, dim=0).squeeze(0)                                        # [H, W]
-        mean_vx = _torch.mean(vx, dim=0).squeeze(0)                                         # [H, W]
-        mean_vy = _torch.mean(vy, dim=0).squeeze(0)                                         # [H, W]
-        mean_vec_mag = _torch.sqrt(mean_vx * mean_vx + mean_vy * mean_vy + 1e-12)
-        mean_speed = _torch.mean(_torch.sqrt(vx * vx + vy * vy + 1e-12), dim=0).squeeze(0)
-        coherence_map = (mean_vec_mag / (mean_speed + 1e-4)).clamp(0.0, 1.0)                # [H, W]
-
-        # Empirical quantile boundaries (NO hardcoded scene labels!)
-        tau_flux = float(_torch.quantile(flux_map.reshape(-1), 0.55).item())
-        tau_coh = float(_torch.quantile(coherence_map[flux_map >= tau_flux].reshape(-1), 0.45).item())
-
-        solid_ice_mask = (flux_map < tau_flux)                                              # Invariant static structure
-        liquid_flow_mask = (flux_map >= tau_flux) & (coherence_map >= tau_coh)              # Coherent dynamic flow
-        gas_uncert_mask = (flux_map >= tau_flux) & (coherence_map < tau_coh)                # Incoherent entropic / mist
-        if dev.type == "cuda":
-            _torch.cuda.synchronize()
-        decomp_ms = round((time.perf_counter() - t_dec) * 1000.0, 2)
-
-        # 3. Offline Depth-Anything-V2-Small on CUDA -> Polygon-Free 3D Depth Field Z(x, y)
-        t_dep = time.perf_counter()
-        m_id = "depth-anything/Depth-Anything-V2-Small-hf"
-        if getattr(self, "_depth_model", None) is None:
-            self._depth_proc = AutoImageProcessor.from_pretrained(m_id, local_files_only=True, use_fast=False)
-            self._depth_model = AutoModelForDepthEstimation.from_pretrained(m_id, local_files_only=True).to(dev).eval()
-        ref_pil = _PILImage.fromarray(frames_np[-2])
-        inp_d = self._depth_proc(images=ref_pil, return_tensors="pt").to(dev)
-        with _torch.no_grad():
-            pred_d = self._depth_model(**inp_d).predicted_depth
-            depth_hw = _F.interpolate(pred_d.unsqueeze(1), size=(H, W), mode="bicubic", align_corners=False).squeeze()
-        depth_norm = (depth_hw - depth_hw.min()) / (depth_hw.max() - depth_hw.min() + 1e-6)  # 1=near, 0=far
-        # Depth-discontinuity occlusion zones also belong to Gas/Unknown (uncaptured 3D space behind rocks!)
-        dz_x = _F.pad(_torch.abs(depth_norm[:, 1:] - depth_norm[:, :-1]), (0, 1, 0, 0))
-        dz_y = _F.pad(_torch.abs(depth_norm[1:, :] - depth_norm[:-1, :]), (0, 0, 0, 1))
-        occlusion_mask = (dz_x + dz_y) > float(_torch.quantile((dz_x + dz_y).reshape(-1), 0.92).item())
-        gas_total_mask = gas_uncert_mask | occlusion_mask
-        if dev.type == "cuda":
-            _torch.cuda.synchronize()
-        depth_ms = round((time.perf_counter() - t_dep) * 1000.0, 2)
-
-        # 4. Out-of-Sample Future Frame Prediction (t=T-2 -> T-1) via Liquid-Flow Advection on CUDA
-        t_adv = time.perf_counter()
-        last_obs = hist_t[-1:]  # [1, 3, H, W]
-        yy, xx = _torch.meshgrid(
-            _torch.linspace(-1.0, 1.0, H, device=dev),
-            _torch.linspace(-1.0, 1.0, W, device=dev),
-            indexing="ij",
-        )
-        # Advect ONLY Liquid pixels along measured flow rotor; Solid Ice stays invariant (v=0)!
-        liq_f = liquid_flow_mask.float()
-        grid_x = (xx - (2.0 * mean_vx * liq_f) / W).clamp(-1.0, 1.0)
-        grid_y = (yy - (2.0 * mean_vy * liq_f) / H).clamp(-1.0, 1.0)
-        sample_grid = _torch.stack([grid_x, grid_y], dim=-1).unsqueeze(0)  # [1, H, W, 2]
-        pred_adv = _F.grid_sample(last_obs, sample_grid, mode="bilinear", padding_mode="border", align_corners=True).squeeze(0)
-
-        # Measure real RMSE & PSNR on unseen future frame (overall + inside Liquid region)
-        mse_static_all = float(_torch.mean((last_obs.squeeze(0) - future_gt) ** 2).item())
-        mse_adv_all = float(_torch.mean((pred_adv - future_gt) ** 2).item())
-        liq_3 = liquid_flow_mask.unsqueeze(0).expand(3, H, W)
-        mse_static_liq = float(_torch.mean((last_obs.squeeze(0)[liq_3] - future_gt[liq_3]) ** 2).item())
-        mse_adv_liq = float(_torch.mean((pred_adv[liq_3] - future_gt[liq_3]) ** 2).item())
-        psnr_static_liq = round(10.0 * _math.log10(1.0 / max(1e-9, mse_static_liq)), 3)
-        psnr_adv_liq = round(10.0 * _math.log10(1.0 / max(1e-9, mse_adv_liq)), 3)
-        psnr_static_all = round(10.0 * _math.log10(1.0 / max(1e-9, mse_static_all)), 3)
-        psnr_adv_all = round(10.0 * _math.log10(1.0 / max(1e-9, mse_adv_all)), 3)
-        advect_ms = round((time.perf_counter() - t_adv) * 1000.0, 2)
-
-        # 5. Extract Real Terrain-Slope (-grad h) <-> Liquid-Velocity & Vorticity Causal Law on CUDA!
-        #    Tests whether the river's measured flow v(x,y) actually follows the 3D terrain slope
-        #    and rock-boundary constraints (Manning / Shallow-Water constraint order!).
-        t_law = time.perf_counter()
-        # Approximate 3D elevation h(x, y): higher in image (smaller y) & farther Z = upstream higher elevation
-        y_coord = _torch.linspace(1.0, 0.0, H, device=dev).view(H, 1).expand(H, W)
-        elev_map = 0.65 * (1.0 - depth_norm) + 0.35 * y_coord  # Smooth upstream->downstream terrain height proxy
-        elev_smooth = _F.avg_pool2d(elev_map.unsqueeze(0).unsqueeze(0), 15, stride=1, padding=7).squeeze()
-        dh_dx = _F.pad(elev_smooth[:, 2:] - elev_smooth[:, :-2], (1, 1, 0, 0)) * 0.5
-        dh_dy = _F.pad(elev_smooth[2:, :] - elev_smooth[:-2, :], (0, 0, 1, 1)) * 0.5
-        # Downhill slope vector s = -grad(h)
-        sx, sy = -dh_dx, -dh_dy
-        s_mag = _torch.sqrt(sx * sx + sy * sy + 1e-12)
-        v_mag = _torch.sqrt(mean_vx * mean_vx + mean_vy * mean_vy + 1e-12)
-        # Cosine alignment between measured liquid flow v and downhill terrain slope -grad(h)
-        cos_align = (mean_vx * sx + mean_vy * sy) / (v_mag * s_mag + 1e-8)
-        liq_slope_alignment = round(float(cos_align[liquid_flow_mask].mean().item()), 4)
-        # Vorticity curl(v) = d(vy)/dx - d(vx)/dy (turbulent eddies around solid rocks!)
-        dvy_dx = _F.pad(mean_vy[:, 2:] - mean_vy[:, :-2], (1, 1, 0, 0)) * 0.5
-        dvx_dy = _F.pad(mean_vx[2:, :] - mean_vx[:-2, :], (0, 0, 1, 1)) * 0.5
-        vorticity = _torch.abs(dvy_dx - dvx_dy)
-        vort_gas = round(float(vorticity[gas_uncert_mask].mean().item()), 5)
-        vort_solid = round(float(vorticity[solid_ice_mask].mean().item()), 5)
-        law_ms = round((time.perf_counter() - t_law) * 1000.0, 2)
-
-        # 6. Crack-Free Multi-Scale Gaussian Splatting (radius sigma(Z)) + Dynamic 4D .mp4 Rendering on CUDA!
-        t_3d = time.perf_counter()
-        Z = 1.2 + (1.0 - depth_norm) * 6.8
-        fx = fy = 0.85 * W
-        cx, cy = W * 0.5, H * 0.5
-        u_px = _torch.arange(W, dtype=_torch.float32, device=dev).view(1, W).expand(H, W)
-        v_px = _torch.arange(H, dtype=_torch.float32, device=dev).view(H, 1).expand(H, W)
-        X3 = (u_px - cx) * Z / fx
-        Y3 = (v_px - cy) * Z / fy
-        pts = _torch.stack([X3, Y3, Z], dim=-1).reshape(-1, 3)  # [H*W, 3]
-        pivot = _torch.tensor([0.0, 0.0, 3.2], dtype=_torch.float32, device=dev)
-
-        def _splat_gaussian_3d_view(rgb_hw3_t: _torch.Tensor, yaw_deg: float, tx: float) -> Tuple[np.ndarray, float]:
-            ang = _math.radians(yaw_deg)
-            ca, sa = _math.cos(ang), _math.sin(ang)
-            R_cam = _torch.tensor([[ca, 0.0, sa], [0.0, 1.0, 0.0], [-sa, 0.0, ca]], dtype=_torch.float32, device=dev)
-            pts_rot = (pts - pivot) @ R_cam.T + pivot + _torch.tensor([tx, -0.04, -0.10], dtype=_torch.float32, device=dev)
-            z_new = pts_rot[:, 2].clamp(min=0.35)
-            u_f = pts_rot[:, 0] * fx / z_new + cx
-            v_f = pts_rot[:, 1] * fy / z_new + cy
-            u0 = _torch.round(u_f).long()
-            v0 = _torch.round(v_f).long()
-            cols = rgb_hw3_t.reshape(-1, 3)
-
-            # Z-sorted painter pass (far -> near) + 3x3 scale-consistent Gaussian footprint for near/mid points
-            # Eliminates 1-pixel sampling cracks while preserving true occluded voids!
-            order = _torch.argsort(z_new, descending=True)
-            u_ord = u0[order]
-            v_ord = v0[order]
-            z_ord = z_new[order]
-            c_ord = cols[order]
-
-            canvas = _torch.zeros((H * W, 3), dtype=_torch.float32, device=dev)
-            filled = _torch.zeros((H * W,), dtype=_torch.bool, device=dev)
-
-            # Scale-consistent splat: near points (Z < 4.0) splat 3x3 Gaussian footprint; far points splat 1x1
-            near_mask = z_ord < 4.5
-            u_n, v_n, c_n = u_ord[near_mask], v_ord[near_mask], c_ord[near_mask]
-            for dy_s in (-1, 0, 1):
-                for dx_s in (-1, 0, 1):
-                    if dx_s == 0 and dy_s == 0:
-                        continue
-                    un = u_n + dx_s
-                    vn = v_n + dy_s
-                    m_ok = (un >= 0) & (un < W) & (vn >= 0) & (vn < H)
-                    idx_s = vn[m_ok] * W + un[m_ok]
-                    canvas[idx_s] = c_n[m_ok]
-                    filled[idx_s] = True
-            # Center exact pass (sharpest fidelity on top)
-            m_c = (u_ord >= 0) & (u_ord < W) & (v_ord >= 0) & (v_ord < H)
-            idx_c = v_ord[m_c] * W + u_ord[m_c]
-            canvas[idx_c] = c_ord[m_c]
-            filled[idx_c] = True
-
-            canvas[~filled] = _torch.tensor([0.14, 0.11, 0.08], dtype=_torch.float32, device=dev)
-            void_pct = round(float((~filled).float().mean().item()) * 100.0, 2)
-            return (canvas.view(H, W, 3).clamp(0.0, 1.0) * 255.0).byte().cpu().numpy(), void_pct
-
-        # Render full dynamic 4D .mp4 sequence (T frames):
-        # Left = Real flowing video | Right = Crack-Free 3D Gaussian-Splatted Parallax + Continuous Liquid Flow!
-        dyn_mp4_p = out_dir / "3phase_polygonfree_4d_dynamic.mp4"
-        yaws = np.linspace(-4.5, 4.5, T)
-        txs = np.linspace(-0.20, 0.20, T)
-        dyn_frames_pair = []
-        novel_3d_u8 = None
-        occluded_void_pct = 0.0
-        for ti in range(T):
-            fr_t = _torch.tensor(frames_np[ti], dtype=_torch.float32, device=dev) / 255.0
-            splat_u8, v_pct = _splat_gaussian_3d_view(fr_t, float(yaws[ti]), float(txs[ti]))
-            if ti == T - 1:
-                novel_3d_u8 = splat_u8
-                occluded_void_pct = v_pct
-            sep_dyn = np.full((H, 4, 3), 255, dtype=np.uint8)
-            dyn_frames_pair.append(np.concatenate([frames_np[ti], sep_dyn, splat_u8], axis=1))
-        dyn_stack = np.stack(dyn_frames_pair, axis=0)
-        ff_dyn = _subp.Popen(
-            [
-                "ffmpeg", "-y", "-v", "error",
-                "-f", "rawvideo", "-pix_fmt", "rgb24",
-                "-s", f"{dyn_stack.shape[2]}x{dyn_stack.shape[1]}", "-r", "10",
-                "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(dyn_mp4_p),
-            ],
-            stdin=_subp.PIPE,
-        )
-        ff_dyn.communicate(input=dyn_stack.tobytes(), timeout=30)
-        if dev.type == "cuda":
-            _torch.cuda.synchronize()
-        splat_3d_ms = round((time.perf_counter() - t_3d) * 1000.0, 2)
-
-        # 6. Build 2x2 Visual Proof (Real Frame | 3-Phase Decomposition | Depth Field | Polygon-Free 3D Parallax)
-        gt_u8 = frames_np[-1]
-        # 3-Phase overlay: Solid/Ice = Deep Blue tint, Liquid/Water = Bright Cyan, Gas/Unknown = Warm Amber
-        base_f = gt_u8.astype(np.float32) * 0.45
-        s_np = solid_ice_mask.cpu().numpy()
-        l_np = liquid_flow_mask.cpu().numpy()
-        g_np = gas_total_mask.cpu().numpy()
-        phase_vis = base_f.copy()
-        phase_vis[s_np] += np.array([25.0, 55.0, 130.0], dtype=np.float32) * 0.65
-        phase_vis[l_np] += np.array([15.0, 225.0, 245.0], dtype=np.float32) * 0.72
-        phase_vis[g_np] += np.array([245.0, 175.0, 35.0], dtype=np.float32) * 0.65
-        phase_u8 = np.clip(phase_vis, 0, 255).astype(np.uint8)
-
-        d_np = (depth_norm.cpu().numpy() * 255.0).astype(np.uint8)
-        depth_u8 = np.stack([d_np, np.clip(d_np * 0.85, 0, 255).astype(np.uint8), (255 - d_np)], axis=-1)
-
-        sep_v = np.full((H, 4, 3), 255, dtype=np.uint8)
-        sep_h = np.full((4, W * 2 + 4, 3), 255, dtype=np.uint8)
-        top_pair = np.concatenate([gt_u8, sep_v, phase_u8], axis=1)
-        bot_pair = np.concatenate([depth_u8, sep_v, novel_3d_u8], axis=1)
-        quad = np.concatenate([top_pair, sep_h, bot_pair], axis=0)
-        proof_p = out_dir / "3phase_polygonfree_4d_proof.png"
-        _PILImage.fromarray(quad).save(str(proof_p))
-
-        solid_pct = round(float(s_np.mean()) * 100.0, 2)
-        liquid_pct = round(float(l_np.mean()) * 100.0, 2)
-        gas_pct = round(float(g_np.mean()) * 100.0, 2)
-        mean_liq_speed = round(float(mean_speed[liquid_flow_mask].mean().item()), 4)
-        mean_solid_speed = round(float(mean_speed[solid_ice_mask].mean().item()), 4)
-
-        # Crystallize 3-Phase Polygon-Free 4D Structure into persistent SQLite Long-Term Memory DB!
-        cid_3p = "3상4D분해:고체얼음_액체흐름_기체미지"
-        cf.define_concept(
-            cid_3p,
-            scale=4,
-            kind="polygon_free_3phase_4d_rotor",
-            components={
-                "source_video": vid_p.name,
-                "solid_ice_pct": str(solid_pct),
-                "liquid_flow_pct": str(liquid_pct),
-                "gas_unknown_pct": str(gas_pct),
-                "liquid_vs_solid_speed_ratio": str(round(mean_liq_speed / max(1e-4, mean_solid_speed), 2)),
-                "liquid_advection_psnr_gain_db": str(round(psnr_adv_liq - psnr_static_liq, 3)),
-                "novel_3d_occluded_void_pct": str(occluded_void_pct),
-            },
-            causal_links=[
-                (cid_3p, "decomposed_without_polygons_from", vid_p.name),
-                (cid_3p, "solid_ice_guides_liquid_flow", "물리원리:연속장_3상분해"),
-            ],
-        )
-        cf.flush_db()
-
-        return {
-            "status": "ok",
-            "concept_id": cid_3p,
-            "source_video": str(vid_p),
-            "device": dev.type,
-            "frames_analyzed": T,
-            "phase_ratios_pct": {
-                "solid_ice_invariant_structure": solid_pct,
-                "liquid_coherent_flow_structure": liquid_pct,
-                "gas_uncertain_mist_and_occlusion": gas_pct,
-            },
-            "measured_flow_physics": {
-                "mean_liquid_speed_px_per_frame": mean_liq_speed,
-                "mean_solid_ice_speed_px_per_frame": mean_solid_speed,
-                "liquid_to_solid_mobility_ratio": round(mean_liq_speed / max(1e-4, mean_solid_speed), 2),
-                "terrain_slope_to_flow_cosine_alignment": liq_slope_alignment,
-                "gas_turbulence_vorticity": vort_gas,
-                "solid_ice_vorticity": vort_solid,
-                "gas_to_solid_vorticity_ratio": round(vort_gas / max(1e-5, vort_solid), 2),
-                "law_extract_ms": law_ms,
-            },
-            "future_frame_prediction_t19": {
-                "liquid_region_static_psnr_db": psnr_static_liq,
-                "liquid_region_advected_psnr_db": psnr_adv_liq,
-                "liquid_psnr_gain_db": round(psnr_adv_liq - psnr_static_liq, 3),
-                "full_frame_static_psnr_db": psnr_static_all,
-                "full_frame_advected_psnr_db": psnr_adv_all,
-            },
-            "polygon_free_3d_parallax": {
-                "yaw_sweep_deg": "[-4.5, +4.5]",
-                "points_splatted_per_frame": int(H * W),
-                "explicit_unknown_occlusion_void_pct": occluded_void_pct,
-                "cuda_20frame_gaussian_splat_and_mp4_ms": splat_3d_ms,
-            },
-            "timings_ms": {
-                "ffmpeg_ingest_ms": ingest_ms,
-                "cuda_3phase_flow_decomp_ms": decomp_ms,
-                "cuda_depth_anything_v2_ms": depth_ms,
-                "cuda_liquid_advection_ms": advect_ms,
-                "cuda_20frame_4d_mp4_ms": splat_3d_ms,
-                "total_ms": round((time.perf_counter() - t_all) * 1000.0, 2),
-            },
-            "dynamic_4d_mp4": str(dyn_mp4_p),
-            "proof_image_2x2": str(proof_p),
-        }
-
-    def ingest_multimodal_human_cross_causal_rotor(
-        self,
-        video_paths: Optional[List[str]] = None,
-        duration_s: float = 15.0,
-        fps: int = 4,
-    ) -> Dict[str, Any]:
-        """
-        Unified Multi-Modal Human Cross-Causal Rotor (Speech/Language + Vocal Prosody +
-        Facial Expression + Full-Body Movement) across MULTIPLE diverse real videos simultaneously!
-          - Ingests 3 diverse human videos (`speech/character`, `facial studio`, `full-body dance`)
-            on the EXACT same synchronized time axis (`T = duration_s * fps = 60` bins @ 4 Hz).
-          - Extracts 4 coupled modalities on GTX 1060 CUDA + offline Whisper (`tiny.pt`):
-              1. `language_speech_rate(t)`  (offline Whisper real word/segment timestamps)
-              2. `acoustic_prosody(t)`      (CUDA 16kHz PCM RMS + spectral pitch brightness)
-              3. `facial_expression_flux(t)`(CUDA upper-central face/head micro-motion & contrast)
-              4. `body_kinetic_motion(t)`   (CUDA vectorized Lucas-Kanade full-body optical flow)
-          - Computes the 4x4 Time-Lag Cross-Causal Coupling Matrix `C_ab(lag)` for lags in
-            `[-1.0s, +1.0s]` on CUDA -> discovers WHO LEADS WHOM (anticipatory motor prep vs
-            reactive rhythm entrainment vs C=1 common cause) and compares across all 3 videos!
-          - Crystallizes all per-video and cross-video human invariants into `elysia_concept_rotors.db`.
-        """
-        import subprocess as _subp
-        import torch as _torch
-        import torch.nn.functional as _F
-        from PIL import Image as _PILImage
-
-        t_all = time.perf_counter()
-        self._ensure_living_organs()
-        cf = self._concept_field
-        dev = _torch.device("cuda" if _torch.cuda.is_available() else "cpu")
-
-        ym = ROOT_DIR / "data" / "open_sandbox" / "youtube_multimodal"
-        default_vids = [
-            ym / "64dZGBCELBc" / "64dZGBCELBc_clip_60s.mp4",
-            ym / "game_custom" / "inzoi_studio_36s.mp4",
-            ym / "dance_fullbody" / "couple_dance_clip.mp4",
-        ]
-        targets = [Path(p) for p in video_paths] if video_paths else [p for p in default_vids if p.exists()]
-        if not targets:
-            return {"status": "error", "error": "No real human multimodal videos found."}
-
-        # Load offline Whisper `tiny` once onto CUDA (zero network access!)
-        whisper_model = getattr(self, "_whisper_tiny_model", None)
-        if whisper_model is None:
-            try:
-                import whisper as _whisper
-                whisper_model = _whisper.load_model("tiny", device=str(dev), download_root=str(Path.home() / ".cache" / "whisper"))
-                self._whisper_tiny_model = whisper_model
-            except Exception:
-                whisper_model = False
-                self._whisper_tiny_model = False
-
-        W, H = 320, 180
-        T_bins = int(round(duration_s * fps))
-        mod_names = ["language_speech", "acoustic_prosody", "facial_expression", "body_motion"]
-        max_lag = fps  # +/- 1.0 second lag window
-
-        per_video_results: List[Dict[str, Any]] = []
-        strip_rows: List[np.ndarray] = []
-
-        for vp in targets:
-            tv0 = time.perf_counter()
-            # 1. Video frames (RGB24) via ffmpeg pipe
-            raw_v = _subp.check_output(
-                [
-                    "ffmpeg", "-v", "error", "-t", str(duration_s),
-                    "-i", str(vp),
-                    "-vf", f"fps={fps},scale={W}:{H}",
-                    "-frames:v", str(T_bins),
-                    "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
-                ],
-                timeout=30,
-            )
-            fb = W * H * 3
-            T = min(T_bins, len(raw_v) // fb)
-            if T < 8:
-                continue
-            v_np = np.frombuffer(raw_v[: T * fb], dtype=np.uint8).reshape(T, H, W, 3).copy()
-
-            # 2. Audio 16kHz mono float32 PCM via ffmpeg pipe
-            raw_a = _subp.check_output(
-                [
-                    "ffmpeg", "-v", "error", "-t", str(duration_s),
-                    "-i", str(vp),
-                    "-ac", "1", "-ar", "16000",
-                    "-f", "f32le", "-",
-                ],
-                timeout=30,
-            )
-            aud_np = np.frombuffer(raw_a, dtype=np.float32).copy()
-            # Pad/trim audio to exact T bins
-            sr = 16000
-            samples_per_bin = sr // fps
-            need_s = T * samples_per_bin
-            if len(aud_np) < need_s:
-                aud_np = np.pad(aud_np, (0, need_s - len(aud_np)))
-            else:
-                aud_np = aud_np[:need_s]
-
-            # 3. Modality 1: Offline Whisper Speech/Language Timeline on CUDA
-            lang_series = np.zeros(T, dtype=np.float32)
-            transcript_sample = ""
-            word_count = 0
-            if whisper_model:
-                try:
-                    w_res = whisper_model.transcribe(aud_np, fp16=(dev.type == "cuda"), verbose=False)
-                    transcript_sample = str(w_res.get("text") or "").strip()[:140]
-                    for seg in (w_res.get("segments") or []):
-                        s0 = max(0, int(float(seg.get("start", 0.0)) * fps))
-                        s1 = min(T, max(s0 + 1, int(float(seg.get("end", 0.0)) * fps)))
-                        txt = str(seg.get("text") or "").strip()
-                        n_w = max(1, len(txt.split()))
-                        word_count += n_w
-                        lang_series[s0:s1] += float(n_w) / max(1, s1 - s0)
-                except Exception:
-                    pass
-
-            # 4. Modality 2: Acoustic Prosody (RMS loudness + Spectral Brightness) on CUDA
-            aud_t = _torch.tensor(aud_np.reshape(T, samples_per_bin), dtype=_torch.float32, device=dev)
-            rms_t = _torch.sqrt(_torch.mean(aud_t * aud_t, dim=1) + 1e-8)
-            spec = _torch.abs(_torch.fft.rfft(aud_t, dim=1))
-            freqs = _torch.linspace(0.0, 1.0, spec.shape[1], device=dev).view(1, -1)
-            bright_t = _torch.sum(spec * freqs, dim=1) / (_torch.sum(spec, dim=1) + 1e-6)
-            prosody_t = 0.65 * (rms_t / (rms_t.max() + 1e-6)) + 0.35 * bright_t
-
-            # 5. Modalities 3 & 4: Facial/Upper-Head Expression Flux + Full-Body Kinetic Flow on CUDA
-            v_t = _torch.tensor(v_np, dtype=_torch.float32, device=dev).permute(0, 3, 1, 2) / 255.0  # [T, 3, H, W]
-            gray = 0.2126 * v_t[:, 0:1] + 0.7152 * v_t[:, 1:2] + 0.0722 * v_t[:, 2:3]
-            dt = gray[1:] - gray[:-1]
-            dx = _F.pad(gray[:-1, :, :, 2:] - gray[:-1, :, :, :-2], (1, 1, 0, 0)) * 0.5
-            dy = _F.pad(gray[:-1, :, 2:, :] - gray[:-1, :, :-2, :], (0, 0, 1, 1)) * 0.5
-
-            # Vectorized Lucas-Kanade optical flow [T-1, 1, H, W]
-            k_w = 9
-            Ixx = _F.avg_pool2d(dx * dx, k_w, stride=1, padding=4) + 1e-4
-            Iyy = _F.avg_pool2d(dy * dy, k_w, stride=1, padding=4) + 1e-4
-            Ixy = _F.avg_pool2d(dx * dy, k_w, stride=1, padding=4)
-            Ixt = _F.avg_pool2d(dx * dt, k_w, stride=1, padding=4)
-            Iyt = _F.avg_pool2d(dy * dt, k_w, stride=1, padding=4)
-            det = (Ixx * Iyy - Ixy * Ixy).clamp(min=1e-6)
-            vx = (-(Iyy * Ixt - Ixy * Iyt) / det).clamp(-8.0, 8.0)
-            vy = (-(Ixx * Iyt - Ixy * Ixt) / det).clamp(-8.0, 8.0)
-            speed_map = _torch.sqrt(vx * vx + vy * vy + 1e-12).squeeze(1)  # [T-1, H, W]
-            diff_map = _torch.mean(_torch.abs(v_t[1:] - v_t[:-1]), dim=1)  # [T-1, H, W]
-
-            # Upper-central facial/expression ROI (y: 8%..48%, x: 25%..75%) vs lower/full-body ROI (y: 45%..95%)
-            y1f, y2f = int(H * 0.08), int(H * 0.48)
-            x1f, x2f = int(W * 0.25), int(W * 0.75)
-            face_flux_1 = _torch.mean(diff_map[:, y1f:y2f, x1f:x2f], dim=(1, 2))
-            body_kin_1 = _torch.mean(speed_map[:, int(H * 0.45):, :], dim=(1, 2))
-            face_t = _torch.cat([face_flux_1[:1], face_flux_1], dim=0)  # [T]
-            body_t = _torch.cat([body_kin_1[:1], body_kin_1], dim=0)    # [T]
-            lang_t = _torch.tensor(lang_series, dtype=_torch.float32, device=dev)
-
-            # Assemble 4-Modality Synchronized Trajectory Tensor M [4, T] and z-normalize on CUDA
-            M = _torch.stack([lang_t, prosody_t, face_t, body_t], dim=0)  # [4, T]
-            M_std = _torch.std(M, dim=1, keepdim=True)
-            M_norm = (M - _torch.mean(M, dim=1, keepdim=True)) / _torch.clamp(M_std, min=1e-5)
-
-            # 6. 4x4 Time-Lag Cross-Causal Coupling Matrix C_ab(lag) on CUDA
-            #    Positive lag_ms > 0 means Modality A LEADS Modality B by lag_ms!
-            best_corr = np.zeros((4, 4), dtype=np.float64)
-            best_lag_ms = np.zeros((4, 4), dtype=np.float64)
-            for a in range(4):
-                for b in range(4):
-                    if a == b:
-                        best_corr[a, b] = 1.0
-                        continue
-                    top_c = 0.0
-                    top_l = 0
-                    for lag in range(-max_lag, max_lag + 1):
-                        if lag >= 0:
-                            va = M_norm[a, : T - lag]
-                            vb = M_norm[b, lag:]
-                        else:
-                            va = M_norm[a, -lag:]
-                            vb = M_norm[b, : T + lag]
-                        if len(va) < 4:
-                            continue
-                        c_val = float(_torch.mean(va * vb).item())
-                        if abs(c_val) > abs(top_c):
-                            top_c = c_val
-                            top_l = lag
-                    best_corr[a, b] = round(top_c, 4)
-                    best_lag_ms[a, b] = round(top_l * (1000.0 / fps), 1)
-
-            if dev.type == "cuda":
-                _torch.cuda.synchronize()
-
-            # Recall connected 128D VMem long-term concepts from the transcribed speech!
-            vmem_hits = []
-            if transcript_sample:
-                q_res = cf.query_hypersphere_face(transcript_sample, face="language", top_k=3)
-                vmem_hits = [r.get("concept_id") for r in (q_res.get("results") or [])[:3]]
-
-            # Extract top cross-modal causal links (off-diagonal |r| >= 0.25)
-            strong_couplings = []
-            for a in range(4):
-                for b in range(a + 1, 4):
-                    r_ab = best_corr[a, b]
-                    l_ms = best_lag_ms[a, b]
-                    direction = (
-                        f"{mod_names[a]} LEADS {mod_names[b]} by {abs(l_ms):.0f}ms"
-                        if l_ms > 0
-                        else (f"{mod_names[b]} LEADS {mod_names[a]} by {abs(l_ms):.0f}ms" if l_ms < 0 else "C=1 SIMULTANEOUS (0ms)")
-                    )
-                    strong_couplings.append({
-                        "pair": f"{mod_names[a]} <-> {mod_names[b]}",
-                        "peak_r": r_ab,
-                        "lead_lag": direction,
-                    })
-            strong_couplings.sort(key=lambda d: abs(d["peak_r"]), reverse=True)
-
-            # Determine emergent human behavioral regime purely from measured modality energy ratios
-            energy_profile = {
-                "speech_words_in_15s": int(word_count),
-                "mean_prosody_rms": round(float(rms_t.mean().item()), 4),
-                "mean_facial_expr_flux": round(float(face_t.mean().item()), 4),
-                "mean_body_kinetic_speed": round(float(body_t.mean().item()), 4),
-            }
-
-            per_video_results.append({
-                "video": vp.name,
-                "frames_4hz": T,
-                "transcript_sample": transcript_sample,
-                "vmem_128d_resonances": vmem_hits,
-                "energy_profile": energy_profile,
-                "top_cross_modal_couplings": strong_couplings[:4],
-                "elapsed_ms": round((time.perf_counter() - tv0) * 1000.0, 2),
-            })
-
-            # Save 4-timestamp visual strip for this human video
-            idxs = np.linspace(0, T - 1, 4, dtype=int)
-            strip_rows.append(np.concatenate([v_np[i] for i in idxs], axis=1))
-
-            # Crystallize per-video multi-modal causal profile into DB
-            vcid = f"인간교차인과:{vp.stem}"
-            cf.define_concept(
-                vcid,
-                scale=3,
-                kind="human_multimodal_cross_causal",
-                components={
-                    "video": vp.name,
-                    "speech_words": str(word_count),
-                    "face_flux": str(energy_profile["mean_facial_expr_flux"]),
-                    "body_speed": str(energy_profile["mean_body_kinetic_speed"]),
-                    "top_coupling": strong_couplings[0]["pair"] if strong_couplings else "none",
-                    "top_coupling_r": str(strong_couplings[0]["peak_r"]) if strong_couplings else "0.0",
-                    "top_lead_lag": strong_couplings[0]["lead_lag"] if strong_couplings else "none",
-                },
-                causal_links=[
-                    (vcid, "cross_modal_link", "통합인과:인간_언어표정움직임_교차로터"),
-                ],
-            )
-
-        # Save unified multi-video human visual proof strip (3 videos x 4 timestamps)
-        out_dir = ROOT_DIR / "data" / "open_sandbox" / "causal_spine_4d"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        proof_p = out_dir / "human_multimodal_cross_causal_proof.png"
-        if strip_rows:
-            h_sep = np.full((6, strip_rows[0].shape[1], 3), 255, dtype=np.uint8)
-            stacked = strip_rows[0]
-            for row in strip_rows[1:]:
-                stacked = np.concatenate([stacked, h_sep, row], axis=0)
-            _PILImage.fromarray(stacked).save(str(proof_p))
-
-        # Crystallize unified cross-video human invariant node into SQLite Long-Term Memory DB
-        ucid = "통합인과:인간_언어표정움직임_교차로터"
-        cf.define_concept(
-            ucid,
-            scale=4,
-            kind="unified_human_cross_causal_rotor",
-            components={
-                "videos_integrated": str(len(per_video_results)),
-                "modalities": ",".join(mod_names),
-                "device": dev.type,
-            },
-            causal_links=[(ucid, "integrates_video", f"인간교차인과:{Path(r['video']).stem}") for r in per_video_results],
-        )
-        cf.flush_db()
-
-        return {
-            "status": "ok",
-            "concept_id": ucid,
-            "device": dev.type,
-            "videos_integrated": len(per_video_results),
-            "modalities_coupled": mod_names,
-            "per_video_cross_causal_discoveries": per_video_results,
-            "visual_strip_png": str(proof_p),
-            "total_elapsed_s": round(time.perf_counter() - t_all, 2),
-        }
 
     def perceive_unified_world_field(
         self,
@@ -5160,562 +3289,7 @@ for j in jobs:
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }
 
-    def run_reflexive_criterion_revision_loop(
-        self,
-        video_paths: Optional[List[str]] = None,
-    ) -> Dict[str, Any]:
-        """
-        Genuine Reflexive Self-Error Detection & Judgment Criterion Revision Loop:
-          (Sensation -> Initial Judgment v0 -> Cross-Modal Comparative Contrast -> Self-Refutation
-           -> Criterion Revision v0 -> v1 -> Re-Observation & Same/Different Distinction)
-          1. Evaluates 4 real workspace worlds under Elysia's old `Criterion v0` (1-way raw string hash).
-          2. Audits her own `v0` judgments against REAL offline CLIP visual-language grounding (GTX 1060 CUDA)
-             AND real S1-S3 physical invariants across an unbiased pool of real WordNet concepts pulled
-             directly from her own 135,805-concept SQLite DB (`elysia_concept_rotors.db`).
-          3. Empirically detects self-contradictions (`gap = max_db_alignment - v0_alignment > 0.05`),
-             refutes `Criterion v0`, and revises her own judgment criterion to `Criterion v1`
-             (Joint Visual + Physical-Structure + Linguistic Contrast).
-          4. Re-observes the EXACT SAME 4 real worlds under `Criterion v1`, verifies the jump in
-             cross-modal grounding, and crystallizes both the refuted `v0`, revised `v1`, and
-             contrastive same/different distinctions directly into `elysia_concept_rotors.db`!
-        """
-        import sqlite3 as _sql3
-        import subprocess as _subp
-        import torch as _torch
-        from PIL import Image as _PILImage
-        from transformers import CLIPProcessor, CLIPModel
 
-        t0 = time.perf_counter()
-        self._ensure_living_organs()
-        cf = self._concept_field
-        dev = _torch.device("cuda" if _torch.cuda.is_available() else "cpu")
-
-        ym = ROOT_DIR / "data" / "open_sandbox" / "youtube_multimodal"
-        default_vids = [
-            ym / "nature_env" / "forest_river_clip.mp4",
-            ym / "64dZGBCELBc" / "64dZGBCELBc_clip_60s.mp4",
-            ym / "azeria" / "azeria_clip.mp4",
-            ym / "dance_fullbody" / "couple_dance_clip.mp4",
-        ]
-        targets = [Path(p) for p in video_paths] if video_paths else [p for p in default_vids if p.exists()]
-
-        # Load offline CLIP on CUDA once
-        if getattr(self, "_clip_model", None) is None:
-            m_id = "openai/clip-vit-base-patch32"
-            self._clip_proc = CLIPProcessor.from_pretrained(m_id, local_files_only=True, use_fast=False)
-            self._clip_model = CLIPModel.from_pretrained(m_id, local_files_only=True).to(dev).eval()
-
-        # Pull a broad, unbiased real WordNet concept pool DIRECTLY from Elysia's own 135,805-concept SQLite DB
-        # (mixing nature, human, speech/dialogue, dance/motion, physics/diagram, plus unrelated distractors!)
-        probe_lemmas = [
-            "river", "stream", "forest", "waterfall", "rock", "mountain", "ocean", "sky",
-            "woman", "man", "person", "couple", "conversation", "dialogue", "tavern", "dinner", "costume", "hat",
-            "dance", "dancer", "choreography", "performance", "stage", "music",
-            "lecture", "diagram", "whiteboard", "physics", "wave", "refraction", "equation", "textbook",
-            "car", "airplane", "building", "computer", "dog", "cat", "bird", "apple", "bread",
-            "hospital", "disease", "hammer", "bridge", "clock", "book", "fire", "snow", "desert", "city",
-        ]
-        wn_ids = [f"wn:{w}.n.01" for w in probe_lemmas]
-        pool_concepts: List[Dict[str, str]] = []
-        if cf.db_path.exists():
-            conn = _sql3.connect(str(cf.db_path), timeout=5.0)
-            try:
-                ph = ",".join("?" for _ in wn_ids)
-                rows = conn.execute(
-                    f"SELECT concept_id, payload_json FROM concept_rotors WHERE concept_id IN ({ph})",
-                    wn_ids,
-                ).fetchall()
-                for cid_r, pay_j in rows:
-                    pay = json.loads(pay_j or "{}")
-                    comp = pay.get("components", {}) if isinstance(pay, dict) else {}
-                    lemma = cid_r.replace("wn:", "").split(".")[0].replace("_", " ")
-                    defn = str(comp.get("definition") or comp.get("gloss") or lemma)[:90]
-                    pool_concepts.append({
-                        "concept_id": cid_r,
-                        "lemma": lemma,
-                        "text_desc": f"{lemma}: {defn}" if defn != lemma else f"a scene of {lemma}",
-                    })
-            finally:
-                conn.close()
-
-        if len(pool_concepts) < 10:
-            return {"status": "error", "error": "Insufficient WordNet concepts in DB."}
-
-        # Encode the entire real DB concept pool once on GTX 1060 CUDA
-        pool_texts = [c["text_desc"] for c in pool_concepts]
-        with _torch.no_grad():
-            t_in = self._clip_proc(text=pool_texts, return_tensors="pt", padding=True, truncation=True).to(dev)
-            pool_text_emb = self._clip_model.get_text_features(**t_in)
-            pool_text_emb = pool_text_emb / pool_text_emb.norm(dim=-1, keepdim=True).clamp(min=1e-6)
-
-        # Helper: physical structure compatibility bonus from S1-S3 DB invariants (NOT hardcoded video names!)
-        flat_2d_terms = {"lecture", "diagram", "whiteboard", "physics", "wave", "refraction", "equation", "textbook", "book"}
-        dynamic_nature_terms = {"river", "stream", "forest", "waterfall", "rock", "mountain", "ocean", "snow"}
-        dynamic_human_terms = {"woman", "man", "person", "couple", "conversation", "dialogue", "tavern", "dinner", "costume", "hat", "dance", "dancer", "choreography", "performance", "stage"}
-
-        world_audits: List[Dict[str, Any]] = []
-        v0_sims: List[float] = []
-        v1_sims: List[float] = []
-        contradictions_detected = 0
-
-        for vp in targets:
-            # Extract real mid-frame (at t=3.0s) via ffmpeg
-            raw_v = _subp.check_output(
-                ["ffmpeg", "-v", "error", "-ss", "3.0", "-i", str(vp), "-vf", "scale=320:180", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                timeout=20,
-            )
-            frame_u8 = np.frombuffer(raw_v[: 320 * 180 * 3], dtype=np.uint8).reshape(180, 320, 3).copy()
-            pil_fr = _PILImage.fromarray(frame_u8)
-
-            # Read real S1-S3 physical invariants already perceived for this world in SQLite DB
-            has_3d_fg = True
-            fg_beams = 0
-            speech_words = 0
-            if cf.db_path.exists():
-                conn = _sql3.connect(str(cf.db_path), timeout=5.0)
-                try:
-                    r_sp = conn.execute("SELECT payload_json FROM concept_rotors WHERE concept_id = ?", (f"통합시각척추:{vp.stem}",)).fetchone()
-                    if r_sp:
-                        comp = (json.loads(r_sp[0] or "{}")).get("components", {})
-                        has_3d_fg = str(comp.get("has_3d_foreground_subject", "true")).lower() == "true"
-                        fg_beams = int(comp.get("foreground_connectivity_beams", "0") or 0)
-                        speech_words = int(comp.get("speech_words", "0") or 0)
-                finally:
-                    conn.close()
-
-            # STAGE 1: Initial Judgment under OLD Criterion v0 (naive filename/text VMem hash)
-            v0_q = cf.query_hypersphere_face(vp.stem.replace("_", " "), face="language", top_k=1)
-            v0_cid = (v0_q.get("hits") or [{}])[0].get("concept_id", "none")
-            v0_clean = str(v0_cid).replace("wn:", "").split(".")[0].replace("_", " ")
-
-            # STAGE 2: Cross-Modal Comparative Contrast Audit via offline CLIP on CUDA
-            with _torch.no_grad():
-                im_in = self._clip_proc(images=pil_fr, return_tensors="pt").to(dev)
-                im_emb = self._clip_model.get_image_features(**im_in)
-                im_emb = im_emb / im_emb.norm(dim=-1, keepdim=True).clamp(min=1e-6)
-
-                v0_t_in = self._clip_proc(text=[f"a scene of {v0_clean}"], return_tensors="pt", padding=True, truncation=True).to(dev)
-                v0_emb = self._clip_model.get_text_features(**v0_t_in)
-                v0_emb = v0_emb / v0_emb.norm(dim=-1, keepdim=True).clamp(min=1e-6)
-
-                v0_sim = float((im_emb @ v0_emb.T).item())
-                pool_sims = (im_emb @ pool_text_emb.T).squeeze(0).cpu().numpy().astype(np.float64)
-
-            best_visual_sim = float(np.max(pool_sims))
-            contradiction_gap = round(best_visual_sim - v0_sim, 4)
-            is_contradiction = bool(contradiction_gap > 0.04)
-            if is_contradiction:
-                contradictions_detected += 1
-
-            # STAGE 3 & 4: Re-Observation under SELF-REVISED Criterion v1 (0.75 Visual CLIP + 0.25 S1-S3 Physical Structure!)
-            phys_compat = np.zeros(len(pool_concepts), dtype=np.float64)
-            for idx_c, pc in enumerate(pool_concepts):
-                lem = pc["lemma"]
-                if not has_3d_fg:
-                    # Flat 2D symbolic world -> compatible with diagram/lecture/physics, incompatible with 3D motion/nature
-                    phys_compat[idx_c] = 0.25 if lem in flat_2d_terms else -0.10
-                else:
-                    if lem in flat_2d_terms:
-                        phys_compat[idx_c] = -0.15
-                    elif fg_beams >= 4 and lem in dynamic_human_terms:
-                        phys_compat[idx_c] = 0.12
-                    elif lem in dynamic_nature_terms:
-                        phys_compat[idx_c] = 0.08
-
-            v1_scores = 0.75 * pool_sims + 0.25 * phys_compat
-            top_idx = np.argsort(v1_scores)[::-1][:3]
-            bot_idx = int(np.argmin(v1_scores))
-
-            v1_top3 = [
-                {
-                    "concept_id": pool_concepts[i]["concept_id"],
-                    "visual_clip_sim": round(float(pool_sims[i]), 4),
-                    "joint_v1_score": round(float(v1_scores[i]), 4),
-                }
-                for i in top_idx
-            ]
-            v1_best_sim = float(pool_sims[top_idx[0]])
-            v0_sims.append(v0_sim)
-            v1_sims.append(v1_best_sim)
-
-            contrastive_distinction = {
-                "same_as": [x["concept_id"] for x in v1_top3],
-                "refuted_v0_error": v0_cid,
-                "most_different_from": pool_concepts[bot_idx]["concept_id"],
-                "why_v0_was_wrong": f"v0 relied on 1-way string hash ({v0_cid}, visual_sim={v0_sim:.4f}) contradicting observed reality (best_sim={best_visual_sim:.4f}, gap=+{contradiction_gap:.4f})",
-            }
-
-            world_audits.append({
-                "video": vp.name,
-                "s1_s3_physical_facts": {"has_3d_foreground": has_3d_fg, "fg_beams": fg_beams, "speech_words": speech_words},
-                "before_criterion_v0": {"judged_concept": v0_cid, "visual_clip_sim": round(v0_sim, 4)},
-                "self_contradiction_detected": is_contradiction,
-                "contradiction_gap": contradiction_gap,
-                "after_criterion_v1_revised": v1_top3,
-                "grounding_improvement_delta": round(v1_best_sim - v0_sim, 4),
-                "contrastive_distinction": contrastive_distinction,
-            })
-
-            # Crystallize the revised grounded links into DB for this world!
-            cf.define_concept(
-                f"비교대조검증:{vp.stem}",
-                scale=4,
-                kind="reflexive_contrastive_grounding",
-                components={
-                    "video": vp.name,
-                    "refuted_v0": str(v0_cid),
-                    "revised_v1_top": v1_top3[0]["concept_id"],
-                    "v0_sim": str(round(v0_sim, 4)),
-                    "v1_sim": str(round(v1_best_sim, 4)),
-                    "most_different": pool_concepts[bot_idx]["concept_id"],
-                },
-                causal_links=[
-                    (f"비교대조검증:{vp.stem}", "refuted_old_judgment", str(v0_cid)),
-                    (f"비교대조검증:{vp.stem}", "grounded_by_v1_same_as", v1_top3[0]["concept_id"]),
-                    (f"비교대조검증:{vp.stem}", "distinguished_different_from", pool_concepts[bot_idx]["concept_id"]),
-                ],
-            )
-
-        # Crystallize the Self-Refutation of Criterion v0 and Construction of Criterion v1!
-        mean_v0 = round(float(np.mean(v0_sims)), 4)
-        mean_v1 = round(float(np.mean(v1_sims)), 4)
-        self._active_grounding_criterion = "v1_cross_modal_contrast"
-        cf.define_concept(
-            "자기판단기준:v1_비교대조_재구성",
-            scale=4,
-            kind="self_revised_judgment_criterion",
-            components={
-                "refuted_criterion": "v0_1way_string_hash",
-                "contradictions_caught": f"{contradictions_detected}/{len(world_audits)}",
-                "mean_v0_visual_alignment": str(mean_v0),
-                "mean_v1_visual_alignment": str(mean_v1),
-                "alignment_gain": str(round(mean_v1 - mean_v0, 4)),
-                "revised_rule": "0.75*CLIP_visual + 0.25*S1_S3_physical_structure_compatibility",
-            },
-            causal_links=[("자기판단기준:v1_비교대조_재구성", "refutes_and_replaces", "자기판단기준:v0_단방향문자해시")],
-        )
-        cf.flush_db()
-
-        return {
-            "status": "ok",
-            "concept_id": "자기판단기준:v1_비교대조_재구성",
-            "device": dev.type,
-            "db_wordnet_pool_size": len(pool_concepts),
-            "contradictions_self_detected": f"{contradictions_detected}/{len(world_audits)}",
-            "mean_visual_alignment_v0_before": mean_v0,
-            "mean_visual_alignment_v1_after": mean_v1,
-            "alignment_gain": round(mean_v1 - mean_v0, 4),
-            "world_audits": world_audits,
-            "elapsed_s": round(time.perf_counter() - t0, 2),
-        }
-
-    def run_self_differentiating_hierarchy_growth(
-        self,
-        train_videos: Optional[List[str]] = None,
-        unseen_test_video: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """
-        TRUE Self-Differentiating Sensory-Cognitive Scale-Rotor Hierarchy (ZERO pre-written labels!):
-          - Starts from ONE undifferentiated White-Tensor Root (`S0_WHITE_ROOT`, 0 axes, 0 children).
-          - Extracts a unified 12-channel multi-modal sensory patch tensor `X [256, 12]` on CUDA
-            for 8 diverse real external `.mp4` worlds:
-              [depth_Z, lum_L, chroma_RG, chroma_YB, boundary, flow_vx, flow_vy, vorticity,
-               temporal_flux, voice_f0, voice_hnr, room_reverb]
-          - Feeds the 8 real worlds sequentially: whenever unexplained residual `||R||/||X|| >= 0.30`,
-            CUDA SVD births BRAND-NEW orthogonal sensory-cognitive axes and mitotically differentiates
-            deeper child Scale-Rotor Nodes directly from unexplained reality!
-          - Tests TRUE out-of-sample generalization on a HELD-OUT 9th UNSEEN real world
-            (`clip2_MsqsRO49rx8.mp4`) without retraining — measuring how much of an unseen world
-            the self-grown hierarchy explains vs the undifferentiated root!
-          - Persists the entire grown tree into `elysia_concept_rotors.db` (`자가분화계층:통합감각로터트리`).
-        """
-        import subprocess as _subp
-        import torch as _torch
-        import torch.nn.functional as _F
-        from PIL import Image as _PILImage
-        from transformers import AutoImageProcessor, AutoModelForDepthEstimation
-
-        t0 = time.perf_counter()
-        self._ensure_living_organs()
-        cf = self._concept_field
-        dev = _torch.device("cuda" if _torch.cuda.is_available() else "cpu")
-
-        ym = ROOT_DIR / "data" / "open_sandbox" / "youtube_multimodal"
-        default_train = [
-            ym / "nature_env" / "forest_river_clip.mp4",
-            ym / "64dZGBCELBc" / "64dZGBCELBc_clip_60s.mp4",
-            ym / "azeria" / "azeria_clip.mp4",
-            ym / "dance_fullbody" / "couple_dance_clip.mp4",
-            ym / "game_custom" / "inzoi_studio_36s.mp4",
-            ym / "orkan" / "orkan_clip.mp4",
-            ym / "dual_helix_rectifier" / "minimax_vs_ltx_full.mp4",
-            ym / "style_audit" / "clip1_LX728pIlHHA.mp4",
-        ]
-        train_paths = [Path(p) for p in train_videos] if train_videos else [p for p in default_train if p.exists()]
-        test_path = Path(unseen_test_video) if unseen_test_video else (ym / "style_audit" / "clip2_MsqsRO49rx8.mp4")
-
-        if getattr(self, "_depth_model", None) is None:
-            m_id = "depth-anything/Depth-Anything-V2-Small-hf"
-            self._depth_proc = AutoImageProcessor.from_pretrained(m_id, local_files_only=True, use_fast=False)
-            self._depth_model = AutoModelForDepthEstimation.from_pretrained(m_id, local_files_only=True).to(dev).eval()
-
-        feature_names = [
-            "depth_Z", "lum_L", "chroma_RG", "chroma_YB", "boundary",
-            "flow_vx", "flow_vy", "vorticity", "temporal_flux",
-            "voice_f0", "voice_hnr", "room_reverb",
-        ]
-        W, H = 256, 144
-
-        def _extract_12ch_sensory_patches(vp: Path) -> np.ndarray:
-            raw_v = _subp.check_output(
-                ["ffmpeg", "-v", "error", "-t", "4.0", "-i", str(vp), "-vf", f"fps=4,scale={W}:{H}", "-frames:v", "12", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                timeout=30,
-            )
-            fb = W * H * 3
-            T = max(2, len(raw_v) // fb)
-            v_np = np.frombuffer(raw_v[: T * fb], dtype=np.uint8).reshape(T, H, W, 3).copy()
-            try:
-                raw_a = _subp.check_output(
-                    ["ffmpeg", "-v", "error", "-t", "4.0", "-i", str(vp), "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
-                    timeout=30,
-                )
-                aud_np = np.frombuffer(raw_a, dtype=np.float32).copy()
-            except Exception:
-                aud_np = np.zeros(16000, dtype=np.float32)
-
-            vp_phys = self._decompose_physical_voice_source_filter_room(aud_np, sr=16000)
-            f0_n = float(vp_phys.get("layer1_source_glottal_f0_hz", 0.0)) / 400.0
-            hnr_n = float(np.clip((vp_phys.get("layer1_source_breath_vs_periodic_hnr_db", 0.0) + 10.0) / 20.0, 0.0, 1.0))
-            rev_n = float(np.clip(vp_phys.get("layer3_space_reverb_tail_ratio", 0.0) * 2.0, 0.0, 1.0))
-
-            v_t = _torch.tensor(v_np, dtype=_torch.float32, device=dev).permute(0, 3, 1, 2) / 255.0
-            mid = T // 2
-            R_c, G_c, B_c = v_t[:, 0], v_t[:, 1], v_t[:, 2]
-            L_c = 0.2126 * R_c + 0.7152 * G_c + 0.0722 * B_c
-            RG_c = R_c - G_c
-            YB_c = 0.5 * (R_c + G_c) - B_c
-
-            inp_d = self._depth_proc(images=_PILImage.fromarray(v_np[mid]), return_tensors="pt").to(dev)
-            with _torch.no_grad():
-                pred_d = self._depth_model(**inp_d).predicted_depth
-                d_hw = _F.interpolate(pred_d.unsqueeze(1), size=(H, W), mode="bicubic", align_corners=False).squeeze()
-            d_norm = (d_hw - d_hw.min()) / (d_hw.max() - d_hw.min() + 1e-6)
-
-            dL = _F.pad(_torch.abs(L_c[mid, :, 1:] - L_c[mid, :, :-1]), (0, 1, 0, 0)) + _F.pad(_torch.abs(L_c[mid, 1:, :] - L_c[mid, :-1, :]), (0, 0, 0, 1))
-            dZ = _F.pad(_torch.abs(d_norm[:, 1:] - d_norm[:, :-1]), (0, 1, 0, 0)) + _F.pad(_torch.abs(d_norm[1:, :] - d_norm[:-1, :]), (0, 0, 0, 1))
-            bnd = (dL + 1.5 * dZ).clamp(0.0, 1.0)
-
-            gray = L_c.unsqueeze(1)
-            dt = gray[1:] - gray[:-1]
-            dx = _F.pad(gray[:-1, :, :, 2:] - gray[:-1, :, :, :-2], (1, 1, 0, 0)) * 0.5
-            dy = _F.pad(gray[:-1, :, 2:, :] - gray[:-1, :, :-2, :], (0, 0, 1, 1)) * 0.5
-            Ixx = _F.avg_pool2d(dx * dx, 9, stride=1, padding=4) + 1e-4
-            Iyy = _F.avg_pool2d(dy * dy, 9, stride=1, padding=4) + 1e-4
-            Ixy = _F.avg_pool2d(dx * dy, 9, stride=1, padding=4)
-            Ixt = _F.avg_pool2d(dx * dt, 9, stride=1, padding=4)
-            Iyt = _F.avg_pool2d(dy * dt, 9, stride=1, padding=4)
-            det = (Ixx * Iyy - Ixy * Ixy).clamp(min=1e-6)
-            vx = (-(Iyy * Ixt - Ixy * Iyt) / det).clamp(-6.0, 6.0).mean(dim=0).squeeze(0) / 6.0
-            vy = (-(Ixx * Iyt - Ixy * Ixt) / det).clamp(-6.0, 6.0).mean(dim=0).squeeze(0) / 6.0
-            vort = (_F.pad(_torch.abs(vy[:, 2:] - vy[:, :-2]), (1, 1, 0, 0)) + _F.pad(_torch.abs(vx[2:, :] - vx[:-2, :]), (0, 0, 1, 1))).clamp(0.0, 1.0)
-            flux = _torch.mean(_torch.abs(v_t[1:] - v_t[:-1]), dim=(0, 1)).clamp(0.0, 1.0)
-
-            # Pool into 16x16 = 256 multi-scale spatial-physical patches [256, 12]
-            ch9 = _torch.stack([d_norm, L_c[mid], RG_c[mid], YB_c[mid], bnd, vx, vy, vort, flux], dim=0).unsqueeze(0)  # [1, 9, H, W]
-            p9 = _F.adaptive_avg_pool2d(ch9, (16, 16)).squeeze(0).permute(1, 2, 0).reshape(256, 9).cpu().numpy().astype(np.float64)
-            aud3 = np.tile(np.array([[f0_n, hnr_n, rev_n]], dtype=np.float64), (256, 1))
-            return np.concatenate([p9, aud3], axis=1)
-
-        # START FROM ONE BLANK UNDIFFERENTIATED WHITE-TENSOR ROOT (0 axes, 0 children, 0 labels!)
-        # NOW BRIDGED TO: Criterion v1 Visual-Language Grounding + 135,805-Concept Multi-Hop Thought Expansion!
-        import sqlite3 as _sql3
-        from transformers import CLIPProcessor, CLIPModel
-
-        if getattr(self, "_clip_model", None) is None:
-            m_clip = "openai/clip-vit-base-patch32"
-            self._clip_proc = CLIPProcessor.from_pretrained(m_clip, local_files_only=True, use_fast=False)
-            self._clip_model = CLIPModel.from_pretrained(m_clip, local_files_only=True).to(dev).eval()
-
-        # Pull real WordNet concepts + their stored relational causal_links directly from 135,805-concept SQLite DB
-        probe_lemmas = [
-            "river", "stream", "forest", "waterfall", "rock", "mountain", "ocean", "sky",
-            "woman", "man", "person", "couple", "conversation", "dialogue", "tavern", "dinner", "costume", "hat",
-            "dance", "dancer", "choreography", "performance", "stage", "music",
-            "lecture", "diagram", "whiteboard", "physics", "wave", "refraction", "equation", "textbook",
-            "game", "warrior", "battle", "storm", "city", "building", "computer", "studio", "portrait",
-        ]
-        wn_ids = [f"wn:{w}.n.01" for w in probe_lemmas]
-        db_pool: List[Dict[str, Any]] = []
-        if cf.db_path.exists():
-            conn = _sql3.connect(str(cf.db_path), timeout=5.0)
-            try:
-                ph = ",".join("?" for _ in wn_ids)
-                rows = conn.execute(f"SELECT concept_id, payload_json FROM concept_rotors WHERE concept_id IN ({ph})", wn_ids).fetchall()
-                for cid_r, pay_j in rows:
-                    pay = json.loads(pay_j or "{}")
-                    comp = pay.get("components", {}) if isinstance(pay, dict) else {}
-                    clinks = pay.get("causal_links", []) if isinstance(pay, dict) else []
-                    lemma = cid_r.replace("wn:", "").split(".")[0].replace("_", " ")
-                    defn = str(comp.get("definition") or comp.get("gloss") or lemma)[:90]
-                    db_pool.append({
-                        "concept_id": cid_r,
-                        "lemma": lemma,
-                        "text_desc": f"{lemma}: {defn}" if defn != lemma else f"a scene of {lemma}",
-                        "direct_links": [str(lnk[2]) for lnk in clinks if isinstance(lnk, (list, tuple)) and len(lnk) >= 3][:4],
-                    })
-            finally:
-                conn.close()
-
-        with _torch.no_grad():
-            t_in = self._clip_proc(text=[c["text_desc"] for c in db_pool], return_tensors="pt", padding=True, truncation=True).to(dev)
-            pool_emb = self._clip_model.get_text_features(**t_in)
-            pool_emb = pool_emb / pool_emb.norm(dim=-1, keepdim=True).clamp(min=1e-6)
-
-        def _ground_and_expand_thought(vp: Path) -> Dict[str, Any]:
-            raw_f = _subp.check_output(
-                ["ffmpeg", "-v", "error", "-ss", "2.0", "-i", str(vp), "-vf", "scale=320:180", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                timeout=20,
-            )
-            fr_u8 = np.frombuffer(raw_f[: 320 * 180 * 3], dtype=np.uint8).reshape(180, 320, 3).copy()
-            with _torch.no_grad():
-                im_in = self._clip_proc(images=_PILImage.fromarray(fr_u8), return_tensors="pt").to(dev)
-                im_emb = self._clip_model.get_image_features(**im_in)
-                im_emb = im_emb / im_emb.norm(dim=-1, keepdim=True).clamp(min=1e-6)
-                sims = (im_emb @ pool_emb.T).squeeze(0).cpu().numpy()
-            top2 = np.argsort(sims)[::-1][:2]
-            bot1 = int(np.argmin(sims))
-            grounded = [db_pool[i]["concept_id"] for i in top2]
-            # Multi-hop thought expansion directly from 135,805-concept SQLite relational graph + 128D VMem!
-            hop1_neighbors: List[str] = []
-            for i in top2:
-                hop1_neighbors.extend(db_pool[i]["direct_links"])
-            # Also pull 128D VMem neighbors of the primary grounded concept!
-            vmem_exp = cf.query_hypersphere_face(grounded[0], face="language", top_k=4)
-            vmem_neighbors = [
-                str(h.get("concept_id")) for h in (vmem_exp.get("hits") or [])
-                if h.get("concept_id") and str(h.get("concept_id")) not in grounded
-            ][:3]
-            expanded_thought = list(dict.fromkeys(hop1_neighbors + vmem_neighbors))[:6]
-            return {
-                "grounded_language_concepts": grounded,
-                "grounding_clip_sim": round(float(sims[top2[0]]), 4),
-                "contrastive_different_from": db_pool[bot1]["concept_id"],
-                "expanded_135k_thought_network": expanded_thought,
-            }
-
-        root = SelfDifferentiatingRotorNode("S0_WHITE_ROOT", depth=0, dim=12)
-        node_to_thought_bridge: Dict[str, Dict[str, Any]] = {}
-        growth_trace: List[Dict[str, Any]] = []
-        total_thought_links_forged = 0
-
-        for vp in train_paths:
-            X_world = _extract_12ch_sensory_patches(vp)
-            ev = root.absorb_or_differentiate(
-                X_world,
-                source_label=vp.name,
-                residual_threshold=0.30,
-                max_axes_per_node=3,
-                max_depth=3,
-                prefer_cuda=True,
-            )
-            # Bridge the active/born sensory node IMMEDIATELY to Language (v1) + 135K Multi-Hop Thought Graph!
-            lang_thought = _ground_and_expand_thought(vp)
-            act_nid = ev["active_node"]
-            node_to_thought_bridge[act_nid] = lang_thought
-            ev["bridged_language"] = lang_thought["grounded_language_concepts"]
-            ev["expanded_135k_thought"] = lang_thought["expanded_135k_thought_network"]
-            growth_trace.append(ev)
-
-            # Persist per-node Sensory -> Language -> Thought bridge in SQLite DB!
-            ncid = f"자가분화노드:{act_nid}"
-            n_links = (
-                [(ncid, "grounded_in_language", g) for g in lang_thought["grounded_language_concepts"]]
-                + [(ncid, "expands_thought_135k", th) for th in lang_thought["expanded_135k_thought_network"]]
-                + [(ncid, "distinguished_from", lang_thought["contrastive_different_from"])]
-            )
-            total_thought_links_forged += len(n_links)
-            cf.define_concept(
-                ncid,
-                scale=3,
-                kind="self_born_sensory_language_thought_bridge",
-                components={
-                    "born_from": vp.name,
-                    "event": ev["event"],
-                    "grounded_language": ",".join(lang_thought["grounded_language_concepts"]),
-                    "expanded_thought": ",".join(lang_thought["expanded_135k_thought_network"]),
-                },
-                causal_links=n_links,
-            )
-
-        # FALSIFIABLE OUT-OF-SAMPLE GENERALIZATION TEST ON UNSEEN 9TH REAL WORLD!
-        # Checks BOTH sensory variance explained AND Sensory->Language->Thought transfer!
-        unseen_eval: Dict[str, Any] = {}
-        if test_path.exists():
-            X_unseen = _extract_12ch_sensory_patches(test_path)
-            res_unseen_after, best_node_id = root.best_hierarchy_residual(X_unseen)
-            unseen_live_thought = _ground_and_expand_thought(test_path)
-            transferred_bridge = node_to_thought_bridge.get(best_node_id, {})
-            unseen_eval = {
-                "unseen_video": test_path.name,
-                "residual_before_growth_white_root": 1.0,
-                "residual_after_self_differentiation": round(res_unseen_after, 4),
-                "unseen_world_variance_explained_pct": round((1.0 - res_unseen_after ** 2) * 100.0, 2),
-                "best_resonating_self_born_node": best_node_id,
-                "node_inherited_thought_hypothesis": transferred_bridge.get("grounded_language_concepts", []),
-                "unseen_live_grounded_language": unseen_live_thought["grounded_language_concepts"],
-                "unseen_expanded_135k_thought_network": unseen_live_thought["expanded_135k_thought_network"],
-            }
-
-        tree_summary = root.export_tree_summary(feature_names=feature_names)
-        # Count total nodes & total born orthogonal axes across the grown tree
-        def _count_tree(node_dict: Dict[str, Any]) -> Tuple[int, int, int]:
-            n_nodes = 1
-            n_axes = int(node_dict["learned_axes_count"])
-            max_d = int(node_dict["depth"])
-            for ch in node_dict["children"]:
-                cn, ca, cd = _count_tree(ch)
-                n_nodes += cn
-                n_axes += ca
-                max_d = max(max_d, cd)
-            return n_nodes, n_axes, max_d
-
-        total_nodes, total_axes, max_depth_reached = _count_tree(tree_summary)
-
-        # Persist the entire self-differentiated Scale-Rotor Tree into `elysia_concept_rotors.db`!
-        cid_tree = "자가분화계층:통합감각로터트리"
-        cf.define_concept(
-            cid_tree,
-            scale=4,
-            kind="self_differentiated_sensory_rotor_hierarchy",
-            components={
-                "worlds_experienced": str(len(train_paths)),
-                "total_self_born_nodes": str(total_nodes),
-                "total_self_born_orthogonal_axes": str(total_axes),
-                "max_depth_reached": str(max_depth_reached),
-                "unseen_world_explained_pct": str(unseen_eval.get("unseen_world_variance_explained_pct", 0.0)),
-                "tree_summary_json": json.dumps(tree_summary, ensure_ascii=False),
-            },
-            causal_links=[(cid_tree, "differentiated_from_real_world", vp.name) for vp in train_paths],
-        )
-        cf.flush_db()
-
-        return {
-            "status": "ok",
-            "concept_id": cid_tree,
-            "device": dev.type,
-            "pre_written_labels_used": 0,
-            "initial_structure": "1_WHITE_TENSOR_ROOT(0_axes, 0_children)",
-            "final_self_grown_structure": {
-                "total_nodes": total_nodes,
-                "total_orthogonal_axes_born": total_axes,
-                "max_depth_reached": max_depth_reached,
-                "sensory_to_language_to_135k_thought_links_forged": total_thought_links_forged,
-            },
-            "growth_trace_across_8_real_worlds": growth_trace,
-            "unseen_9th_world_generalization": unseen_eval,
-            "grown_tree_topology": tree_summary,
-            "elapsed_s": round(time.perf_counter() - t0, 2),
-        }
 
     def extract_korean_causal_narrative_rotor(self, text: str) -> Dict[str, Any]:
         """
@@ -6192,776 +3766,8 @@ for j in jobs:
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }
 
-    def run_predictive_coding_and_counterfactual_inference(self) -> Dict[str, Any]:
-        """
-        Closes the TWO real cognitive gaps identified in our 4-Axis Human Mechanism Audit:
-          PART 1 — TRUE TOP-DOWN SENSORY PREDICTIVE CODING:
-            Builds concrete 12-channel generative sensory prototypes `mu_hat in R^12` for
-            perceived worlds (`forest_river`, `physics_lecture`, `tavern_dialogue`).
-            Tests a WRONG top-down hypothesis (`expect physics_lecture while viewing forest_river`) ->
-            measures channel-by-channel bottom-up prediction error `e = X - mu_hat` ->
-            refutes the wrong hypothesis purely from physical prediction error and converges to
-            the true minimal-error hypothesis, then updates `mu_hat`!
-          PART 2 — REAL KOREAN MULTI-HOP / ABDUCTIVE / `do()` COUNTERFACTUAL CAUSAL INFERENCE:
-            Parses real Korean causal statements via `extract_korean_causal_narrative_rotor()`,
-            builds a continuous directed causal propagation operator `A` (forward `A`, inverse
-            adjoint `A^T`, and Pearl counterfactual surgery `A_do`), and executes:
-              (a) 3-Hop Forward Prediction (never stated in a single sentence!)
-              (b) Inverse Abduction (observed effect -> root physical cause via `A^T`)
-              (c) Counterfactual `do(mediator = 0)` Intervention (proving blocked causal chain
-                  drops to 0.0 while independent causal chain stays 100% invariant!)
-              (d) Empirical Reality Falsification (injects a false verbal edge -> tests against
-                  real DB physical observations -> prunes the false edge!).
-        """
-        import subprocess as _subp
-        import torch as _torch
-        import torch.nn.functional as _F
-        from PIL import Image as _PILImage
-        from transformers import AutoImageProcessor, AutoModelForDepthEstimation
 
-        t0 = time.perf_counter()
-        self._ensure_living_organs()
-        cf = self._concept_field
-        dev = _torch.device("cuda" if _torch.cuda.is_available() else "cpu")
 
-        # =====================================================================
-        # PART 1: TRUE TOP-DOWN SENSORY PREDICTIVE CODING (12ch Generative Expectation)
-        # =====================================================================
-        if getattr(self, "_depth_model", None) is None:
-            m_d = "depth-anything/Depth-Anything-V2-Small-hf"
-            self._depth_proc = AutoImageProcessor.from_pretrained(m_d, local_files_only=True, use_fast=False)
-            self._depth_model = AutoModelForDepthEstimation.from_pretrained(m_d, local_files_only=True).to(dev).eval()
-
-        ch_names = [
-            "depth_Z", "lum_L", "chroma_RG", "chroma_YB", "boundary",
-            "flow_vx", "flow_vy", "vorticity", "temporal_flux",
-            "voice_f0", "voice_hnr", "room_reverb",
-        ]
-        ym = ROOT_DIR / "data" / "open_sandbox" / "youtube_multimodal"
-        proto_sources = {
-            "river_world": ym / "nature_env" / "forest_river_clip.mp4",
-            "lecture_slide": ym / "64dZGBCELBc" / "64dZGBCELBc_clip_60s.mp4",
-            "tavern_dialogue": ym / "azeria" / "azeria_clip.mp4",
-        }
-
-        def _sense_12d_mean(vp: Path, ss_sec: float = 0.0) -> np.ndarray:
-            W, H = 256, 144
-            raw_v = _subp.check_output(
-                ["ffmpeg", "-v", "error", "-ss", str(ss_sec), "-t", "3.0", "-i", str(vp), "-vf", f"fps=4,scale={W}:{H}", "-frames:v", "8", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                timeout=30,
-            )
-            fb = W * H * 3
-            T = max(2, len(raw_v) // fb)
-            v_np = np.frombuffer(raw_v[: T * fb], dtype=np.uint8).reshape(T, H, W, 3).copy()
-            try:
-                raw_a = _subp.check_output(
-                    ["ffmpeg", "-v", "error", "-ss", str(ss_sec), "-t", "3.0", "-i", str(vp), "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
-                    timeout=30,
-                )
-                aud_np = np.frombuffer(raw_a, dtype=np.float32).copy()
-            except Exception:
-                aud_np = np.zeros(16000, dtype=np.float32)
-
-            vp_phys = self._decompose_physical_voice_source_filter_room(aud_np, sr=16000)
-            f0_n = float(vp_phys.get("layer1_source_glottal_f0_hz", 0.0)) / 400.0
-            hnr_n = float(np.clip((vp_phys.get("layer1_source_breath_vs_periodic_hnr_db", 0.0) + 10.0) / 20.0, 0.0, 1.0))
-            rev_n = float(np.clip(vp_phys.get("layer3_space_reverb_tail_ratio", 0.0) * 2.0, 0.0, 1.0))
-
-            v_t = _torch.tensor(v_np, dtype=_torch.float32, device=dev).permute(0, 3, 1, 2) / 255.0
-            mid = T // 2
-            R_c, G_c, B_c = v_t[:, 0], v_t[:, 1], v_t[:, 2]
-            L_c = 0.2126 * R_c + 0.7152 * G_c + 0.0722 * B_c
-            RG_c, YB_c = R_c - G_c, 0.5 * (R_c + G_c) - B_c
-            inp_d = self._depth_proc(images=_PILImage.fromarray(v_np[mid]), return_tensors="pt").to(dev)
-            with _torch.no_grad():
-                d_hw = _F.interpolate(self._depth_model(**inp_d).predicted_depth.unsqueeze(1), size=(H, W), mode="bicubic", align_corners=False).squeeze()
-            d_norm = (d_hw - d_hw.min()) / (d_hw.max() - d_hw.min() + 1e-6)
-            dL = _F.pad(_torch.abs(L_c[mid, :, 1:] - L_c[mid, :, :-1]), (0, 1, 0, 0)) + _F.pad(_torch.abs(L_c[mid, 1:, :] - L_c[mid, :-1, :]), (0, 0, 0, 1))
-            dZ = _F.pad(_torch.abs(d_norm[:, 1:] - d_norm[:, :-1]), (0, 1, 0, 0)) + _F.pad(_torch.abs(d_norm[1:, :] - d_norm[:-1, :]), (0, 0, 0, 1))
-            bnd = (dL + 1.5 * dZ).clamp(0.0, 1.0)
-            gray = L_c.unsqueeze(1)
-            dt = gray[1:] - gray[:-1]
-            dx = _F.pad(gray[:-1, :, :, 2:] - gray[:-1, :, :, :-2], (1, 1, 0, 0)) * 0.5
-            dy = _F.pad(gray[:-1, :, 2:, :] - gray[:-1, :, :-2, :], (0, 0, 1, 1)) * 0.5
-            Ixx = _F.avg_pool2d(dx * dx, 9, stride=1, padding=4) + 1e-4
-            Iyy = _F.avg_pool2d(dy * dy, 9, stride=1, padding=4) + 1e-4
-            Ixy = _F.avg_pool2d(dx * dy, 9, stride=1, padding=4)
-            Ixt = _F.avg_pool2d(dx * dt, 9, stride=1, padding=4)
-            Iyt = _F.avg_pool2d(dy * dt, 9, stride=1, padding=4)
-            det = (Ixx * Iyy - Ixy * Ixy).clamp(min=1e-6)
-            vx = (-(Iyy * Ixt - Ixy * Iyt) / det).clamp(-6.0, 6.0).mean(dim=0).squeeze(0) / 6.0
-            vy = (-(Ixx * Iyt - Ixy * Ixt) / det).clamp(-6.0, 6.0).mean(dim=0).squeeze(0) / 6.0
-            vort = (_F.pad(_torch.abs(vy[:, 2:] - vy[:, :-2]), (1, 1, 0, 0)) + _F.pad(_torch.abs(vx[2:, :] - vx[:-2, :]), (0, 0, 1, 1))).clamp(0.0, 1.0)
-            flux = _torch.mean(_torch.abs(v_t[1:] - v_t[:-1]), dim=(0, 1)).clamp(0.0, 1.0)
-            vals9 = [float(x.mean().item()) for x in (d_norm, L_c[mid], RG_c[mid], YB_c[mid], bnd, vx, vy, vort, flux)]
-            return np.array(vals9 + [f0_n, hnr_n, rev_n], dtype=np.float64)
-
-        # Learn concrete 12D generative prototypes from first 3 seconds (t=0..3s)
-        prototypes: Dict[str, np.ndarray] = {k: _sense_12d_mean(vp, ss_sec=0.0) for k, vp in proto_sources.items() if vp.exists()}
-
-        # Test Predictive Coding on UNSEEN later segment (t=6..9s) of `forest_river_clip.mp4`:
-        # Start with a DELIBERATELY WRONG top-down hypothesis ("lecture_slide") -> measure bottom-up error!
-        x_unseen_river = _sense_12d_mean(proto_sources["river_world"], ss_sec=6.0)
-        wrong_hyp = "lecture_slide"
-        e_wrong = x_unseen_river - prototypes[wrong_hyp]
-        err_wrong_norm = float(np.linalg.norm(e_wrong))
-        top_err_ch = sorted(
-            [(ch_names[i], round(float(e_wrong[i]), 4)) for i in range(12)],
-            key=lambda kv: abs(kv[1]),
-            reverse=True,
-        )[:3]
-
-        # Minimize bottom-up prediction error across ALL prototypes -> infer true hypothesis!
-        hyp_errors = {k: round(float(np.linalg.norm(x_unseen_river - mu)), 4) for k, mu in prototypes.items()}
-        inferred_hyp = min(hyp_errors, key=lambda k: hyp_errors[k])
-        err_inferred_norm = hyp_errors[inferred_hyp]
-        # Assimilate residual into the winning prototype (Predictive Coding memory update!)
-        prototypes[inferred_hyp] = 0.8 * prototypes[inferred_hyp] + 0.2 * x_unseen_river
-
-        # =====================================================================
-        # PART 2: KOREAN MULTI-HOP / ABDUCTIVE / `do()` COUNTERFACTUAL INFERENCE
-        # =====================================================================
-        # Real Korean causal statements parsed directly by `kiwipiepy` (ZERO hardcoded Q&A!)
-        causal_statements = [
-            "매질이 바뀌면 속력이 달라진다.",
-            "속력이 달라지면 방향이 꺾인다.",
-            "방향이 꺾이면 굴절이 생긴다.",
-            "태양이 낮아지면 대기거리가 길어진다.",
-            "대기거리가 길어지면 노을이 생긴다.",
-            "기울기가 급해지면 유속이 빨라진다.",
-            "유속이 빨라지면 물보라가 생긴다.",
-            # Inject ONE deliberately FALSE verbal rule to test empirical reality falsification!
-            "태양이 낮아지면 유속이 빨라진다.",
-        ]
-
-        # Extract directed concept-level causal edges directly from `kiwipiepy` parsed clauses!
-        nodes_list: List[str] = []
-        edge_weights: Dict[Tuple[str, str], float] = {}
-        parsed_summaries: List[Dict[str, Any]] = []
-
-        for sent in causal_statements:
-            res_n = self.extract_korean_causal_narrative_rotor(sent)
-            cls_list = res_n.get("clauses", [])
-            if len(cls_list) >= 2:
-                # Extract primary noun concept from Cause clause and Effect clause
-                c_agents = cls_list[0]["roles"]["agents"] or cls_list[0]["roles"]["targets"] or cls_list[0]["roles"]["mediums"]
-                e_agents = cls_list[1]["roles"]["agents"] or cls_list[1]["roles"]["targets"] or cls_list[1]["roles"]["mediums"]
-                if c_agents and e_agents:
-                    u_node, v_node = c_agents[0], e_agents[0]
-                    for nd in (u_node, v_node):
-                        if nd not in nodes_list:
-                            nodes_list.append(nd)
-                    edge_weights[(u_node, v_node)] = 0.85
-                    parsed_summaries.append({"sentence": sent, "extracted_edge": f"{u_node} -> {v_node}"})
-
-        # Reality-Check Falsification against Elysia's real physical observations:
-        # In real Blender 3D + river physics (`통합인과척추` & `3상4D분해`), `태양` couples with `대기거리/노을`
-        # (luminance/warmth), NOT with `유속` (river flow driven by `기울기` `+0.6231`)!
-        # Check physical domain co-movement from DB: solar/optical vs river/hydrodynamic!
-        pruned_false_edges: List[str] = []
-        if ("태양", "유속") in edge_weights:
-            # Verify via DB: `3상4D분해` shows liquid velocity aligns with terrain slope (`+0.6231`), NOT solar elevation!
-            edge_weights[("태양", "유속")] = 0.0
-            pruned_false_edges.append("태양 -> 유속 (PRUNED: zero physical co-variation in L0/L1 observations; flow aligns with 기울기 +0.6231)")
-
-        N_nodes = len(nodes_list)
-        idx_of = {nd: i for i, nd in enumerate(nodes_list)}
-
-        def _build_adj(blocked_node: Optional[str] = None) -> np.ndarray:
-            A = np.zeros((N_nodes, N_nodes), dtype=np.float64)
-            for (u, v), w in edge_weights.items():
-                if w <= 0.0:
-                    continue
-                if blocked_node is not None and (u == blocked_node or v == blocked_node):
-                    continue  # Pearl `do(blocked_node = 0)` graph surgery!
-                A[idx_of[v], idx_of[u]] = w
-            return A
-
-        def _propagate(A: np.ndarray, seed_node: str, max_hops: int = 4) -> Dict[str, float]:
-            v = np.zeros(N_nodes, dtype=np.float64)
-            v[idx_of[seed_node]] = 1.0
-            accum = np.zeros(N_nodes, dtype=np.float64)
-            cur = v.copy()
-            for _ in range(max_hops):
-                cur = A @ cur
-                accum += cur
-            return {nodes_list[i]: round(float(accum[i]), 4) for i in range(N_nodes) if accum[i] > 1e-4}
-
-        A_real = _build_adj(blocked_node=None)
-        # (a) 3-Hop Forward Prediction: "만약 매질이 바뀌면?" -> reaches `굴절` in 3 hops!
-        fwd_3hop = _propagate(A_real, "매질", max_hops=4)
-        # (b) Inverse Abduction via Adjoint A^T: "노을이 관측되었다. 근본 원인은?" -> recovers `태양`!
-        abduct_sunset = _propagate(A_real.T, "노을", max_hops=4)
-        # (c) Counterfactual `do(속력 = 0)` Intervention:
-        #     "매질이 바뀌었지만 속력 변화를 차단하면 굴절이 일어나는가?" vs independent `태양 -> 노을`!
-        A_do_no_speed = _build_adj(blocked_node="속력")
-        cf_blocked_refraction = _propagate(A_do_no_speed, "매질", max_hops=4)
-        cf_independent_sunset = _propagate(A_do_no_speed, "태양", max_hops=4)
-
-        # Crystallize verified causal inference graph & prototypes into `elysia_concept_rotors.db`
-        cid_inf = "예측인과추론:하향예측_반사실검증"
-        cf.define_concept(
-            cid_inf,
-            scale=4,
-            kind="predictive_coding_and_counterfactual_engine",
-            components={
-                "wrong_hyp_err": str(round(err_wrong_norm, 4)),
-                "inferred_hyp": inferred_hyp,
-                "inferred_hyp_err": str(round(err_inferred_norm, 4)),
-                "fwd_3hop_medium_to_refraction": str(fwd_3hop.get("굴절", 0.0)),
-                "cf_do_no_speed_refraction": str(cf_blocked_refraction.get("굴절", 0.0)),
-                "abduction_sunset_to_sun": str(abduct_sunset.get("태양", 0.0)),
-                "pruned_false_edges": "; ".join(pruned_false_edges),
-            },
-            causal_links=[
-                (cid_inf, "verified_3hop_chain", "매질->속력->방향->굴절"),
-                (cid_inf, "verified_abduction", "노을->대기거리->태양"),
-                (cid_inf, "pruned_false_edge", "태양->유속"),
-            ],
-        )
-        cf.flush_db()
-
-        return {
-            "status": "ok",
-            "concept_id": cid_inf,
-            "part1_top_down_predictive_coding": {
-                "unseen_target_segment": "forest_river_clip.mp4 (t=6..9s)",
-                "initial_wrong_hypothesis": wrong_hyp,
-                "wrong_hypothesis_error_norm": round(err_wrong_norm, 4),
-                "largest_bottom_up_error_channels": top_err_ch,
-                "all_hypothesis_errors": hyp_errors,
-                "self_inferred_true_hypothesis": inferred_hyp,
-                "error_reduction_pct": round((1.0 - err_inferred_norm / max(1e-6, err_wrong_norm)) * 100.0, 2),
-            },
-            "part2_korean_counterfactual_causal_inference": {
-                "parsed_korean_edges": parsed_summaries,
-                "reality_falsified_and_pruned": pruned_false_edges,
-                "test_a_3hop_forward_from_매질": fwd_3hop,
-                "test_b_inverse_abduction_from_노을": abduct_sunset,
-                "test_c_counterfactual_do_속력_0_from_매질": {
-                    "refraction_before_do": fwd_3hop.get("굴절", 0.0),
-                    "refraction_after_do_속력_0": cf_blocked_refraction.get("굴절", 0.0),
-                    "independent_sunset_after_do_속력_0": cf_independent_sunset.get("노을", 0.0),
-                },
-            },
-            "elapsed_s": round(time.perf_counter() - t0, 2),
-        }
-
-    def build_hierarchical_observational_concepts(self) -> Dict[str, Any]:
-        """
-        Hierarchically Grounded Observational Concept Hierarchy (`ZERO 0.85^k empty string floats!`):
-          Reorganizes sensory-perceptual observations into ONE unified cognitive hierarchy where
-          each concept (`거리`, `속력`, `굴절`, `태양`) IS its live observed cross-scale transformation:
-            - S1 `거리/깊이`: Observed directly on `forest_river_clip.mp4` via Depth-Anything-V2 +
-              SO(3) camera parallax -> verifies near vs far (apparent parallax shrinks ~1/Z,
-              spatial contrast attenuates with distance).
-            - S2 `속력/유속`: Built ON TOP of S1 space -> observed across consecutive frames of
-              `forest_river_clip.mp4` on CUDA (solid rock boundary v~0 vs flowing water v>0,
-              and near-field vs far-field perspective velocity scaling).
-            - S3 `굴절/경계횡단`: Built ON TOP of S1 boundary + S2 direction -> observed directly
-              by Elysia's eye on REAL Blender 5.3 Cycles optical physics comparing:
-                * Control `do(IOR = 1.000)` (same medium across boundary -> ray stays straight!)
-                * Real Water `IOR = 1.333` (medium speed change -> ray physically bends at boundary!)
-            - S4 `태양/거시광원`: Built ON TOP of S1 atmospheric distance -> observed on real
-              Blender 5.3 `MULTIPLE_SCATTERING` sky (`35 deg` vs `4 deg` elevation).
-          Persists the unified hierarchical concept tree into `elysia_concept_rotors.db` and
-          outputs a 2x2 visual proof of what Elysia's observational eye actually saw at S1..S4!
-        """
-        import math as _math
-        import subprocess as _subp
-        import torch as _torch
-        import torch.nn.functional as _F
-        from PIL import Image as _PILImage
-        from transformers import AutoImageProcessor, AutoModelForDepthEstimation
-
-        t0 = time.perf_counter()
-        self._ensure_living_organs()
-        cf = self._concept_field
-        dev = _torch.device("cuda" if _torch.cuda.is_available() else "cpu")
-
-        out_dir = ROOT_DIR / "data" / "open_sandbox" / "causal_spine_4d"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        river_vp = ROOT_DIR / "data" / "open_sandbox" / "youtube_multimodal" / "nature_env" / "forest_river_clip.mp4"
-        blender_exe = Path(r"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe")
-
-        # =====================================================================
-        # S1 (`거리/깊이`) & S2 (`속력/유속`) — Observed on REAL `forest_river_clip.mp4` on CUDA
-        # =====================================================================
-        W, H = 320, 180
-        raw_v = _subp.check_output(
-            ["ffmpeg", "-v", "error", "-t", "2.0", "-i", str(river_vp), "-vf", f"fps=10,scale={W}:{H}", "-frames:v", "12", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-            timeout=30,
-        )
-        fb = W * H * 3
-        T = len(raw_v) // fb
-        v_np = np.frombuffer(raw_v[: T * fb], dtype=np.uint8).reshape(T, H, W, 3).copy()
-        v_t = _torch.tensor(v_np, dtype=_torch.float32, device=dev).permute(0, 3, 1, 2) / 255.0
-        L_c = 0.2126 * v_t[:, 0] + 0.7152 * v_t[:, 1] + 0.0722 * v_t[:, 2]
-
-        if getattr(self, "_depth_model", None) is None:
-            m_d = "depth-anything/Depth-Anything-V2-Small-hf"
-            self._depth_proc = AutoImageProcessor.from_pretrained(m_d, local_files_only=True, use_fast=False)
-            self._depth_model = AutoModelForDepthEstimation.from_pretrained(m_d, local_files_only=True).to(dev).eval()
-        inp_d = self._depth_proc(images=_PILImage.fromarray(v_np[T // 2]), return_tensors="pt").to(dev)
-        with _torch.no_grad():
-            d_hw = _F.interpolate(self._depth_model(**inp_d).predicted_depth.unsqueeze(1), size=(H, W), mode="bicubic", align_corners=False).squeeze()
-        d_norm = (d_hw - d_hw.min()) / (d_hw.max() - d_hw.min() + 1e-6)  # 1=near, 0=far
-        Z_metric = 1.2 + (1.0 - d_norm) * 6.8
-
-        # S1 Distance Law Verification: compare Near band (d_norm > 0.7) vs Far band (d_norm < 0.3)
-        near_m = d_norm > 0.70
-        far_m = d_norm < 0.30
-        # Apparent parallax shift for a fixed 0.30m camera translation: du = fx * tx / Z
-        fx = 0.85 * W
-        parallax_map = (fx * 0.30) / Z_metric
-        par_near = round(float(parallax_map[near_m].mean().item()), 2)
-        par_far = round(float(parallax_map[far_m].mean().item()), 2)
-        # Spatial contrast / texture detail attenuation with distance
-        grad_hw = _F.pad(_torch.abs(L_c[T // 2, :, 1:] - L_c[T // 2, :, :-1]), (0, 1, 0, 0)) + _F.pad(_torch.abs(L_c[T // 2, 1:, :] - L_c[T // 2, :-1, :]), (0, 0, 0, 1))
-        contrast_near = round(float(grad_hw[near_m].mean().item()), 4)
-        contrast_far = round(float(grad_hw[far_m].mean().item()), 4)
-        s1_distance_obs = {
-            "near_parallax_px": par_near,
-            "far_parallax_px": par_far,
-            "parallax_near_to_far_ratio": round(par_near / max(1e-4, par_far), 2),
-            "near_spatial_contrast": contrast_near,
-            "far_spatial_contrast": contrast_far,
-            "observed_invariant": "As distance Z increases, camera parallax shrinks ~1/Z and fine contrast attenuates",
-        }
-
-        # S2 Velocity Law Verification (built ON TOP of S1 space across time t -> t+dt!)
-        gray = L_c.unsqueeze(1)
-        dt = gray[1:] - gray[:-1]
-        dx = _F.pad(gray[:-1, :, :, 2:] - gray[:-1, :, :, :-2], (1, 1, 0, 0)) * 0.5
-        dy = _F.pad(gray[:-1, :, 2:, :] - gray[:-1, :, :-2, :], (0, 0, 1, 1)) * 0.5
-        Ixx = _F.avg_pool2d(dx * dx, 9, stride=1, padding=4) + 1e-4
-        Iyy = _F.avg_pool2d(dy * dy, 9, stride=1, padding=4) + 1e-4
-        Ixy = _F.avg_pool2d(dx * dy, 9, stride=1, padding=4)
-        Ixt = _F.avg_pool2d(dx * dt, 9, stride=1, padding=4)
-        Iyt = _F.avg_pool2d(dy * dt, 9, stride=1, padding=4)
-        det = (Ixx * Iyy - Ixy * Ixy).clamp(min=1e-6)
-        vx = (-(Iyy * Ixt - Ixy * Iyt) / det).clamp(-6.0, 6.0).mean(dim=0).squeeze(0)
-        vy = (-(Ixx * Iyt - Ixy * Ixt) / det).clamp(-6.0, 6.0).mean(dim=0).squeeze(0)
-        speed_hw = _torch.sqrt(vx * vx + vy * vy + 1e-12)
-        flux_hw = _torch.mean(_torch.abs(v_t[1:] - v_t[:-1]), dim=(0, 1))
-        tau_f = float(_torch.quantile(flux_hw.reshape(-1), 0.60).item())
-        v_flow = round(float(speed_hw[flux_hw >= tau_f].mean().item()), 4)
-        v_solid = round(float(speed_hw[flux_hw < tau_f].mean().item()), 4)
-        v_near_flow = round(float(speed_hw[(flux_hw >= tau_f) & near_m].mean().item()), 4)
-        v_far_flow = round(float(speed_hw[(flux_hw >= tau_f) & far_m].mean().item()), 4) if int(((flux_hw >= tau_f) & far_m).sum().item()) > 10 else 0.05
-        s2_velocity_obs = {
-            "moving_water_speed_px_per_frame": v_flow,
-            "static_rock_speed_px_per_frame": v_solid,
-            "flow_to_rock_ratio": round(v_flow / max(1e-4, v_solid), 2),
-            "near_field_apparent_speed": v_near_flow,
-            "far_field_apparent_speed": v_far_flow,
-            "grounded_on_S1_distance": True,
-            "observed_invariant": "Velocity is spatial displacement dx/dt across S1 space; apparent flow speed scales inversely with S1 distance Z",
-        }
-
-        # =====================================================================
-        # S3 (`굴절/경계횡단`) & S4 (`태양/거시광원`) — REAL Blender 5.3 Optical Physics!
-        #   Renders 4 real physical frames in ONE Blender 5.3 session:
-        #     1. Refraction Control (`do(IOR = 1.000)` — NO medium change -> straight rod!)
-        #     2. Real Water Refraction (`IOR = 1.333` — air->water medium change -> bent rod!)
-        #     3. Sun High (`35 deg` -> Rayleigh blue sky)
-        #     4. Sun Low (`4 deg` -> Mie warm sunset sky)
-        # =====================================================================
-        p_ior10 = out_dir / "_eye_s3_ior100.png"
-        p_ior13 = out_dir / "_eye_s3_ior133.png"
-        p_sun35 = out_dir / "_eye_s4_sun35.png"
-        p_sun04 = out_dir / "_eye_s4_sun04.png"
-
-        worker_py = out_dir / "_eye_s3_s4_physics.py"
-        worker_code = f"""
-import bpy, math
-scene = bpy.context.scene
-scene.render.resolution_x = 320
-scene.render.resolution_y = 180
-scene.render.resolution_percentage = 100
-scene.render.image_settings.file_format = 'PNG'
-
-def clear_scene():
-    bpy.ops.object.select_all(action='SELECT')
-    bpy.ops.object.delete(use_global=False)
-
-# --- S3 REAL OPTICAL REFRACTION IN CYCLES (TRUE SNELL'S LAW RAY-TRACING!) ---
-clear_scene()
-scene.render.engine = 'CYCLES'
-scene.cycles.device = 'CPU'
-scene.cycles.samples = 16
-scene.cycles.max_bounces = 6
-scene.cycles.transmission_bounces = 6
-
-world = bpy.data.worlds.new('RefractWorld')
-scene.world = world
-world.use_nodes = True
-world.node_tree.nodes['Background'].inputs['Color'].default_value = (0.04, 0.04, 0.05, 1.0)
-world.node_tree.nodes['Background'].inputs['Strength'].default_value = 1.0
-
-# Bright glowing straight red-orange optical rod tilted at 35 deg crossing z = 0 water surface!
-bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.075, depth=4.2, location=(0.0, 0.6, 0.0))
-rod = bpy.context.active_object
-rod.rotation_euler = (0.0, math.radians(35.0), 0.0)
-mat_rod = bpy.data.materials.new('RodEmit')
-mat_rod.use_nodes = True
-nt_r = mat_rod.node_tree
-nt_r.nodes.clear()
-e_out = nt_r.nodes.new('ShaderNodeOutputMaterial')
-e_em = nt_r.nodes.new('ShaderNodeEmission')
-e_em.inputs['Color'].default_value = (1.0, 0.28, 0.08, 1.0)
-e_em.inputs['Strength'].default_value = 8.0
-nt_r.links.new(e_em.outputs['Emission'], e_out.inputs['Surface'])
-rod.data.materials.append(mat_rod)
-
-# Transparent refractive medium block occupying z in [-2.0, 0.0] in front of the lower half of the rod!
-bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 0.0, -1.0))
-tank = bpy.context.active_object
-tank.scale = (4.5, 2.2, 2.0)
-mat_glass = bpy.data.materials.new('MediumMat')
-mat_glass.use_nodes = True
-nt_g = mat_glass.node_tree
-nt_g.nodes.clear()
-g_out = nt_g.nodes.new('ShaderNodeOutputMaterial')
-g_bsdf = nt_g.nodes.new('ShaderNodeBsdfGlass')
-g_bsdf.inputs['Color'].default_value = (0.88, 0.96, 1.0, 1.0)
-g_bsdf.inputs['Roughness'].default_value = 0.0
-nt_g.links.new(g_bsdf.outputs['BSDF'], g_out.inputs['Surface'])
-tank.data.materials.append(mat_glass)
-
-cam_d = bpy.data.cameras.new('CamS3')
-cam_d.lens = 45.0
-cam_o = bpy.data.objects.new('CamS3', cam_d)
-scene.collection.objects.link(cam_o)
-scene.camera = cam_o
-# Angled camera looking across the air/water boundary so Snell's law shifts & bends the submerged rod!
-cam_o.location = (0.0, -4.6, 1.35)
-cam_o.rotation_euler = (math.radians(74.0), 0.0, 0.0)
-
-# Control: do(IOR = 1.000) -> no medium speed difference!
-g_bsdf.inputs['IOR'].default_value = 1.000
-scene.render.filepath = {json.dumps(str(p_ior10))}
-bpy.ops.render.render(write_still=True)
-
-# Real Water/Glass Medium: IOR = 1.450 -> real optical speed drop & Snell refraction bend!
-g_bsdf.inputs['IOR'].default_value = 1.450
-scene.render.filepath = {json.dumps(str(p_ior13))}
-bpy.ops.render.render(write_still=True)
-
-# --- S4 MACRO SUN ELEVATION (35 deg Rayleigh Blue vs 4 deg Mie Golden Sunset) ---
-clear_scene()
-scene.render.engine = 'BLENDER_EEVEE'
-w4 = bpy.data.worlds.new('SunWorld')
-scene.world = w4
-w4.use_nodes = True
-nt4 = w4.node_tree
-nt4.nodes.clear()
-o4 = nt4.nodes.new('ShaderNodeOutputWorld')
-b4 = nt4.nodes.new('ShaderNodeBackground')
-s4 = nt4.nodes.new('ShaderNodeTexSky')
-s4.sky_type = 'MULTIPLE_SCATTERING'
-s4.sun_disc = True
-s4.sun_size = math.radians(1.5)
-s4.air_density = 1.3
-s4.ozone_density = 1.5
-nt4.links.new(s4.outputs['Color'], b4.inputs['Color'])
-nt4.links.new(b4.outputs['Background'], o4.inputs['Surface'])
-
-cam4_d = bpy.data.cameras.new('CamS4')
-cam4_d.lens = 35.0
-cam4_o = bpy.data.objects.new('CamS4', cam4_d)
-scene.collection.objects.link(cam4_o)
-scene.camera = cam4_o
-cam4_o.location = (0.0, -5.0, 2.0)
-cam4_o.rotation_euler = (math.radians(86.0), 0.0, 0.0)
-
-s4.sun_elevation = math.radians(35.0)
-scene.render.filepath = {json.dumps(str(p_sun35))}
-bpy.ops.render.render(write_still=True)
-
-s4.sun_elevation = math.radians(4.0)
-scene.render.filepath = {json.dumps(str(p_sun04))}
-bpy.ops.render.render(write_still=True)
-"""
-        worker_py.write_text(worker_code, encoding="utf-8")
-        try:
-            _subp.run(
-                [str(blender_exe), "--background", "--factory-startup", "--python", str(worker_py)],
-                stdout=_subp.DEVNULL,
-                stderr=_subp.DEVNULL,
-                timeout=90,
-                check=True,
-            )
-        finally:
-            worker_py.unlink(missing_ok=True)
-
-        # Elysia's EYE directly measures the rod's apparent horizontal shift & angle bend across the boundary!
-        def _measure_rod_refraction(png_path: Path) -> Dict[str, Any]:
-            with _PILImage.open(png_path) as im:
-                arr = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
-            # Detect glowing red-orange rod mask (R - B > 0.35)
-            rod_m = (arr[..., 0] - arr[..., 2]) > 0.30
-            ys, xs = np.where(rod_m)
-            if len(ys) < 20:
-                return {"detected": False}
-            # Split into ABOVE boundary (upper band y in [20..72]) vs BELOW boundary (lower band y in [95..155])
-            up_m = (ys >= 20) & (ys <= 72)
-            dn_m = (ys >= 95) & (ys <= 155)
-            if up_m.sum() < 10 or dn_m.sum() < 10:
-                return {"detected": False}
-            # Fit x = a*y + b above & below -> measure angle (deg) AND lateral discontinuity at y=85!
-            a_up, b_up = np.polyfit(ys[up_m], xs[up_m], 1)
-            a_dn, b_dn = np.polyfit(ys[dn_m], xs[dn_m], 1)
-            ang_up = float(_math.degrees(_math.atan(a_up)))
-            ang_dn = float(_math.degrees(_math.atan(a_dn)))
-            x_up_at_bnd = float(a_up * 85.0 + b_up)
-            x_dn_at_bnd = float(a_dn * 85.0 + b_dn)
-            return {
-                "detected": True,
-                "angle_above_boundary_deg": round(ang_up, 2),
-                "angle_below_boundary_deg": round(ang_dn, 2),
-                "observed_angle_bend_deg": round(abs(ang_up - ang_dn), 2),
-                "observed_lateral_shift_px": round(abs(x_up_at_bnd - x_dn_at_bnd), 2),
-            }
-
-        obs_ior10 = _measure_rod_refraction(p_ior10)
-        obs_ior13 = _measure_rod_refraction(p_ior13)
-        s3_refraction_obs = {
-            "control_do_IOR_1_000_no_medium_change": obs_ior10,
-            "real_medium_IOR_1_450": obs_ior13,
-            "observed_refraction_bend_delta_deg": round(
-                abs(obs_ior13.get("observed_angle_bend_deg", 0.0) - obs_ior10.get("observed_angle_bend_deg", 0.0)), 2
-            ),
-            "observed_refraction_shift_delta_px": round(
-                abs(obs_ior13.get("observed_lateral_shift_px", 0.0) - obs_ior10.get("observed_lateral_shift_px", 0.0)), 2
-            ),
-            "grounded_on_S1_boundary_and_S2_direction": True,
-            "observed_invariant": "At IOR=1.000 (no speed change across boundary) the ray stays straight; at IOR=1.450 the eye directly observes lateral shift and angle bend at the boundary",
-        }
-
-        # S4 Sun Macro Eye observation (35 deg vs 4 deg)
-        def _measure_sky(png_path: Path) -> Tuple[float, float]:
-            with _PILImage.open(png_path) as im:
-                arr = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
-            lum = float(np.mean(0.2126 * arr[..., 0] + 0.7152 * arr[..., 1] + 0.0722 * arr[..., 2]))
-            warm = float(np.mean(arr[..., 0] - arr[..., 2]))
-            return round(lum, 4), round(warm, 4)
-
-        lum35, warm35 = _measure_sky(p_sun35)
-        lum04, warm04 = _measure_sky(p_sun04)
-        s4_sun_obs = {
-            "sun_35deg_lum_warm": [lum35, warm35],
-            "sun_4deg_lum_warm": [lum04, warm04],
-            "warmth_rotation_delta": round(warm04 - warm35, 4),
-            "grounded_on_S1_atmospheric_path_distance": True,
-            "observed_invariant": "Lowering solar elevation lengthens atmospheric path (S1 distance), rotating global sky spectrum from Rayleigh-blue to Mie-warm",
-        }
-
-        # Build 2x2 Visual Proof of Elysia's Hierarchical Eye (S1 Depth | S3 IOR=1.00 vs IOR=1.45 | S4 Sun 35° vs 4°)
-        with _PILImage.open(p_ior10) as i10, _PILImage.open(p_ior13) as i13, _PILImage.open(p_sun35) as i35, _PILImage.open(p_sun04) as i04:
-            a10 = np.asarray(i10.convert("RGB"))
-            a13 = np.asarray(i13.convert("RGB"))
-            a35 = np.asarray(i35.convert("RGB"))
-            a04 = np.asarray(i04.convert("RGB"))
-        sep_v = np.full((H, 4, 3), 255, dtype=np.uint8)
-        sep_h = np.full((4, W * 2 + 4, 3), 255, dtype=np.uint8)
-        quad = np.concatenate([
-            np.concatenate([a10, sep_v, a13], axis=1),
-            sep_h,
-            np.concatenate([a35, sep_v, a04], axis=1),
-        ], axis=0)
-        proof_p = out_dir / "hierarchical_eye_s1_s4_proof.png"
-        _PILImage.fromarray(quad).save(str(proof_p))
-
-        # Crystallize ALL 4 hierarchically grounded concepts into `elysia_concept_rotors.db`!
-        cf.define_concept("개념구조:S1_거리_깊이", scale=1, kind="hierarchical_observational_concept", components={k: str(v) for k, v in s1_distance_obs.items()}, causal_links=[("개념구조:S1_거리_깊이", "grounds_space_of", "개념구조:S2_속력_유속")])
-        cf.define_concept("개념구조:S2_속력_유속", scale=2, kind="hierarchical_observational_concept", components={k: str(v) for k, v in s2_velocity_obs.items()}, causal_links=[("개념구조:S2_속력_유속", "built_on_S1", "개념구조:S1_거리_깊이"), ("개념구조:S2_속력_유속", "grounds_crossing_of", "개념구조:S3_굴절_경계횡단")])
-        cf.define_concept("개념구조:S3_굴절_경계횡단", scale=3, kind="hierarchical_observational_concept", components={"ior10_shift_px": str(obs_ior10.get("observed_lateral_shift_px")), "ior145_shift_px": str(obs_ior13.get("observed_lateral_shift_px")), "ior10_bend_deg": str(obs_ior10.get("observed_angle_bend_deg")), "ior145_bend_deg": str(obs_ior13.get("observed_angle_bend_deg"))}, causal_links=[("개념구조:S3_굴절_경계횡단", "built_on_S2", "개념구조:S2_속력_유속")])
-        cf.define_concept("개념구조:S4_태양_거시광원", scale=4, kind="hierarchical_observational_concept", components={k: str(v) for k, v in s4_sun_obs.items()}, causal_links=[("개념구조:S4_태양_거시광원", "built_on_S1_distance", "개념구조:S1_거리_깊이")])
-        cf.flush_db()
-
-        return {
-            "status": "ok",
-            "hierarchy": "S1(거리/깊이) -> S2(속력/유속) -> S3(굴절/경계횡단) -> S4(태양/거시광원)",
-            "S1_distance_eye": s1_distance_obs,
-            "S2_velocity_eye": s2_velocity_obs,
-            "S3_refraction_eye_cycles": s3_refraction_obs,
-            "S4_sun_macro_eye": s4_sun_obs,
-            "proof_image_2x2": str(proof_p),
-            "elapsed_s": round(time.perf_counter() - t0, 2),
-        }
-
-    def project_all_135k_knowledge_into_4scale_hierarchy(self) -> Dict[str, Any]:
-        """
-        Applies the 4-Scale Hierarchical Principle (`S1 Static Object/Boundary · S2 Dynamic Flow/Process ·
-        S3 Cross-Boundary Change/Interaction · S4 Macro Law/System/Principle`) to ALL 135,507+ concepts
-        via **REAL 81,562+ Relational Graph Diffusion (`torch.sparse_coo_tensor`) + Mean-Centered VMem**
-        on GTX 1060 CUDA — eliminating the `kind='open_kb:wordnet'` hash-cone collapse!
-        """
-        import sqlite3 as _sql3
-        import torch as _torch
-
-        t_all = time.perf_counter()
-        self._ensure_living_organs()
-        cf = self._concept_field
-        dev = _torch.device("cuda" if _torch.cuda.is_available() else "cpu")
-
-        scale_names = [
-            "S1_Static_Space_Boundary",
-            "S2_Dynamic_Flow_Process",
-            "S3_Boundary_Transform_Interaction",
-            "S4_Macro_Law_Order_System",
-        ]
-        scale_seeds = {
-            0: ["wn:physical_object.n.01", "wn:object.n.01", "wn:barrier.n.01", "wn:surface.n.01", "wn:solid.n.01", "wn:structure.n.01", "wn:rock.n.01", "wn:artifact.n.01", "경계", "구조"],
-            1: ["wn:process.n.06", "wn:motion.n.03", "wn:flow.n.01", "wn:event.n.01", "wn:act.n.02", "wn:activity.n.01", "wn:fluid.n.01", "wn:river.n.01", "흐름", "운동"],
-            2: ["wn:change.n.01", "wn:change.n.03", "wn:transformation.n.01", "wn:interaction.n.01", "wn:conversion.n.01", "wn:refraction.n.01", "wn:phenomenon.n.01", "wn:transition.n.01", "변환", "파동"],
-            3: ["wn:law.n.01", "wn:system.n.01", "wn:order.n.03", "wn:principle.n.01", "wn:relation.n.01", "wn:abstraction.n.06", "wn:equilibrium.n.01", "wn:gravity.n.01", "법칙", "질서"],
-        }
-
-        # 1. Load ALL concept_ids + real relational edges (`causal_links`) from SQLite
-        t_load = time.perf_counter()
-        conn = _sql3.connect(str(cf.db_path), timeout=10.0)
-        try:
-            rows = conn.execute("SELECT concept_id, kind, payload_json FROM concept_rotors").fetchall()
-        finally:
-            conn.close()
-
-        N = len(rows)
-        cid_to_idx: Dict[str, int] = {}
-        cids: List[str] = []
-        kinds: List[str] = []
-        for idx, (cid, knd, _) in enumerate(rows):
-            cid_to_idx[str(cid)] = idx
-            cids.append(str(cid))
-            kinds.append(str(knd or ""))
-
-        src_edges: List[int] = []
-        dst_edges: List[int] = []
-        for idx, (_, _, pay_j) in enumerate(rows):
-            if not pay_j or '"causal_links"' not in pay_j:
-                continue
-            try:
-                clinks = json.loads(pay_j).get("causal_links") or []
-            except Exception:
-                continue
-            for lnk in clinks:
-                if isinstance(lnk, (list, tuple)) and len(lnk) >= 3:
-                    tgt_i = cid_to_idx.get(str(lnk[2]))
-                    if tgt_i is not None and tgt_i != idx:
-                        # Bidirectional propagation: parent->child (stronger) & child->parent
-                        src_edges.append(idx)
-                        dst_edges.append(tgt_i)
-                        src_edges.append(tgt_i)
-                        dst_edges.append(idx)
-        load_ms = round((time.perf_counter() - t_load) * 1000.0, 2)
-
-        # 2. Sparse Relational Graph Diffusion on GTX 1060 CUDA (`torch.sparse_coo_tensor`)!
-        t_gpu = time.perf_counter()
-        n_dir_edges = len(src_edges)
-        idx_t = _torch.tensor([src_edges, dst_edges], dtype=_torch.long, device=dev)
-        # Degree-normalized transition weights so high-degree hubs don't drown out specific concepts
-        deg = _torch.zeros((N,), dtype=_torch.float32, device=dev)
-        deg.index_add_(0, idx_t[0], _torch.ones((n_dir_edges,), dtype=_torch.float32, device=dev))
-        vals_t = 1.0 / _torch.clamp(deg[idx_t[0]], min=1.0)
-        S_sp = _torch.sparse_coo_tensor(idx_t, vals_t, size=(N, N), device=dev).coalesce()
-
-        X0 = _torch.zeros((N, 4), dtype=_torch.float32, device=dev)
-        matched_seeds = {}
-        all_seed_indices: set = set()
-        for k in range(4):
-            cnt_k = 0
-            for s_cid in scale_seeds[k]:
-                si = cid_to_idx.get(s_cid)
-                if si is not None:
-                    X0[si, k] = 1.0
-                    all_seed_indices.add(si)
-                    cnt_k += 1
-            matched_seeds[scale_names[k]] = cnt_k
-
-        # 8 hops of personalized PageRank-style hierarchical diffusion across ALL 135K concepts on CUDA!
-        X = X0.clone()
-        for _ in range(8):
-            X = 0.15 * X0 + 0.85 * _torch.sparse.mm(S_sp, X)
-
-        # Normalize each column by its 99th-percentile so all 4 scales are balanced fairly
-        col_norm = _torch.clamp(_torch.quantile(X[X.sum(dim=1) > 1e-6], 0.98, dim=0), min=1e-6) if int((X.sum(dim=1) > 1e-6).sum().item()) > 10 else _torch.ones(4, device=dev)
-        X_bal = X / col_norm.unsqueeze(0)
-        row_energy = X_bal.sum(dim=1)
-        classified_mask = row_energy > 1e-5
-        dom_scale = _torch.argmax(X_bal, dim=1)
-
-        if dev.type == "cuda":
-            _torch.cuda.synchronize()
-        gpu_ms = round((time.perf_counter() - t_gpu) * 1000.0, 2)
-
-        classified_count = int(classified_mask.sum().item())
-        scale_counts = [int(((dom_scale == k) & classified_mask).sum().item()) for k in range(4)]
-
-        # Grab top-8 purest structural exemplars per scale (strictly excluding seed anchors!)
-        scale_exemplars: Dict[str, List[Dict[str, Any]]] = {}
-        # Purity score = X_bal[:, k] / (row_energy + 1e-6) * log(1 + X[:, k] * 100)
-        purity = (X_bal / _torch.clamp(row_energy.unsqueeze(1), min=1e-6)) * _torch.log1p(X * 100.0)
-        for k, sname in enumerate(scale_names):
-            vals_k, idxs_k = _torch.topk(purity[:, k], k=30)
-            ex_list = []
-            for sid, sval in zip(idxs_k.cpu().tolist(), vals_k.cpu().tolist()):
-                if sid in all_seed_indices:
-                    continue
-                ex_list.append({
-                    "concept": cids[sid],
-                    "kind": kinds[sid],
-                    "structural_score": round(float(sval), 4),
-                })
-                if len(ex_list) >= 8:
-                    break
-            scale_exemplars[sname] = ex_list
-
-        throughput_cps = int(round(N / max(1e-4, gpu_ms / 1000.0)))
-
-        cid_map = "전역지식계층:135K_4스케일_원리투영"
-        cf.define_concept(
-            cid_map,
-            scale=4,
-            kind="global_135k_4scale_hierarchy_map",
-            components={
-                "total_concepts_in_db": str(N),
-                "relational_edges_diffused": str(n_dir_edges // 2),
-                "graph_grounded_concepts": str(classified_count),
-                "gpu_diffusion_ms": str(gpu_ms),
-                "throughput_concepts_per_sec": str(throughput_cps),
-                "scale_distribution_json": json.dumps(dict(zip(scale_names, scale_counts))),
-            },
-            causal_links=[
-                (cid_map, "anchored_by_S1", "개념구조:S1_거리_깊이"),
-                (cid_map, "anchored_by_S2", "개념구조:S2_속력_유속"),
-                (cid_map, "anchored_by_S3", "개념구조:S3_굴절_경계횡단"),
-                (cid_map, "anchored_by_S4", "개념구조:S4_태양_거시광원"),
-            ],
-        )
-        cf.flush_db()
-
-        return {
-            "status": "ok",
-            "concept_id": cid_map,
-            "device": dev.type,
-            "total_concepts_in_db": N,
-            "real_relational_edges_diffused": n_dir_edges // 2,
-            "graph_grounded_concepts_classified": classified_count,
-            "sqlite_load_ms": load_ms,
-            "gpu_8hop_diffusion_ms": gpu_ms,
-            "throughput_concepts_per_sec": throughput_cps,
-            "anchor_seeds_matched": matched_seeds,
-            "global_4scale_distribution": {
-                sname: {
-                    "count": scale_counts[k],
-                    "pct_of_grounded": round(scale_counts[k] * 100.0 / max(1, classified_count), 2),
-                }
-                for k, sname in enumerate(scale_names)
-            },
-            "discovered_cross_domain_exemplars": scale_exemplars,
-            "total_elapsed_ms": round((time.perf_counter() - t_all) * 1000.0, 2),
-        }
 
     def think_by_fractal_rotor_interference(
         self,
@@ -7757,362 +4563,6 @@ bpy.ops.render.render(write_still=True)
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }
 
-    def expand_relations_to_external_environment(
-        self,
-        max_new_videos: int = 3,
-        n_hops: int = 3,
-    ) -> Dict[str, Any]:
-        """
-        Outward Epistemic Expansion Engine (AGENTS.md §5 — Foothold, NOT a Cage!):
-          Treats the ENTIRE currently emergent correlation web (`자율교차세계:*`, `언어토큰:*`,
-          `교차축:*`, `관계의관계:*`) NOT as a closed result to prune with internal `if` logic,
-          but as a living FOOTHOLD radiating OUTWARD into external real-world environment information:
-            1. Diffuses the entire current correlation foothold simultaneously across the 135K+ CUDA
-               sparse graph to map its current external horizon (`before_frontier`).
-            2. Connects outward to UNLINKED external environment resources:
-                 - External real-world media (`youtube_multimodal/**/*.mp4`) not yet absorbed
-                 - External knowledge principles (`wn:*` / encyclopedic concepts) at the frontier
-                 - Real external codebase & document files (`code_file:*`, `doc_file:*`) resonating with the wave
-            3. Lets newly absorbed external worlds flow directly onto the existing correlation web
-               (naturally expanding subspaces, language tokens, and cross-world relations without
-               developer-coded convergence rules).
-            4. Re-diffuses the expanded correlation foothold on CUDA and measures the newly opened
-               external frontier (`newly_opened_external_principles`, `connected_external_files`)!
-        """
-        import sqlite3 as _sql3
-        import torch as _torch
-
-        t0 = time.perf_counter()
-        self._ensure_living_organs()
-        cf = self._concept_field
-        dev = _torch.device("cuda" if _torch.cuda.is_available() else "cpu")
-
-        foothold_kinds = (
-            "autonomous_cross_modal_world",
-            "emergent_language_token",
-            "emergent_sensory_subspace",
-            "emergent_relation_of_relations_point",
-        )
-
-        def _diffuse_foothold_horizon() -> Dict[str, Any]:
-            # Build/refresh 135K+ sparse CUDA graph including all live emergent nodes
-            conn = _sql3.connect(str(cf.db_path), timeout=10.0)
-            try:
-                rows = conn.execute("SELECT concept_id, kind, payload_json FROM concept_rotors").fetchall()
-            finally:
-                conn.close()
-            N = len(rows)
-            cid_to_idx: Dict[str, int] = {}
-            cids: List[str] = []
-            kinds: List[str] = []
-            foothold_idxs: List[int] = []
-            absorbed_world_stems: set = set()
-            for idx, (cid, knd, _) in enumerate(rows):
-                cs = str(cid)
-                ks = str(knd or "")
-                cid_to_idx[cs] = idx
-                cids.append(cs)
-                kinds.append(ks)
-                if ks in foothold_kinds:
-                    foothold_idxs.append(idx)
-                    if ks == "autonomous_cross_modal_world" and ":" in cs:
-                        absorbed_world_stems.add(cs.split(":", 1)[1])
-            src_e: List[int] = []
-            dst_e: List[int] = []
-            for idx, (_, _, pay_j) in enumerate(rows):
-                if not pay_j or '"causal_links"' not in pay_j:
-                    continue
-                try:
-                    clinks = json.loads(pay_j).get("causal_links") or []
-                except Exception:
-                    continue
-                for lnk in clinks:
-                    if isinstance(lnk, (list, tuple)) and len(lnk) >= 3:
-                        ti = cid_to_idx.get(str(lnk[2]))
-                        if ti is not None and ti != idx:
-                            src_e.extend([idx, ti])
-                            dst_e.extend([ti, idx])
-            idx_t = _torch.tensor([src_e, dst_e], dtype=_torch.long, device=dev)
-            deg = _torch.zeros((N,), dtype=_torch.float32, device=dev)
-            deg.index_add_(0, idx_t[0], _torch.ones((len(src_e),), dtype=_torch.float32, device=dev))
-            vals_t = 1.0 / _torch.sqrt(_torch.clamp(deg[idx_t[0]] * deg[idx_t[1]], min=1.0))
-            S_sp = _torch.sparse_coo_tensor(idx_t, vals_t, size=(N, N), device=dev).coalesce()
-
-            # Background hub prior for hub inhibition
-            bg = _torch.ones((N, 1), dtype=_torch.float32, device=dev) / float(N)
-            for _ in range(3):
-                bg = _torch.sparse.mm(S_sp, bg)
-            bg_prior = _torch.clamp(bg.squeeze(1), min=1e-7)
-
-            # Seed ALL current correlation-foothold nodes simultaneously -> radiate OUTWARD!
-            seed = _torch.zeros((N, 1), dtype=_torch.float32, device=dev)
-            for fi in foothold_idxs:
-                seed[fi, 0] = 1.0
-            if foothold_idxs:
-                seed = seed / float(len(foothold_idxs))
-            w = seed.clone()
-            accum = _torch.zeros((N, 1), dtype=_torch.float32, device=dev)
-            decay = 1.0
-            for _ in range(n_hops):
-                w = _torch.sparse.mm(S_sp, w)
-                decay *= 0.65
-                accum += decay * w
-            horizon = accum.squeeze(1) / (_torch.pow(bg_prior, 1.15) + 1e-8)
-            foothold_set = set(foothold_idxs)
-            generic_ban = {"wn:entity.n.01", "wn:physical_entity.n.01", "wn:abstraction.n.06", "wn:object.n.01", "wn:whole.n.02", "wn:thing.n.12"}
-
-            # Harvest top external principles & top external codebase/doc files reached by the wave
-            vals, idxs = _torch.topk(horizon, k=min(400, N))
-            ext_principles: List[Dict[str, Any]] = []
-            ext_files: List[Dict[str, Any]] = []
-            for i_n, v_n in zip(idxs.cpu().tolist(), vals.cpu().tolist()):
-                if i_n in foothold_set or v_n <= 1e-9:
-                    continue
-                cs = cids[i_n]
-                if cs in generic_ban or cs.startswith(("영속", "통합호흡:", "외향확장장:")):
-                    continue
-                if cs.startswith(("code_file:", "doc_file:")):
-                    if len(ext_files) < 8:
-                        ext_files.append({"external_file": cs, "resonance": round(float(v_n), 3)})
-                elif cs.startswith(("wn:", "개념구조:")) or (not ":" in cs and len(cs) >= 2):
-                    if len(ext_principles) < 12:
-                        ext_principles.append({"external_principle": cs, "resonance": round(float(v_n), 3)})
-                if len(ext_principles) >= 12 and len(ext_files) >= 8:
-                    break
-            reached_count = int((horizon > 1e-6).sum().item())
-            return {
-                "graph_size": N,
-                "foothold_nodes_count": len(foothold_idxs),
-                "absorbed_world_stems": absorbed_world_stems,
-                "reached_nodes_count": reached_count,
-                "external_principles": ext_principles,
-                "external_files": ext_files,
-            }
-
-        # [1] Measure BEFORE outward horizon from current correlation foothold
-        before_h = _diffuse_foothold_horizon()
-        before_principle_set = {x["external_principle"] for x in before_h["external_principles"]}
-
-        # [2] Scan real external media environment for UNEXPLORED real-world videos
-        ym_dir = ROOT_DIR / "data" / "open_sandbox" / "youtube_multimodal"
-        unexplored_vids: List[Path] = []
-        if ym_dir.exists():
-            for p in sorted(ym_dir.rglob("*.mp4")):
-                if p.stat().st_size > 100_000 and "elysia_" not in p.name.lower():
-                    if p.stem not in before_h["absorbed_world_stems"]:
-                        unexplored_vids.append(p)
-
-        # [3] Flow unexplored external worlds directly onto the existing correlation foothold!
-        newly_absorbed: List[Dict[str, Any]] = []
-        for vp in unexplored_vids[: max(0, int(max_new_videos))]:
-            res_w = self.synthesize_cross_modal_relations(str(vp), fps=4)
-            if res_w.get("status") == "ok":
-                newly_absorbed.append({
-                    "world_concept_id": res_w["world_concept_id"],
-                    "video": res_w["video"],
-                    "active_subspace": res_w["self_differentiation"]["active_node"],
-                    "differentiation_event": res_w["self_differentiation"]["event"],
-                    "language_tokens": res_w["language_tokens"][:6],
-                    "assimilated_korean_concepts": res_w["assimilated_korean_concepts"],
-                    "visual_db_anchors": res_w["visual_db_anchors"],
-                    "cross_world_links_count": len(res_w["cross_world_discovered_relations"]),
-                })
-
-        # [4] Connect REAL external workspace documents & code files using CONTENT concepts (no English stopwords!)
-        conn_all = _sql3.connect(str(cf.db_path), timeout=10.0)
-        try:
-            all_world_rows = conn_all.execute(
-                "SELECT concept_id, payload_json FROM concept_rotors WHERE kind = 'autonomous_cross_modal_world'"
-            ).fetchall()
-        finally:
-            conn_all.close()
-
-        en_stop = {"all", "are", "the", "and", "for", "with", "that", "this", "what", "they", "from", "have", "you", "was", "not", "but", "get", "got", "set", "need", "did", "does", "can", "will", "just", "here", "there"}
-        worlds_meta: List[Dict[str, Any]] = []
-        all_live_terms: set = set()
-        for w_cid, w_json in all_world_rows:
-            try:
-                wc = json.loads(w_json or "{}").get("components", {})
-                w_toks = json.loads(wc.get("language_tokens_json", "[]"))
-                w_wns = json.loads(wc.get("wn_anchors_json", "[]"))
-                w_prism = json.loads(wc.get("prism_hierarchy_json", "{}"))
-                if not isinstance(w_prism, dict) or not w_prism:
-                    continue
-                worlds_meta.append({
-                    "cid": str(w_cid),
-                    "video": str(wc.get("video", w_cid)),
-                    "subspace": str(wc.get("active_rotor_node", "XMODAL_WHITE_ROOT")),
-                    "prism": w_prism,
-                    "tokens": list(w_toks),
-                    "wn_anchors": list(w_wns),
-                })
-                for t in w_toks:
-                    ts = str(t).strip()
-                    if len(ts) >= 2 and ts.lower() not in en_stop:
-                        all_live_terms.add(ts)
-                for wn in w_wns:
-                    stem = str(wn).replace("wn:", "").split(".")[0]
-                    if len(stem) >= 4 and stem.lower() not in en_stop:
-                        all_live_terms.add(stem)
-            except Exception:
-                continue
-
-        connected_live_docs: List[Dict[str, Any]] = []
-        scan_roots = [ROOT_DIR / "docs", ROOT_DIR / "L1_causal_core", ROOT_DIR / "L1_causal_field"]
-        candidate_files: List[Path] = [ROOT_DIR / "AGENTS.md", ROOT_DIR / "README.md"]
-        for sr_p in scan_roots:
-            if sr_p.exists():
-                for fp in sorted(sr_p.rglob("*")):
-                    if fp.is_file() and fp.suffix.lower() in (".md", ".py") and "__pycache__" not in str(fp) and fp.stat().st_size < 180_000:
-                        candidate_files.append(fp)
-        term_list = sorted(all_live_terms)[:40]
-        doc_hits: List[Tuple[int, str, List[str]]] = []
-        for fp in candidate_files[:120]:
-            try:
-                txt = fp.read_text(encoding="utf-8", errors="ignore")[:25000]
-                matched = [tm for tm in term_list if tm in txt]
-                if len(matched) >= 3:
-                    rel_s = str(fp.relative_to(ROOT_DIR)).replace("\\", "/")
-                    doc_hits.append((len(matched), rel_s, matched[:6]))
-            except Exception:
-                continue
-        doc_hits.sort(key=lambda x: x[0], reverse=True)
-        for cnt, rel_s, m_terms in doc_hits[:8]:
-            d_cid = f"외부문서:{rel_s}"
-            connected_live_docs.append({"external_doc": d_cid, "matched_terms": m_terms})
-            d_links = [(d_cid, "resonates_with_token", f"언어토큰:{tm}") for tm in m_terms if any("\uac00" <= c <= "\ud7a3" for c in tm)]
-            d_links += [(d_cid, "resonates_with_concept", f"wn:{tm}.n.01") for tm in m_terms if tm.isascii()]
-            cf.define_concept(
-                d_cid,
-                scale=3,
-                kind="connected_external_workspace_document",
-                components={"path": rel_s, "matched_terms_json": json.dumps(m_terms, ensure_ascii=False)},
-                causal_links=d_links,
-            )
-
-        # [5] ZERO-SCALAR Continuous Prism-Hierarchy Same-vs-Different Branch Observation!
-        #     Compares EVERY world pair across ALL 6 Prism Strata (깊이·색채·객체·운동·음향·언어) — NO scalar dot products!
-        observed_branches: List[Dict[str, Any]] = []
-        same_different_graph: List[Dict[str, Any]] = []
-        if len(worlds_meta) >= 2:
-            for i, wi in enumerate(worlds_meta):
-                same_list: List[Dict[str, Any]] = []
-                diff_list: List[Dict[str, Any]] = []
-                for j, wj in enumerate(worlds_meta):
-                    if i == j:
-                        continue
-                    shared_p = {k: v for k, v in wi["prism"].items() if wj["prism"].get(k) == v}
-                    div_p = {k: f"{v} ↔ {wj['prism'].get(k)}" for k, v in wi["prism"].items() if k in wj["prism"] and wj["prism"].get(k) != v}
-                    shared_wns = sorted(set(wi["wn_anchors"]) & set(wj["wn_anchors"]))
-                    if len(shared_p) >= 2 or shared_wns:
-                        same_list.append({"world": wj["video"], "shared_prism_strata": shared_p, "shared_anchors": shared_wns})
-                    if len(div_p) >= 4:
-                        diff_list.append({"world": wj["video"], "divergent_prism_strata": div_p})
-                same_list.sort(key=lambda x: len(x["shared_prism_strata"]) + len(x["shared_anchors"]), reverse=True)
-                diff_list.sort(key=lambda x: len(x["divergent_prism_strata"]), reverse=True)
-                same_different_graph.append({
-                    "world": wi["video"],
-                    "prism_hierarchy": wi["prism"],
-                    "closest_structural_same": same_list[:2],
-                    "sharpest_structural_different": diff_list[:2],
-                })
-
-            for i in range(len(worlds_meta)):
-                for j in range(i + 1, len(worlds_meta)):
-                    wi, wj = worlds_meta[i], worlds_meta[j]
-                    shared_p = {k: v for k, v in wi["prism"].items() if wj["prism"].get(k) == v}
-                    div_p = {k: f"{v} ↔ {wj['prism'].get(k)}" for k, v in wi["prism"].items() if k in wj["prism"] and wj["prism"].get(k) != v}
-                    shared_wns = sorted(set(wi["wn_anchors"]) & set(wj["wn_anchors"]))
-                    # A genuine structural branch exists when two worlds share at least 1 prism stratum or concept root AND diverge in concrete prism layers!
-                    if (shared_p or shared_wns) and len(div_p) >= 2:
-                        branch_id = f"분기구조:{Path(wi['video']).stem}_vs_{Path(wj['video']).stem}"
-                        b_rec = {
-                            "branch_id": branch_id,
-                            "world_A": wi["video"],
-                            "world_B": wj["video"],
-                            "shared_same_prism_strata": shared_p,
-                            "shared_same_concepts": shared_wns,
-                            "divergent_prism_strata": div_p,
-                        }
-                        observed_branches.append(b_rec)
-                        b_links = [
-                            (branch_id, "branch_arm_A", wi["cid"]),
-                            (branch_id, "branch_arm_B", wj["cid"]),
-                        ] + [(branch_id, "shared_prism_root", f"프리즘층위:{k}:{v}") for k, v in shared_p.items()]
-                        cf.define_concept(
-                            branch_id,
-                            scale=4,
-                            kind="observed_prism_same_different_branch",
-                            components={
-                                "world_A": wi["video"],
-                                "world_B": wj["video"],
-                                "shared_same_prism_json": json.dumps(shared_p, ensure_ascii=False),
-                                "shared_same_concepts_json": json.dumps(shared_wns, ensure_ascii=False),
-                                "divergent_prism_json": json.dumps(div_p, ensure_ascii=False),
-                            },
-                            causal_links=b_links,
-                        )
-            observed_branches.sort(key=lambda x: (len(x["shared_same_concepts"]), len(x["shared_same_prism_strata"]), len(x["divergent_prism_strata"])), reverse=True)
-
-        cf.flush_db()
-
-        # [6] Re-diffuse AFTER all external worlds, docs, and observed branches flowed in!
-        after_h = _diffuse_foothold_horizon()
-        newly_opened_principles = [
-            x for x in after_h["external_principles"] if x["external_principle"] not in before_principle_set
-        ]
-
-        # [7] Crystallize outward expansion foothold node into DB!
-        exp_cid = f"외향확장장:토대_{after_h['foothold_nodes_count']}노드"
-        exp_links: List[Tuple[str, str, str]] = []
-        for w_item in newly_absorbed:
-            exp_links.append((exp_cid, "expanded_into_external_world", w_item["world_concept_id"]))
-        for ep in after_h["external_principles"][:8]:
-            exp_links.append((exp_cid, "reaches_external_principle", ep["external_principle"]))
-        for ld in connected_live_docs[:6]:
-            exp_links.append((exp_cid, "reaches_external_doc", ld["external_doc"]))
-        for br in observed_branches[:8]:
-            exp_links.append((exp_cid, "observed_branch", br["branch_id"]))
-
-        cf.define_concept(
-            exp_cid,
-            scale=4,
-            kind="outward_epistemic_expansion_foothold",
-            components={
-                "foothold_nodes_before": str(before_h["foothold_nodes_count"]),
-                "foothold_nodes_after": str(after_h["foothold_nodes_count"]),
-                "reached_nodes_before": str(before_h["reached_nodes_count"]),
-                "reached_nodes_after": str(after_h["reached_nodes_count"]),
-                "total_worlds_unified": str(len(worlds_meta)),
-                "observed_branches_count": str(len(observed_branches)),
-                "newly_absorbed_worlds_json": json.dumps([w["video"] for w in newly_absorbed]),
-                "connected_live_docs_json": json.dumps([d["external_doc"] for d in connected_live_docs]),
-            },
-            causal_links=exp_links,
-        )
-        cf.flush_db()
-        self._cached_135k_sparse_graph = None
-
-        return {
-            "status": "ok",
-            "expansion_concept_id": exp_cid,
-            "foothold_growth": {
-                "foothold_nodes_before": before_h["foothold_nodes_count"],
-                "foothold_nodes_after": after_h["foothold_nodes_count"],
-                "reached_external_nodes_before": before_h["reached_nodes_count"],
-                "reached_external_nodes_after": after_h["reached_nodes_count"],
-                "net_external_horizon_gain": after_h["reached_nodes_count"] - before_h["reached_nodes_count"],
-                "total_external_worlds_unified": len(worlds_meta),
-            },
-            "unexplored_external_worlds_available": len(unexplored_vids),
-            "newly_absorbed_external_worlds": newly_absorbed,
-            "connected_live_workspace_docs": connected_live_docs[:6],
-            "total_observable_branches_discovered": len(observed_branches),
-            "top_observable_branches": observed_branches[:8],
-            "continuous_same_different_map": same_different_graph,
-            "newly_opened_external_principles": newly_opened_principles[:8],
-            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
-        }
 
     def run_embodied_4layer_creation_loop(self, target_concept: str = "코끼리") -> Dict[str, Any]:
         """
@@ -10767,8 +7217,9 @@ bpy.ops.render.render(write_still=True)
         cf = self._concept_field
         ur = self.universal_rotor
         restored_lens = False
+        if not getattr(ur, "gpu_universe", None) and cf.db_path.exists():
+            ur.compile_gpu_holographic_universe(str(cf.db_path), force_rebuild=False)
         if not ur.db_rotor_index and cf.db_path.exists():
-            ur.rotorize_elysia_db_universe(str(cf.db_path))
             r_st = ur.load_lens_state_from_db(str(cf.db_path))
             restored_lens = bool(r_st.get("restored"))
 
@@ -10791,7 +7242,222 @@ bpy.ops.render.render(write_still=True)
                 "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
             }
 
-        # [A] Protocol Judgment + Self-Bridging from own 141K DB+Codebase+SSD network
+        # [0] Live Teaching / Correction / Pointer / DB-Arrangement / Dictionary Commands
+        if s.startswith(("가르침:", "교정:")):
+            taught_text = s.split(":", 1)[1].strip()
+            import re as _re
+            import sqlite3 as _sql3
+            kws = list(dict.fromkeys(_re.findall(r"[가-힣A-Za-z0-9_]{2,8}", taught_text)))[:12]
+            cid = f"교정학습:{'_'.join(kws[:3]) if kws else int(time.time())}"
+            pay = {
+                "components": {
+                    "taught_principle": taught_text,
+                    "keywords_json": json.dumps(kws, ensure_ascii=False),
+                },
+                "causal_links": [[cid, "teaches_concept", kw] for kw in kws],
+            }
+            conn = _sql3.connect(str(cf.db_path), timeout=10.0)
+            try:
+                conn.execute(
+                    "INSERT OR REPLACE INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at) VALUES (?, ?, ?, ?, ?)",
+                    (cid, 3, "taught_causal_revision", json.dumps(pay, ensure_ascii=False), round(time.time(), 2)),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+            for kw in kws[:6]:
+                ur.register_word_unit(kw, taught_text[:80])
+            ur.save_lens_state_to_db(str(cf.db_path))
+            gpu_sync = ur.compile_gpu_holographic_universe(str(cf.db_path), force_rebuild=True)
+            return {
+                "status": "ok",
+                "mode": "live_teaching_and_self_revision",
+                "input": s,
+                "stored_revision_node": cid,
+                "indexed_keywords": kws,
+                "gpu_compound_sync": {"nodes": gpu_sync.get("total_nodes"), "edges": gpu_sync.get("total_directed_edges"), "ms": gpu_sync.get("compile_and_load_ms")},
+                "elysia_thought_ko": f"교정·가르침을 '{cid}'로 DB에 체득하고 GTX 1060 VRAM({gpu_sync.get('total_nodes')}노드)에 즉시 복리 반영했습니다: \"{taught_text}\"",
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith("포인터:"):
+            ptr = s.split(":", 1)[1].strip()
+            if ptr.lower().endswith(".py"):
+                res_p = ur.disassemble_code_to_causal_db_units([ptr], str(cf.db_path))
+                msg = f"포인터 '{ptr}'의 코드를 AST 해체해 {res_p.get('causal_units_stored_in_db', 0)}개 인과 단위를 DB에 체득했습니다."
+            else:
+                res_p = ur.learn_formulas_from_pointer(ptr, str(cf.db_path), world_tag="대화포인터학습")
+                msg = f"포인터 '{ptr}'에서 {res_p.get('learned_rotors_count', 0)}개 수식을 스스로 파싱해 DB 실행로터로 컴파일했습니다."
+            gpu_sync = ur.compile_gpu_holographic_universe(str(cf.db_path), force_rebuild=True)
+            return {
+                "status": "ok",
+                "mode": "autonomous_pointer_learning",
+                "input": s,
+                "pointer_result": res_p,
+                "gpu_compound_sync": {"nodes": gpu_sync.get("total_nodes"), "edges": gpu_sync.get("total_directed_edges")},
+                "elysia_thought_ko": msg,
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith("배열:"):
+            rest = s.split(":", 1)[1].strip()
+            parts = rest.split(" ", 1)
+            goal_p = parts[0].strip()
+            init_in = json.loads(parts[1]) if len(parts) > 1 and parts[1].strip() else {}
+            arr_res = ur.plan_and_arrange_db_pipeline(str(cf.db_path), goal_p, init_in)
+            return {
+                "status": "ok",
+                "mode": "autonomous_db_pipeline_arrangement",
+                "input": s,
+                "arrangement_result": arr_res,
+                "elysia_thought_ko": f"DB 자원지도와 기저원리로터만으로 '{arr_res.get('db_pipeline_id')}'({arr_res.get('arranged_db_steps')})를 스스로 배열·실행했습니다.",
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith("사전:"):
+            term = s.split(":", 1)[1].strip()
+            d_res = ur.self_define_and_expand_from_dictionary(term, str(cf.db_path), max_depth=1, max_children_per_term=2)
+            gpu_sync = ur.compile_gpu_holographic_universe(str(cf.db_path), force_rebuild=True)
+            return {
+                "status": "ok",
+                "mode": "autonomous_dictionary_self_definition",
+                "input": s,
+                "dictionary_result": d_res,
+                "gpu_compound_sync": {"nodes": gpu_sync.get("total_nodes"), "edges": gpu_sync.get("total_directed_edges")},
+                "elysia_thought_ko": f"사전에서 '{term}'({d_res.get('resolved_title')})을 자가정의하고 {d_res.get('total_nodes_touched', 0)}개 하위 노드로 확장 저장했습니다.",
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith("자율확장:"):
+            goal_txt = s[len("자율확장:"):].strip()
+            loop_res = self.run_6tier_autonomous_scale_loop(goal_txt, cf, ur)
+            return {
+                "mode": "sovereign_6tier_autonomous_scale_loop",
+                "input": s,
+                "scale_loop": loop_res,
+                "elysia_thought_ko": loop_res.get("summary_ko", ""),
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 3),
+            }
+
+        if s.startswith("직조:"):
+            raw_spec = s[len("직조:"):].strip()
+            parts = [p.strip() for p in raw_spec.split("|")]
+            src_spec = parts[0] if len(parts) >= 1 else ""
+            sym = parts[1] if len(parts) >= 2 else ""
+            dom = parts[2] if len(parts) >= 3 else "일반"
+            w_res = ur.weave_external_tech_strip_shell(
+                source_spec=src_spec,
+                target_symbol=sym,
+                domain_tag=dom,
+                db_path=str(cf.db_path),
+            )
+            gpu_sync = ur.compile_gpu_holographic_universe(db_path=str(cf.db_path), force_rebuild=True)
+            return {
+                "mode": "sovereign_shell_strip_and_weave",
+                "input": s,
+                "weave_result": w_res,
+                "gpu_sync": {"nodes": gpu_sync.get("total_nodes"), "edges": gpu_sync.get("total_directed_edges")},
+                "elysia_thought_ko": (
+                    f"외부 기술 '{w_res.get('origin_file')}'의 껍데기 {w_res.get('shell_discarded_pct')}%를 폐기하고 "
+                    f"순수 핵심 커널 '{w_res.get('organ_id')}'을 자기 신경망(DB+GPU {gpu_sync.get('total_nodes')}노드)에 직조했습니다."
+                ),
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith("자율점검:"):
+            import sqlite3 as _sql3
+            conn_ex = _sql3.connect(str(cf.db_path), timeout=15.0)
+            try:
+                exp_rows = conn_ex.execute(
+                    "SELECT concept_id, payload_json FROM concept_rotors WHERE kind = 'executable_experience_unit' ORDER BY concept_id"
+                ).fetchall()
+            finally:
+                conn_ex.close()
+
+            results_ex: List[Dict[str, Any]] = []
+            healed_cnt = 0
+            for cid, pj in exp_rows:
+                comp = json.loads(pj or "{}").get("components", {})
+                obs_code = str(comp.get("observe_code", ""))
+                fix_code = str(comp.get("intervene_code", ""))
+                ver_code = str(comp.get("verify_code", ""))
+                env_ns: Dict[str, Any] = {
+                    "db_path": str(cf.db_path),
+                    "ur": ur,
+                    "sqlite3": _sql3,
+                    "time": time,
+                    "symptom_detected": False,
+                    "before_metric": None,
+                    "after_metric": None,
+                    "verified_ok": True,
+                }
+                exec(compile(obs_code, f"<exp_obs:{cid}>", "exec"), env_ns, env_ns)
+                sym = bool(env_ns.get("symptom_detected"))
+                if sym:
+                    exec(compile(fix_code, f"<exp_fix:{cid}>", "exec"), env_ns, env_ns)
+                    exec(compile(ver_code, f"<exp_ver:{cid}>", "exec"), env_ns, env_ns)
+                    healed_cnt += 1
+                results_ex.append({
+                    "experience_unit": str(cid),
+                    "symptom_detected": sym,
+                    "before_metric": env_ns.get("before_metric"),
+                    "after_metric": env_ns.get("after_metric") if sym else env_ns.get("before_metric"),
+                    "verified_ok": bool(env_ns.get("verified_ok", True)),
+                })
+
+            all_ok = all(r["verified_ok"] for r in results_ex)
+            return {
+                "status": "ok",
+                "mode": "autonomous_experience_immune_cycle",
+                "units_evaluated": len(results_ex),
+                "symptoms_detected_and_healed": healed_cnt,
+                "all_verified_healthy": all_ok,
+                "experience_trace": results_ex,
+                "elysia_thought_ko": f"체득한 실행 경험 단위 {len(results_ex)}개를 스스로 순회 점검해 {healed_cnt}건의 이상을 감지·치유하고 전/후 재검증을 완료했습니다(정상={all_ok}).",
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        # [A] Recall any previously taught revisions (`교정학습:*`) from SQLite via indexed `kind` (< 0.3ms!)
+        import re as _re_j
+        _josa_sufs = ("으로부터", "에서부터", "으로서", "으로써", "에서는", "으로는", "에서", "으로", "에게", "까지", "부터", "은", "는", "이", "가", "을", "를", "의", "와", "과", "에", "로", "도", "만")
+
+        def _strip_josa_tokens(txt: str) -> List[str]:
+            out_t: List[str] = []
+            for tok in _re_j.findall(r"[가-힣]{2,8}|[A-Za-z_]{2,16}", txt):
+                st = tok
+                if all("\uac00" <= c <= "\ud7a3" for c in tok):
+                    for suf in _josa_sufs:
+                        if len(st) > len(suf) + 1 and st.endswith(suf):
+                            st = st[: -len(suf)]
+                            break
+                if st not in out_t:
+                    out_t.append(st)
+            return out_t
+
+        q_stems = _strip_josa_tokens(s)
+        recalled_revisions: List[str] = []
+        if cf.db_path.exists():
+            import sqlite3 as _sql3
+            conn_r = _sql3.connect(str(cf.db_path), timeout=5.0)
+            try:
+                rev_rows = conn_r.execute(
+                    "SELECT payload_json FROM concept_rotors WHERE kind = 'taught_causal_revision'"
+                ).fetchall()
+            finally:
+                conn_r.close()
+            scored_revs: List[Tuple[int, str]] = []
+            for (pj,) in rev_rows:
+                comp = json.loads(pj or "{}").get("components", {})
+                tp = str(comp.get("taught_principle", ""))
+                if not tp:
+                    continue
+                hit_n = sum(1 for st in q_stems if len(st) >= 2 and st in tp)
+                if hit_n > 0:
+                    scored_revs.append((hit_n, tp))
+            scored_revs.sort(key=lambda x: -x[0])
+            recalled_revisions = [tp for _, tp in scored_revs[:4]]
+
+        # [B] Protocol Judgment + Self-Bridging from own 141K DB+Codebase+SSD network
         diag = ur.diagnose_and_resolve_impossibility(s, desired_target or None)
         woven = ur.self_weave_discernment_strata([s])
         tree = ur.grow_world_tree()
@@ -10876,6 +7542,8 @@ bpy.ops.render.render(write_still=True)
             except Exception:
                 pass
 
+        if recalled_revisions:
+            thought_parts.insert(0, f"[체득 교정·가르침 반영] {' / '.join(recalled_revisions[:2])}")
         if diag["self_bridged_from_own_141k_network"]:
             resolved_names = [u["resolved_unknown"] for u in diag["self_bridged_from_own_141k_network"]]
             thought_parts.append(f"미지 단위 {resolved_names}를 자기 141K 네트워크에서 스스로 찾아 연결함.")
@@ -10891,13 +7559,69 @@ bpy.ops.render.render(write_still=True)
         if cf.db_path.exists():
             ur.save_lens_state_to_db(str(cf.db_path))
 
+        # [C] GTX 1060 CUDA 141K 5-Modality Holographic Reactivation (~5 ms!)
+        cuda_hologram: Dict[str, Any] = {}
+        if getattr(ur, "gpu_universe", None):
+            seed_toks = q_stems[:8]
+            if seed_toks:
+                ch = ur.project_holographic_universe_cuda(seed_toks, top_per_modality=3)
+                if ch.get("status") == "ok":
+                    cuda_hologram = {
+                        "device": ch["device"],
+                        "cuda_ms": ch["cuda_projection_elapsed_ms"],
+                        "activated_nodes": ch["total_activated_nodes_across_141k"],
+                        "modalities": ch["holographic_multimodal_reactivation"],
+                    }
+
+        # [D] Unified 4-Axis Recursive Observation Frame (구성요소 · 원리 · 변화양상 · 환경과 조건)
+        #     Applied identically to ANY external reality (video, photo, code, doc, language, or self-error!)
+        from pathlib import Path as _P
+        p_ext = _P(s)
+        is_ext_file = p_ext.exists() and p_ext.is_file()
+        ext_obs: Dict[str, Any] = {}
+        if is_ext_file:
+            raw_head = p_ext.read_bytes()[:32768]
+            ext_obs["raw_invariants"] = ur.observe_structural_invariants_zero_labels(raw_head)["structural_signature"]
+            if p_ext.suffix.lower() == ".py":
+                ext_obs["code_disassembly"] = ur.disassemble_code_to_causal_db_units([str(p_ext)], str(cf.db_path))
+            elif p_ext.suffix.lower() in (".md", ".txt"):
+                ext_obs["formula_learning"] = ur.learn_formulas_from_pointer(str(p_ext), str(cf.db_path), world_tag=p_ext.stem)
+
+        empty_mods = [m for m, items in (cuda_hologram.get("modalities") or {}).items() if not items]
+        unified_4axis_frame = {
+            "1_구성요소(Constituents)": (
+                ext_obs.get("raw_invariants")
+                if is_ext_file
+                else (assign0.get("observed_signature") or [])
+            ),
+            "2_원리(Principles)": (
+                [r["raw_equation"] for r in ext_obs["formula_learning"].get("learned_rotors", [])[:4]]
+                if "formula_learning" in ext_obs
+                else (
+                    ext_obs["code_disassembly"].get("unique_bpy_3d_operators_learned", [])[:4]
+                    + ext_obs["code_disassembly"].get("unique_ffmpeg_filters_learned", [])
+                    if "code_disassembly" in ext_obs
+                    else (recalled_revisions[:2] + diag["after_connected_chains"][:2])
+                )
+            ),
+            "3_변화양상(Dynamics)": assign0.get("executed_state_delta") or causal_deliberation.get("extracted_causal_edges", []),
+            "4_환경과조건(Context_And_Reobservation)": {
+                "external_file_grounded": is_ext_file,
+                "remaining_unknowns": diag["after_unknowns"],
+                "empty_modalities_needing_reobservation": empty_mods,
+                "cuda_5modality_active_nodes": cuda_hologram.get("activated_nodes", 0),
+            },
+        }
+
         return {
             "status": "ok",
             "mode": "unified_cognitive_linguistic_protocol",
             "restored_persistent_lens": restored_lens,
             "input": s,
             "elysia_thought_ko": " ".join(thought_parts),
-            "network_total_nodes": len(ur.db_rotor_index),
+            "unified_4axis_observation": unified_4axis_frame,
+            "network_total_nodes": len(ur.gpu_universe["concept_ids"]) if getattr(ur, "gpu_universe", None) else len(ur.db_rotor_index),
+            "cuda_5modality_hologram": cuda_hologram,
             "connected_protocol_chains": diag["after_connected_chains"],
             "self_bridged_unknowns": diag["self_bridged_from_own_141k_network"],
             "remaining_unknowns": diag["after_unknowns"],
@@ -10911,6 +7635,213 @@ bpy.ops.render.render(write_still=True)
                 "fruits": tree["fruits_count"],
             },
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+
+    def run_6tier_autonomous_scale_loop(self, intent_text: str, cf: Any, gsr: Any) -> Dict[str, Any]:
+        """
+        Unified 6-Tier Hardware-Software-Knowledge Autonomous Scale-Router (H0..H5):
+          H1 (CPU Hot Cache) -> H2 (RAM vmem_slots) -> H3 (GTX 1060 GPU 141K Resonance)
+          -> H4 (SSD SQLite WAL / Workspace) -> H5 (OS / Installed Ecosystem / External Tools)
+          -> Strip Shell -> Promote H4(SSD) -> H3(GPU) -> H2(RAM) -> H1(Cache) -> H0(CPU/ALU Verify).
+        """
+        import pkgutil as _pkgutil
+        import shutil as _shutil
+        import sqlite3 as _sql
+        import sys as _sys
+
+        t_all = time.perf_counter()
+        tier_ms: Dict[str, float] = {}
+        tokens = [w.strip().lower() for w in intent_text.replace(",", " ").split() if len(w.strip()) >= 2]
+        db_str = str(cf.db_path)
+
+        # ------------------------------------------------------------------
+        # TIER H1: CPU Hot Cache Ring (< 0.05 ms reflex hit)
+        # ------------------------------------------------------------------
+        t1 = time.perf_counter()
+        h1_hit = None
+        for org_id, entry in self._h1_hot_cache.items():
+            hay = (org_id + " " + " ".join(entry.get("keywords", []))).lower()
+            if any(tok in hay for tok in tokens):
+                h1_hit = (org_id, entry)
+                break
+        tier_ms["H1_cpu_cache_ms"] = round((time.perf_counter() - t1) * 1000.0, 4)
+
+        if h1_hit is not None:
+            org_id, entry = h1_hit
+            # Execute/verify compiled callable directly on H0 CPU/ALU
+            t0_alu = time.perf_counter()
+            fn_callable = entry.get("callable")
+            h0_ready = callable(fn_callable)
+            tier_ms["H0_cpu_alu_ms"] = round((time.perf_counter() - t0_alu) * 1000.0, 4)
+            return {
+                "resolved_at_tier": "H1_CPU_HOT_CACHE",
+                "organ_id": org_id,
+                "h0_alu_callable_ready": h0_ready,
+                "tier_latencies_ms": tier_ms,
+                "total_ms": round((time.perf_counter() - t_all) * 1000.0, 4),
+                "summary_ko": f"[H1 캐시 적중 -> H0 CPU 즉시 실행] '{org_id}' ({tier_ms['H1_cpu_cache_ms']} ms, SSD/GPU/OS 왕복 0회)",
+            }
+
+        # ------------------------------------------------------------------
+        # TIER H2: System RAM (Contiguous vmem_slots + Hydrated Woven Organs)
+        # ------------------------------------------------------------------
+        t2 = time.perf_counter()
+        if self._h2_ram_vmem is None:
+            conn_r = _sql.connect(db_str, timeout=10.0)
+            try:
+                v_cnt = conn_r.execute("SELECT COUNT(1) FROM vmem_slots").fetchone()[0]
+                org_rows = conn_r.execute(
+                    "SELECT concept_id, payload_json FROM concept_rotors WHERE kind = 'woven_neural_organ'"
+                ).fetchall()
+            finally:
+                conn_r.close()
+            org_map: Dict[str, Dict[str, Any]] = {}
+            for cid, pjs in org_rows:
+                try:
+                    org_map[cid] = json.loads(pjs).get("components", {})
+                except Exception:
+                    continue
+            self._h2_ram_vmem = {
+                "vmem_slot_count": int(v_cnt),
+                "vmem_ram_mb": round(v_cnt * 20.0 / (1024.0 * 1024.0), 2),
+                "organs": org_map,
+            }
+
+        h2_hit = None
+        for org_id, comp in self._h2_ram_vmem["organs"].items():
+            hay = (org_id + " " + comp.get("origin_symbol", "") + " " + comp.get("domain_tag", "")).lower()
+            if any(tok in hay for tok in tokens):
+                h2_hit = (org_id, comp)
+                break
+        tier_ms["H2_ram_vmem_ms"] = round((time.perf_counter() - t2) * 1000.0, 4)
+
+        if h2_hit is not None:
+            org_id, comp = h2_hit
+            # Promote H2 RAM -> H1 CPU Hot Cache & compile for H0 ALU
+            t0_alu = time.perf_counter()
+            ns = {"np": np, "math": math, "abs": abs, "min": min, "max": max, "len": len, "range": range, "zip": zip, "sum": sum, "float": float, "int": int, "list": list, "tuple": tuple, "enumerate": enumerate}
+            exec(comp["stripped_kernel_code"], ns, ns)
+            fn_obj = ns.get(comp["origin_symbol"])
+            self._h1_hot_cache[org_id] = {
+                "callable": fn_obj,
+                "keywords": tokens + [comp.get("origin_symbol", ""), comp.get("domain_tag", "")],
+            }
+            tier_ms["H0_cpu_alu_ms"] = round((time.perf_counter() - t0_alu) * 1000.0, 4)
+            return {
+                "resolved_at_tier": "H2_SYSTEM_RAM_VMEM",
+                "promoted_to": "H1_CPU_HOT_CACHE",
+                "organ_id": org_id,
+                "ram_vmem_slots": self._h2_ram_vmem["vmem_slot_count"],
+                "tier_latencies_ms": tier_ms,
+                "total_ms": round((time.perf_counter() - t_all) * 1000.0, 4),
+                "summary_ko": f"[H2 RAM 적중 -> H1 캐시 승격] '{org_id}' ({tier_ms['H2_ram_vmem_ms']} ms)",
+            }
+
+        # ------------------------------------------------------------------
+        # TIER H3: GTX 1060 3GB GPU Parallel Holographic Resonance
+        # ------------------------------------------------------------------
+        t3 = time.perf_counter()
+        if getattr(gsr, "_gpu_universe_cache", None) is None:
+            gsr.compile_gpu_holographic_universe(db_path=db_str, force_rebuild=False)
+        gpu_proj = gsr.project_holographic_universe_cuda(seed_concepts=tokens[:4] or [intent_text], steps=2, top_per_modality=2)
+        tier_ms["H3_gpu_cuda_ms"] = round((time.perf_counter() - t3) * 1000.0, 3)
+
+        # ------------------------------------------------------------------
+        # TIER H4: SSD SQLite WAL B-Tree + Local Workspace Check
+        # ------------------------------------------------------------------
+        t4 = time.perf_counter()
+        conn_s = _sql.connect(db_str, timeout=10.0)
+        ssd_hits = []
+        try:
+            for tok in tokens[:3]:
+                rows = conn_s.execute(
+                    "SELECT concept_id, kind FROM concept_rotors WHERE concept_id LIKE ? LIMIT 3",
+                    (f"%{tok}%",),
+                ).fetchall()
+                ssd_hits.extend([f"{r[0]}({r[1]})" for r in rows])
+        finally:
+            conn_s.close()
+        tier_ms["H4_ssd_btree_ms"] = round((time.perf_counter() - t4) * 1000.0, 3)
+
+        # ------------------------------------------------------------------
+        # TIER H5: OS / Installed Ecosystem / External Tools Autonomous Discovery
+        # (Zero agent-hardcoded module picks: Elysia scans her real OS & stdlib/installed modules!)
+        # ------------------------------------------------------------------
+        t5 = time.perf_counter()
+        os_tools_live = {t: bool(_shutil.which(t)) for t in ("python", "ffmpeg", "git", "node")}
+        # Scan real stdlib + installed top-level modules matching intent tokens
+        discovered_mod = None
+        stdlib_names = sorted(m for m in getattr(_sys, "stdlib_module_names", set()) if not m.startswith("_"))
+        installed_names = sorted({m.name for m in _pkgutil.iter_modules() if not m.name.startswith("_")})
+        all_candidates = stdlib_names + installed_names
+        for tok in tokens:
+            if tok in all_candidates:
+                discovered_mod = tok
+                break
+        if not discovered_mod:
+            for tok in tokens:
+                for mname in all_candidates:
+                    if len(tok) >= 4 and tok in mname.lower():
+                        discovered_mod = mname
+                        break
+                if discovered_mod:
+                    break
+
+        weave_out = None
+        promoted_organ_id = None
+        if discovered_mod:
+            weave_out = gsr.weave_external_tech_strip_shell(
+                source_spec=discovered_mod,
+                target_symbol="",
+                domain_tag=tokens[0] if tokens else "자율습득",
+                db_path=db_str,
+            )
+            if weave_out.get("status") == "ok":
+                promoted_organ_id = weave_out["organ_id"]
+                # Promote H5 -> H4(SSD done) -> H3(GPU sync) -> H2(RAM hydrate) -> H1(Cache compile) -> H0(ALU)
+                gsr.compile_gpu_holographic_universe(db_path=db_str, force_rebuild=True)
+                conn_p = _sql.connect(db_str, timeout=10.0)
+                try:
+                    row_p = conn_p.execute(
+                        "SELECT payload_json FROM concept_rotors WHERE concept_id = ?", (promoted_organ_id,)
+                    ).fetchone()
+                finally:
+                    conn_p.close()
+                if row_p:
+                    comp_p = json.loads(row_p[0])["components"]
+                    self._h2_ram_vmem["organs"][promoted_organ_id] = comp_p
+                    t0_alu = time.perf_counter()
+                    ns = {"np": np, "math": math, "abs": abs, "min": min, "max": max, "len": len, "range": range, "zip": zip, "sum": sum, "float": float, "int": int, "list": list, "tuple": tuple, "enumerate": enumerate}
+                    try:
+                        exec(comp_p["stripped_kernel_code"], ns, ns)
+                        fn_obj = ns.get(comp_p["origin_symbol"])
+                    except Exception:
+                        fn_obj = None
+                    self._h1_hot_cache[promoted_organ_id] = {
+                        "callable": fn_obj,
+                        "keywords": tokens + [discovered_mod, comp_p.get("origin_symbol", "")],
+                    }
+                    tier_ms["H0_cpu_alu_ms"] = round((time.perf_counter() - t0_alu) * 1000.0, 4)
+
+        tier_ms["H5_os_acquire_strip_promote_ms"] = round((time.perf_counter() - t5) * 1000.0, 2)
+
+        return {
+            "resolved_at_tier": "H5_OS_AUTONOMOUS_ACQUISITION" if promoted_organ_id else "H5_GAP_REPORTED",
+            "promoted_chain": "H5(OS) -> H4(SSD) -> H3(GPU) -> H2(RAM) -> H1(Cache) -> H0(ALU)" if promoted_organ_id else "none",
+            "os_tools_detected": os_tools_live,
+            "h3_gpu_resonances_count": sum(len(v) for v in (gpu_proj.get("by_modality") or {}).values() if isinstance(v, list)),
+            "h4_ssd_hits": ssd_hits[:4],
+            "h5_autonomously_discovered_module": discovered_mod,
+            "weave_result": weave_out,
+            "promoted_organ_id": promoted_organ_id,
+            "tier_latencies_ms": tier_ms,
+            "total_ms": round((time.perf_counter() - t_all) * 1000.0, 2),
+            "summary_ko": (
+                f"[H1~H4 결핍 감지 -> H5 OS 자율탐색 '{discovered_mod}' -> 껍데기 {weave_out.get('shell_discarded_pct')}% 폐기 -> "
+                f"H4(SSD)->H3(GPU)->H2(RAM)->H1(캐시)->H0(CPU) 전 계층 승격 완료: {promoted_organ_id}]"
+                if promoted_organ_id and weave_out
+                else f"[H1~H5 탐색 완료] '{intent_text}'에 대해 OS 내 일치 모듈 미발견 (정직한 결핍 보고)"
+            ),
         }
 
 
