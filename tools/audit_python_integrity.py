@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-EXCLUDE_DIRS = {".git", ".eggs", "__pycache__", "build", "build_native_tests", "node_modules"}
+EXCLUDE_DIRS = {".git", ".eggs", "__pycache__", "build", "build_native_tests", "node_modules", "github_oss"}
 
 
 def audit(root: Path = ROOT, include_archive: bool = False) -> dict:

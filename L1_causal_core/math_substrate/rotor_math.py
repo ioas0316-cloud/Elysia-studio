@@ -9844,7 +9844,7 @@ for i in range(K):
             if isinstance(node, _ast.FunctionDef):
                 if target_symbol and node.name != target_symbol:
                     continue
-                if not target_symbol and node.name.startswith("_"):
+                if not target_symbol and (node.name.startswith("_") or node.name in ("main", "test", "cli")):
                     continue
                 # Count math/tensor/loop causal ops vs boilerplate
                 op_score = sum(
