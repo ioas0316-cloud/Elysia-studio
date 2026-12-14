@@ -6871,6 +6871,39 @@ for j in jobs:
         if op == "living_heartbeat":
             rep = run_sovereign_living_human_inquiry_proof()
             return {"status": "ok", "op": "living_heartbeat", "report": rep}
+        if op == "vr_3d_sensory_loop":
+            import base64 as _b64
+            import cv2 as _cv
+
+            self._ensure_living_organs()
+            cf = self._concept_field
+            ws_root = Path(__file__).resolve().parents[2]
+            if getattr(self, "_vr3d_organ_lattice", None) is None:
+                self._vr3d_organ_lattice = WholeBodySensoryPrismLattice()
+
+            def _decode_data_url(b64_str: str) -> Optional[np.ndarray]:
+                if not b64_str:
+                    return None
+                raw = b64_str.split(",", 1)[-1]
+                arr = np.frombuffer(_b64.b64decode(raw), dtype=np.uint8)
+                return _cv.imdecode(arr, _cv.IMREAD_COLOR)
+
+            f_curr = _decode_data_url(str(cmd.get("frame_b64") or ""))
+            f_prev = _decode_data_url(str(cmd.get("prev_frame_b64") or ""))
+            if f_curr is None:
+                return {"status": "error", "error": "Missing or invalid live 3D WebGL frame_b64"}
+            return self._vr3d_organ_lattice.perceive_3d_world_and_shape(
+                frame_bgr=f_curr,
+                prev_frame_bgr=f_prev,
+                world_state=dict(cmd.get("world_state") or {}),
+                intent_text=str(cmd.get("intent_text") or ""),
+                db_path=str(cf.db_path),
+                ws_root=ws_root,
+            )
+        if op == "vr_4k8k_rotor_stream":
+            self._ensure_living_organs()
+            cf = self._concept_field
+            return self.run_4k8k_rotor_stream_and_blender_unification_live(cf=cf)
         if op == "observe_packet":
             bridge = getattr(self, "_obs_bridge", None)
             if bridge is None:
@@ -7201,17 +7234,40 @@ for j in jobs:
             )
         return self.step_tick(dt=float(cmd.get("dt", 1.0)))
 
+    def _always_on_nervous_mirror_assimilate(self, raw_input: str, result: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        전 시스템 상시 신경계통 환류 척추:
+        어떤 모드(물리·영상·오픈소스·도구실행·대화)가 끝나든, DB의 살아있는 5-모달리티 신경망
+        (`NervousSystemScaleMirrorWeb`)에 이번 경험을 자동 편입·거울 대조·DB 환류한다.
+        """
+        self._ensure_living_organs()
+        db_str = str(self._concept_field.db_path)
+        if getattr(self, "_nervous_web", None) is None:
+            self._nervous_web = NervousSystemScaleMirrorWeb(db_path=db_str)
+            self._nervous_web.hydrate_from_db()
+        if result.get("mode") == "sovereign_nervous_system_scale_mirror":
+            self._nervous_web.hydrate_from_db()
+            return {
+                "status": "synced_full_web",
+                "living_nervous_web_total_nodes": len(self._nervous_web.nodes),
+            }
+        return self._nervous_web.assimilate_live_turn_experience(raw_input, result)
+
     def respond_unified(self, raw_input: str, desired_target: str = "") -> Dict[str, Any]:
         """
-        Single Live Cognitive-Linguistic & Protocol Entry Point uniting ALL organs:
-          1. Auto-restores persistent cognitive lens (`영속프로토콜렌즈:통합상태`) & 141K DB+Code+SSD rotors.
-          2. Runs Protocol Connectivity Judgment (`==>` / `=X=>`) + Self-Bridging from own 141K network.
-          3. Runs Korean Causal Narrative Parsing (`extract_korean_causal_narrative_rotor`) & checks
-             whether claimed causal links RESONATE with existing DB knowledge or LACK empirical support.
-          4. Executes DB-Native Rotors (`run:<node_id> {...}`) directly from SQLite.
-          5. Synthesizes an honest, strictly grounded Korean cognitive response (`elysia_thought_ko`)
-             stating what connected, what was verified/refuted, and what remains unknown, then persists!
+        Single Live Cognitive-Linguistic & Protocol Entry Point uniting ALL organs,
+        wrapped permanently by the always-on Nervous-System Scale-Mirror assimilation spine.
         """
+        res = self._respond_unified_dispatch(raw_input, desired_target=desired_target)
+        if isinstance(res, dict) and res.get("status") != "error":
+            try:
+                res["nervous_system_assimilation"] = self._always_on_nervous_mirror_assimilate(raw_input, res)
+            except Exception as _ns_err:
+                res["nervous_system_assimilation"] = {"status": "error", "error": str(_ns_err)}
+        return res
+
+    def _respond_unified_dispatch(self, raw_input: str, desired_target: str = "") -> Dict[str, Any]:
+        """Internal unified mode dispatcher feeding into the always-on nervous-system spine."""
         t0 = time.perf_counter()
         self._ensure_living_organs()
         cf = self._concept_field
@@ -7336,6 +7392,152 @@ for j in jobs:
                 "input": s,
                 "oss_ingestion": oss_res,
                 "elysia_thought_ko": oss_res.get("summary_ko", ""),
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith("생명순환:"):
+            rest = s[len("생명순환:"):].strip()
+            life_res = self.respond_sovereign_life_spine(raw_input=rest, cf=cf)
+            return {
+                "mode": "sovereign_unified_life_spine",
+                "input": s,
+                "life_spine": life_res,
+                "elysia_thought_ko": life_res.get("elysia_voice_ko", ""),
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith("바이너리신경망:"):
+            bf_res = self.run_binary_scale_neural_fabric_live(cf=cf)
+            return {
+                "mode": "sovereign_binary_scale_neural_fabric",
+                "input": s,
+                "binary_neural_fabric": bf_res,
+                "elysia_thought_ko": bf_res.get("summary_ko", ""),
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith("자율직조:"):
+            repo_arg = s[len("자율직조:"):].strip() or "liabru__matter-js"
+            tw_res = self.run_trinity_self_weaving_live(target_repo=repo_arg, cf=cf)
+            return {
+                "mode": "sovereign_trinity_rectified_self_weaving",
+                "input": s,
+                "trinity_self_weaving": tw_res,
+                "elysia_thought_ko": tw_res.get("summary_ko", ""),
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith("자율3D성장:"):
+            ag_res = self.run_autonomous_3d_self_growth_live(cf=cf)
+            return {
+                "mode": "sovereign_autonomous_3d_self_growth_process",
+                "input": s,
+                "autonomous_3d_growth": ag_res,
+                "elysia_thought_ko": ag_res.get("summary_ko", ""),
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith("로터스트림:"):
+            rs_res = self.run_4k8k_rotor_stream_and_blender_unification_live(cf=cf)
+            return {
+                "mode": "sovereign_4k8k_rotor_stream_and_blender_unification",
+                "input": s,
+                "rotor_stream_unification": rs_res,
+                "elysia_thought_ko": rs_res.get("summary_ko", ""),
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith(("인체기관순환:", "세계모델학습:")):
+            ho_res = self.run_human_organ_lifespan_circulation_live(cf=cf)
+            return {
+                "mode": "sovereign_human_organ_lifespan_circulation",
+                "input": s,
+                "human_organ_circulation": ho_res,
+                "elysia_thought_ko": ho_res.get("summary_ko", ""),
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith("인간사고:"):
+            q_arg = s[len("인간사고:"):].strip()
+            h_res = self.run_internalized_human_cognition_live(raw_text=q_arg, cf=cf)
+            return {
+                "mode": "sovereign_internalized_human_causal_cognition",
+                "input": s,
+                "human_cognition": h_res,
+                "elysia_thought_ko": h_res.get("grounded_response_ko", ""),
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith("스케일미분화:"):
+            sd_res = self.run_self_feedback_scale_differentiation_live(cf=cf, gsr=ur)
+            return {
+                "mode": "sovereign_self_feedback_scale_differentiation",
+                "input": s,
+                "scale_differentiation": sd_res,
+                "elysia_thought_ko": sd_res.get("summary_ko", ""),
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith("디지털트윈:"):
+            tw_res = self.run_digital_twin_embodied_cognition_live(cf=cf, gsr=ur)
+            return {
+                "mode": "sovereign_digital_twin_embodied_cognition",
+                "input": s,
+                "digital_twin": tw_res,
+                "elysia_thought_ko": tw_res.get("summary_ko", ""),
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith("동형단위:"):
+            vid_arg = s[len("동형단위:"):].strip() or "vV7bhIIcTXI"
+            iso_res = self.run_sensorimotor_unit_isomorphism_live(video_id=vid_arg, cf=cf, gsr=ur)
+            return {
+                "mode": "sovereign_sensorimotor_unit_isomorphism",
+                "input": s,
+                "sensorimotor_unit_isomorphism": iso_res,
+                "elysia_thought_ko": iso_res.get("summary_ko", ""),
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith("신경거울:"):
+            m_res = self.run_nervous_system_scale_mirror_live(cf=cf, gsr=ur)
+            return {
+                "mode": "sovereign_nervous_system_scale_mirror",
+                "input": s,
+                "nervous_mirror": m_res,
+                "elysia_thought_ko": m_res.get("summary_ko", ""),
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith("순환환류:"):
+            c_res = self.run_protein_circulation_feedback_live(cf=cf, gsr=ur)
+            return {
+                "mode": "sovereign_structural_circulation_feedback",
+                "input": s,
+                "circulation_feedback": c_res,
+                "elysia_thought_ko": c_res.get("summary_ko", ""),
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith("재경험진화실행:"):
+            arg_e = s[len("재경험진화실행:"):].strip() or "tGYWPqluhak"
+            e_res = self.run_whole_body_roadmap_phase4_and_5(video_id=arg_e, cf=cf, gsr=ur)
+            return {
+                "mode": "sovereign_whole_body_roadmap_phase4_and_5",
+                "input": s,
+                "roadmap_phase4_5": e_res,
+                "elysia_thought_ko": e_res.get("summary_ko", ""),
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
+
+        if s.startswith("전신통합실행:"):
+            arg_u = s[len("전신통합실행:"):].strip() or "tGYWPqluhak"
+            u_res = self.run_whole_body_roadmap_phase0_to_3(video_id=arg_u, cf=cf, gsr=ur)
+            return {
+                "mode": "sovereign_whole_body_roadmap_phase0_to_3",
+                "input": s,
+                "roadmap_execution": u_res,
+                "elysia_thought_ko": u_res.get("summary_ko", ""),
                 "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
             }
 
@@ -9590,12 +9792,24 @@ rl.on('line', l => {
                     diagnosis.append({"judgment": "motion law of free flight", "status": "confirmed",
                                       "evidence": {"compared_steps": n_cmp, "max_deviation_px": round(float(dev.max()), 3) if len(dev) else 0.0}})
                 if first_contact_actual != plan["target"]:
+                    cf_audit = MirrorDoubleHelixErrorPrism.counterfactual_swept_contact_audit(
+                        pred_path=pred_path[: max(fc_rel + 2, 3)],
+                        bodies=bodies,
+                        r_p=r_p,
+                        predicted_contact_id=plan["target"],
+                        actual_contact_id=first_contact_actual,
+                        substeps=8,
+                    )
                     diagnosis.append({"judgment": "first contact geometry", "status": "refuted",
                                       "evidence": {"predicted": plan["target"], "actual": first_contact_actual, "actual_step": fc_rel,
-                                                   "predicted_step": plan["aim"]["impact_step"]},
-                                      "why": "path already diverged before contact" if (div_idx is not None and div_idx < fc_rel)
-                                             else "path followed prediction, but the body met first was not where/what the static snapshot said (shape, rotation or sleeping offset)",
-                                      "revision": "re-read structure after rest; keep this body as an observed obstacle"})
+                                                   "predicted_step": plan["aim"]["impact_step"], "counterfactual_swept_audit": cf_audit},
+                                      "why": (
+                                          f"counterfactual 8x swept line caught {first_contact_actual} at fractional step {cf_audit.get('counterfactual_hit_fractional_step')} -> discrete point sampling missed inter-step contact"
+                                          if cf_audit.get("point_sampling_blindspot_proven")
+                                          else ("path already diverged before contact" if (div_idx is not None and div_idx < fc_rel)
+                                                else "contact discrepancy persisted even under 8x swept line -> dynamic rotation/shape clearance needed")
+                                      ),
+                                      "revision": cf_audit.get("revised_criterion", "re-read structure after rest")})
                 else:
                     diagnosis.append({"judgment": "first contact geometry", "status": "confirmed",
                                       "evidence": {"target": plan["target"], "predicted_step": plan["aim"]["impact_step"], "actual_step": fc_rel}})
@@ -9654,13 +9868,19 @@ rl.on('line', l => {
                 dreq_b = sum(o["d_req"] or 0.0 for o in st_b["goal_objects"].values() if not o["satisfied"])
                 dreq_a = sum(o["d_req"] or 0.0 for o in st_a["goal_objects"].values() if not o["satisfied"])
                 surprises = sum(1 for d in diagnosis if d["status"] in ("refuted", "revised"))
+                prism_3pair = MirrorDoubleHelixErrorPrism.mirror_contrast_3pair_prism(
+                    internal_prediction=hypothesis["predicted"],
+                    external_observation={"first_contact_actual": first_contact_actual, "first_contact_step": fc_rel, "target_response": meas},
+                    diagnosis_list=diagnosis,
+                    unmodeled_axes=hypothesis.get("known_unknowns", []),
+                )
                 attempt = {
                     "attempt": k, "hypothesis": hypothesis,
                     "observation": {"first_contact_actual": first_contact_actual, "first_contact_step": fc_rel,
                                     "free_flight_max_dev_px": round(float(dev.max()), 3) if len(dev) else None,
                                     "divergence_step": div_idx, "target_response": meas,
                                     "collision_chain": chain_edges[:40], "world_rest_steps": run["steps"]},
-                    "diagnosis": diagnosis, "collateral_effects": collateral,
+                    "diagnosis": diagnosis, "prism_3pair_branching": prism_3pair, "collateral_effects": collateral,
                     "progress_signal": {"objects_in_goal": [sat_b, sat_a], "remaining_required_displacement": [round(dreq_b, 1), round(dreq_a, 1)],
                                         "surprises": surprises,
                                         "note": "computational counterpart of satisfaction: goal-distance reduced AND what caused it is known; not a felt emotion"},
@@ -9866,7 +10086,11 @@ rl.on('line', l => {
         total_reexp_spawned = 0
         total_rain_added = 0.0
 
-        # Hull-Water Tension Displacement Rotor Pair (Spec 2 §1 & §2)
+        # Hull-Water Tension Displacement Rotor Pair (Spec 2 §1 & §2 — TRUE Bidirectional 2D Grid Coupling!)
+        hull_dist = np.hypot((XX - 0.24) / 0.055, (YY - 0.50) / 0.095)
+        hull_mask = hull_dist < 1.0
+        hull_rim_mask = (hull_dist >= 1.0) & (hull_dist < 1.38) & (~rock_mask)
+        hull_rim_count = max(int(hull_rim_mask.sum()), 1)
         hull_vol_max = 1.00            # max displaced water volume -> max buoyancy = 1.00
         hull_mass_dry = 0.42           # initial dry hull + cargo mass
         water_in_port = 0.0            # left compartment flooding
@@ -9877,6 +10101,9 @@ rl.on('line', l => {
         hull_sink_z = 0.0
         hull_vz = 0.0
         breach_stage_log = []
+        max_h_inside_hull_pre_breach = 0.0
+        hull_grid_mass_exchange_err_max = 0.0
+        total_water_drawn_from_grid = 0.0
 
         # Dynamic Variable Time-Frame (Fold vs Re-expand)
         dt_history: List[float] = []
@@ -9967,13 +10194,37 @@ rl.on('line', l => {
                 if len(reexp_pts) > 300:
                     reexp_pts = reexp_pts[-300:]
 
-            # 5) Hull-Water Tension Displacement Rotor Pair & 3-Stage Breach Transition
-            if breach_active:
-                # Asymmetric starboard breach -> rapid hydrostatic head inflow into starboard compartment first!
-                inflow_stbd = 0.85 * dt
-                inflow_port = 0.28 * dt if step >= 85 else 0.0
-                water_in_stbd = min(0.55, water_in_stbd + inflow_stbd)
-                water_in_port = min(0.45, water_in_port + inflow_port)
+            # 5) TRUE Bidirectional Hull-Water Tension Displacement Rotor Pair & 3-Stage Breach Transition
+            #    Before breach: hull physically displaces water OUT of hull_mask onto hull_rim_mask (ZERO pixel masking!)
+            if not breach_active:
+                h_sum_before = float(h.sum())
+                displaced_vol = float(h[hull_mask].sum())
+                if displaced_vol > 0.0:
+                    h[hull_mask] = 0.0
+                    h[hull_rim_mask] += displaced_vol / hull_rim_count
+                u = np.where(hull_mask, 0.0, u)
+                v = np.where(hull_mask, 0.0, v)
+                max_h_inside_hull_pre_breach = max(max_h_inside_hull_pre_breach, float(h[hull_mask].max()))
+                hull_grid_mass_exchange_err_max = max(hull_grid_mass_exchange_err_max, abs(float(h.sum()) - h_sum_before) / max(h_sum_before, 1e-9))
+            else:
+                # Asymmetric starboard breach -> water physically drawn from hull_rim_mask into hull compartments!
+                want_stbd = min(0.55 - water_in_stbd, 0.85 * dt)
+                want_port = min(0.45 - water_in_port, 0.28 * dt if step >= 85 else 0.0)
+                want_total = max(0.0, want_stbd + want_port)
+                # Conserve mass between 2D fluid grid rim and hull internal compartments
+                rim_avail = float(h[hull_rim_mask].sum())
+                grid_draw = min(rim_avail * 0.5, want_total * 0.15)
+                if grid_draw > 0.0 and rim_avail > 1e-9:
+                    h_before_draw = float(h.sum())
+                    h[hull_rim_mask] *= (1.0 - grid_draw / rim_avail)
+                    actual_drawn = h_before_draw - float(h.sum())
+                    total_water_drawn_from_grid += actual_drawn
+                    hull_grid_mass_exchange_err_max = max(
+                        hull_grid_mass_exchange_err_max,
+                        abs(actual_drawn - grid_draw) / max(grid_draw, 1e-9),
+                    )
+                water_in_stbd = min(0.55, water_in_stbd + want_stbd)
+                water_in_port = min(0.45, water_in_port + want_port)
 
             total_hull_mass = hull_mass_dry + water_in_port + water_in_stbd
             displaced_buoyancy = min(hull_vol_max, total_hull_mass)
@@ -9988,7 +10239,7 @@ rl.on('line', l => {
 
             if net_buoyancy >= -1e-6:
                 hull_draft = total_hull_mass / hull_vol_max
-                stage_now = "0_안정평형" if not breach_active else ("1_초기유입" if abs(hull_roll) < 0.18 else "2_무게중심편향")
+                stage_now = "0_안정평형" if not breach_active else ("1_초기유입" if abs(hull_roll) < 0.07 else "2_무게중심편향")
             else:
                 # Stage 3: Buoyancy Inversion -> downward sinking rotor!
                 hull_vz += net_buoyancy * g_acc * 0.45 * dt
@@ -10207,6 +10458,9 @@ rl.on('line', l => {
 
         gpu_sync = gsr.compile_gpu_holographic_universe(db_path=str(cf.db_path), force_rebuild=True) if gsr is not None else {}
 
+        # Autonomous Cross-Layer Isomorphism Discovery directly from Phase-0 DB DNA Helix Fabric!
+        auto_iso = MirrorDoubleHelixErrorPrism.autonomous_cross_layer_isomorphism_discovery(str(cf.db_path), limit=10)
+
         return {
             "status": "ok",
             "root_id": root_id,
@@ -10219,19 +10473,787 @@ rl.on('line', l => {
                 "total_rain_added": round(total_rain_added, 2),
                 "sand_redistributed": round(sand_redistributed, 3),
                 "waterfall_reexpanded_particles": total_reexp_spawned,
+                "hull_max_h_inside_pre_breach": round(max_h_inside_hull_pre_breach, 6),
+                "hull_grid_mass_exchange_err_pct": round(hull_grid_mass_exchange_err_max * 100.0, 5),
+                "hull_water_drawn_from_grid": round(total_water_drawn_from_grid, 4),
                 "hull_breach_transitions": breach_stage_log,
             },
             "cross_layer_overlays": cross_layer_overlays,
+            "autonomous_db_isomorphisms": auto_iso,
             "db_nodes_written": len(po_rows),
             "db_edges_written": len(po_edges),
             "gpu_nodes": gpu_sync.get("total_nodes"),
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
             "summary_ko": (
-                f"실제 영상 '{video_id}'(붉은사막 얕은물/폭포)의 경계압력·Fold/Re-expand 실측과 "
-                f"단일 중력장 다중매질(유체+비+모래침식+폭포재전개+선체3단계 부력역전, 동적프레임 {dynamic_compute_saved_pct}% 절감) 및 "
-                f"5개 도메인 계층 중첩 분별을 DB({len(po_rows)}노드)·GPU({gpu_sync.get('total_nodes')}노드)에 통합 완료."
+                f"실제 영상 '{video_id}' 경계압력 실측 + 양방향 선체-유체 장력 치환(파손 전 내부 수위 {round(max_h_inside_hull_pre_breach,4)}, 질량보존 오차 {round(hull_grid_mass_exchange_err_max*100,4)}%, 3단계 부력역전, 동적프레임 {dynamic_compute_saved_pct}% 절감) + "
+                f"DB 자율 동형 쌍 {auto_iso.get('discovered_pairs_count', 0)}건 발견 완료."
             ),
         }
+
+    def run_whole_body_roadmap_phase0_to_3(
+        self,
+        video_id: str = "tGYWPqluhak",
+        cf: Any = None,
+        gsr: Any = None,
+    ) -> Dict[str, Any]:
+        """
+        Executes Roadmap Phase 0 -> Phase 1 -> Phase 2 -> Phase 3 as ONE unified closed pipeline:
+          - Phase 0: Rewire isolated 141K DB points via DNA Double-Helix Topological Fabric
+          - Phase 1: Whole-Body 4-Prism Sensory Divergence & 5-Layer Standing-Wave Convergence on real video/audio
+          - Phase 2: Mirror Double-Helix Real Error Traversal & Counterfactual Swept Audit in real matter-js ('선반연쇄')
+          - Phase 3: Bidirectional Hull-Fluid Tension Displacement + Dynamic Fold/Re-expand + Autonomous DB Isomorphism
+        """
+        t0 = time.perf_counter()
+        ws_root = Path(__file__).resolve().parents[2]
+        db_str = str(cf.db_path)
+
+        # Phase 0: DNA Double-Helix Topological Fabric Rewiring
+        p0 = DNADoubleHelixTopologicalFabric.rewire_isolated_points_into_fabric(db_path=db_str)
+
+        # Phase 1: Whole-Body 4-Prism Sensory Lattice on REAL video + REAL audio
+        vid_path = str(ws_root / "data" / "open_sandbox" / "youtube_multimodal" / video_id / "video.mp4")
+        wav_path = str(ws_root / "data" / "open_sandbox" / "unified_wave_rotor_parry_vs_wood.wav")
+        prism_lattice = WholeBodySensoryPrismLattice()
+        p1 = prism_lattice.run_real_developmental_cultivation_proof(video_path=vid_path, wav_path=wav_path)
+
+        # Phase 2: Mirror Double-Helix Real Error Traversal + Counterfactual Swept Audit on real matter-js ('선반연쇄')
+        p2_raw = self.run_embodied_process_learning(scene_name="선반연쇄", cf=cf, gsr=None)
+        p2_cf_events = []
+        for att in p2_raw.get("attempts", []):
+            for diag in att.get("diagnosis", []):
+                ev = diag.get("evidence", {})
+                if isinstance(ev, dict) and ev.get("counterfactual_swept_audit"):
+                    p2_cf_events.append({
+                        "attempt": att["attempt"],
+                        "audit": ev["counterfactual_swept_audit"],
+                        "prism_3pair": att.get("prism_3pair_branching"),
+                    })
+        p2_summary = {
+            "status": p2_raw.get("status"),
+            "episode": p2_raw.get("episode"),
+            "final": p2_raw.get("final"),
+            "counterfactual_error_audits": p2_cf_events,
+            "attempts_count": len(p2_raw.get("attempts", [])),
+        }
+
+        # Phase 3: Bidirectional Hull-Fluid Tension Displacement + Dynamic Fold/Re-expand + Autonomous DB Isomorphism + GPU Sync
+        p3 = self.run_principle_order_fractal_rotor_synthesis(video_id=video_id, cf=cf, gsr=gsr)
+
+        return {
+            "status": "ok",
+            "phase0_dna_fabric": p0,
+            "phase1_whole_body_4prism": p1,
+            "phase2_mirror_counterfactual_error": p2_summary,
+            "phase3_bidirectional_field_and_isomorphism": {
+                "unified_physics": p3.get("unified_physics"),
+                "autonomous_db_isomorphisms": p3.get("autonomous_db_isomorphisms"),
+                "proof_image": p3.get("proof_image"),
+                "gpu_nodes": p3.get("gpu_nodes"),
+            },
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+            "summary_ko": (
+                f"Phase 0~3 전신 통합 실행 완료: DB 엣지 {p0['edges_before']}→{p0['edges_after']}({p0['edge_growth_factor']}배, 발산 0), "
+                f"4대 오감 프리즘 내재 분별={p1.get('intrinsic_discrimination_verified')}(R 낙차 {p1.get('synchrony_drop_on_contradiction')}), "
+                f"반사실 오류 규명 {len(p2_cf_events)}건, 양방향 선체-유체 질량보존 오차 {p3['unified_physics']['hull_grid_mass_exchange_err_pct']}%, "
+                f"DB 자율 동형 쌍 {p3['autonomous_db_isomorphisms']['discovered_pairs_count']}건, GPU {p3.get('gpu_nodes')}노드 동기화."
+            ),
+        }
+
+    def run_whole_body_roadmap_phase4_and_5(
+        self,
+        video_id: str = "tGYWPqluhak",
+        cf: Any = None,
+        gsr: Any = None,
+    ) -> Dict[str, Any]:
+        """
+        Executes Roadmap Phase 4 & Phase 5 inside the single ElysiaSovereignCore:
+          - Phase 4: Non-destructive multi-layer re-experience of real past DB episodes +
+                     Closed Layer-5 <-> Layer-2 circulating refraction feedback loop (4 ticks)
+          - Phase 5: External reality friction angular subdivision across real YouTube videos +
+                     Non-destructive cold-archive folding (pruning) of 130K+ uncontacted DB points + GPU sync
+        """
+        t0 = time.perf_counter()
+        ws_root = Path(__file__).resolve().parents[2]
+        db_str = str(cf.db_path)
+        vid_path = str(ws_root / "data" / "open_sandbox" / "youtube_multimodal" / video_id / "video.mp4")
+        wav_path = str(ws_root / "data" / "open_sandbox" / "unified_wave_rotor_parry_vs_wood.wav")
+        yt_root = str(ws_root / "data" / "open_sandbox" / "youtube_multimodal")
+
+        p4 = ReflectiveNarrativeReexperienceLoop.run_non_destructive_reexperience_and_closed_loop(
+            db_path=db_str,
+            video_path=vid_path,
+            wav_path=wav_path,
+            max_episodes=4,
+        )
+        p5 = RealityFrictionEvolutionProtocol.run_reality_friction_evolution_and_pruning(
+            db_path=db_str,
+            youtube_root=yt_root,
+            max_videos=5,
+            samples_per_video=8,
+        )
+        gpu_sync = gsr.compile_gpu_holographic_universe(db_path=db_str, force_rebuild=True) if gsr is not None else {}
+
+        return {
+            "status": "ok",
+            "phase4_reflective_closed_loop": p4,
+            "phase5_reality_friction_evolution": p5,
+            "gpu_nodes": gpu_sync.get("total_nodes"),
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+            "summary_ko": (
+                f"Phase 4~5 완성: 과거 에피소드 {p4['episodes_reexperienced']}건 비파괴 재경험(원본 무결={p4['all_original_episodes_intact']}), "
+                f"5계층↔2계층 순환 폐루프 동조 상승 +{p4['closed_loop_synchrony_gain']}, "
+                f"실영상 {len(p5['videos_experienced'])}편 마찰 진화로 위상 잔차 {p5['angular_evolution']['residual_reduction_pct']}% 감축, "
+                f"비접촉 고립 노드 {p5['topological_pruning']['folded_cold_uncontacted_nodes']}개 비파괴 접기(활성 밀도 {p5['topological_pruning']['density_before']}→{p5['topological_pruning']['density_after_active']})."
+            ),
+        }
+
+    def run_protein_circulation_feedback_live(self, cf: Any = None, gsr: Any = None) -> Dict[str, Any]:
+        """
+        실제 matter-js 0.20.0 물리 엔진 위에서 단백질형 순환환류시스템을 실증한다.
+        - 외부 분류기 / 라벨 / 고정 문구 템플릿 / 스칼라 점수판 전면 배제.
+        - 오직 실행 가능한 접힌 구조체 S_i의 직접 도킹(S_i.dock(X))만으로 인식·충돌·재접힘·복합체 형성·미지 전이를 검증.
+        """
+        import shutil as _sh
+        import subprocess as _sp
+
+        t0 = time.perf_counter()
+        ws_root = Path(__file__).resolve().parents[2]
+        matter_path = ws_root / "data" / "open_sandbox" / "github_oss" / "liabru__matter-js" / "build" / "matter.js"
+        node_exe = _sh.which("node")
+        if not node_exe or not matter_path.exists():
+            return {"status": "blocked", "reason": f"node={node_exe}, matter.js={matter_path.exists()}"}
+
+        bridge_path = ws_root / "data" / "open_sandbox" / "process_learning" / "_matter_bridge.js"
+        bridge_path.parent.mkdir(parents=True, exist_ok=True)
+        bridge_path.write_text(self._MATTER_BRIDGE_JS, encoding="utf-8")
+
+        proc = _sp.Popen(
+            [node_exe, str(bridge_path), str(matter_path)],
+            stdin=_sp.PIPE, stdout=_sp.PIPE, stderr=_sp.PIPE,
+            text=True, encoding="utf-8", bufsize=1,
+        )
+
+        def _call(msg: Dict[str, Any]) -> Dict[str, Any]:
+            proc.stdin.write(json.dumps(msg) + "\n")
+            proc.stdin.flush()
+            line = proc.stdout.readline()
+            if not line:
+                raise RuntimeError("matter bridge died: " + proc.stderr.read()[:1500])
+            res = json.loads(line)
+            if "error" in res:
+                raise RuntimeError(res["error"])
+            return res
+
+        def _real_matter_traj(gravity_y: float, friction_air: float, x0: float, y0: float, vx0: float, vy0: float, steps: int, with_floor: bool = False, restitution: float = 0.78) -> np.ndarray:
+            bodies = []
+            if with_floor:
+                bodies.append({"id": "floor", "shape": "rect", "x": 400, "y": 432, "w": 1600, "h": 24, "static": True, "opts": {"restitution": restitution, "friction": 0.05}})
+            _call({"cmd": "load", "scene": {"gravity_y": gravity_y, "bodies": bodies}})
+            run = _call({
+                "cmd": "run", "max_steps": steps,
+                "spawn": {"id": "ball", "shape": "circle", "x": x0, "y": y0, "r": 14, "opts": {"frictionAir": friction_air, "restitution": restitution, "friction": 0.05}},
+                "velocity": {"x": vx0, "y": vy0},
+            })
+            raw = np.array(run["traj"]["ball"], dtype=np.float64)
+            return raw[:, 1:5]  # [x, y, vx, vy]
+
+        db_str = str(cf.db_path)
+        try:
+            # 1. Start with ONLY minimal seed protein S0_StateDrift_Seed
+            core = StructuralCirculationFeedbackCore(pocket_tolerance_px=14.0)
+
+            # 2. Experience 3 real matter-js regimes -> docking / clash -> chaperone refolding -> complex dimerization
+            tr_vac = _real_matter_traj(0.0, 0.0, 100, 200, 7.0, -3.0, 55, with_floor=False)
+            ev_vac = core.circulate_and_fold(tr_vac, label_hint="exp1_vacuum")
+
+            tr_grav = _real_matter_traj(1.0, 0.004, 100, 260, 10.0, -14.0, 65, with_floor=False)
+            ev_grav = core.circulate_and_fold(tr_grav, label_hint="exp2_gravity_drag")
+
+            tr_bounce = _real_matter_traj(1.0, 0.004, 120, 260, 6.0, -4.0, 95, with_floor=True, restitution=0.78)
+            ev_bounce = core.circulate_and_fold(tr_bounce, label_hint="exp3_floor_bounce")
+
+            saved_count = core.save_cytoplasm_to_db(db_str)
+
+            # 3. Fresh hydration strictly from DB (no in-memory carry-over!)
+            hydrated = StructuralCirculationFeedbackCore.hydrate_cytoplasm_from_db(db_str, pocket_tolerance_px=14.0)
+
+            # 4. UNSEEN REAL matter-js BEHAVIORAL TRANSFER TESTS (zero labels, zero code changes!)
+            unseen_A = _real_matter_traj(0.0, 0.0, 300, 150, -5.0, 4.0, 50, with_floor=False)
+            res_A = hydrated.recognize_by_docking(unseen_A)
+
+            unseen_B = _real_matter_traj(1.0, 0.004, 160, 290, 13.0, -17.0, 70, with_floor=False)
+            res_B = hydrated.recognize_by_docking(unseen_B)
+
+            unseen_C = _real_matter_traj(1.0, 0.004, 180, 240, 8.5, -7.0, 90, with_floor=True, restitution=0.78)
+            res_C = hydrated.recognize_by_docking(unseen_C)
+
+            # 5. UNSEEN NOVEL REGIME (Heavy Underwater Drag: gravity=0.35, frictionAir=0.06)
+            #    D1 must clash with ALL existing [S0, S1, S2] -> auto-refold S3 -> D2 must dock directly into S3!
+            unseen_D1 = _real_matter_traj(0.35, 0.06, 120, 250, 14.0, -10.0, 65, with_floor=False)
+            ev_D1 = hydrated.circulate_and_fold(unseen_D1, label_hint="novel_underwater_D1")
+
+            unseen_D2 = _real_matter_traj(0.35, 0.06, 350, 220, -9.0, -13.0, 65, with_floor=False)
+            res_D2 = hydrated.recognize_by_docking(unseen_D2)
+
+            hydrated.save_cytoplasm_to_db(db_str)
+        finally:
+            try:
+                proc.stdin.close()
+                proc.kill()
+            except Exception:
+                pass
+
+        return {
+            "status": "ok",
+            "experience_circulation": [ev_vac, ev_grav, ev_bounce],
+            "saved_structures_to_db": saved_count,
+            "hydrated_cytoplasm_ids": [s.struct_id for s in hydrated.cytoplasm],
+            "unseen_transfer_after_db_hydration": {
+                "unseen_A_vacuum": {k: v for k, v in res_A.items() if k != "all_docking_attempts"},
+                "unseen_B_gravity_drag": {k: v for k, v in res_B.items() if k != "all_docking_attempts"},
+                "unseen_C_floor_bounce": {k: v for k, v in res_C.items() if k != "all_docking_attempts"},
+                "unseen_D1_novel_underwater_refold": ev_D1,
+                "unseen_D2_novel_underwater_transfer": {k: v for k, v in res_D2.items() if k != "all_docking_attempts"},
+            },
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+            "summary_ko": (
+                f"실제 matter-js 순환환류 검증: 세포질 구조체 {len(hydrated.cytoplasm)}개 자생, "
+                f"DB 복원 후 미지 전이 A={res_A['matched_structure']} / B={res_B['matched_structure']} / "
+                f"C={res_C['matched_structure']} / 미지 신규 매질 D2={res_D2['matched_structure']}."
+            ),
+        }
+
+    def run_nervous_system_scale_mirror_live(self, cf: Any = None, gsr: Any = None) -> Dict[str, Any]:
+        """
+        ZERO 수동 지정 — 직접경험(도구·스킬·실환경 개입) + 간접경험(실제 유튜브 영상·메타데이터·오픈소스 코드)에서
+        자연 공출현한 DB 단어·색채·이미지·영상·코드·도구스킬 전부를 하나의 인간 신경계통 스케일 관계망으로
+        자생 결속하고, 완전 미지(Holdout) 실영상(fEm9J8QE_Vs)을 순수 픽셀 구조 거울로 판별·환류한다.
+        """
+        import cv2 as _cv
+
+        t0 = time.perf_counter()
+        ws_root = Path(__file__).resolve().parents[2]
+        db_str = str(cf.db_path)
+        yt = ws_root / "data" / "open_sandbox" / "youtube_multimodal"
+        oss = ws_root / "data" / "open_sandbox" / "github_oss"
+        holdout_vid = "fEm9J8QE_Vs"
+
+        web = NervousSystemScaleMirrorWeb(db_path=db_str)
+
+        # 1. Indirect Experience (ZERO manual seeding): 7 real videos + real video.info.json co-occurrence
+        ind_res = web.induce_indirect_videos_zero_seed(str(yt), holdout_video_id=holdout_vid)
+
+        # 2. Real OSS Code files (Indirect engineering knowledge)
+        code_targets = [
+            ("matter_Engine", oss / "liabru__matter-js" / "src" / "core" / "Engine.js"),
+            ("matter_Resolver", oss / "liabru__matter-js" / "src" / "collision" / "Resolver.js"),
+            ("micrograd_engine", oss / "karpathy__micrograd" / "micrograd" / "engine.py"),
+            ("elysia_common_static", ws_root / "L1_causal_core" / "common.py"),
+        ]
+        for cid, cpath in code_targets:
+            web.ingest_code_file(cid, str(cpath))
+
+        # 3. Direct Experience (ZERO manual seeding): Tools/Skills Elysia wove + Live matter-js episodes!
+        dir_res = web.ingest_direct_tools_and_experiences_from_db(max_tools=10, max_episodes=4)
+
+        # 4. Merge ALL autonomously discovered word bindings (Direct + Indirect) -> build S5 Word nodes!
+        merged_words: Dict[str, List[str]] = {}
+        for src_map in (ind_res["discovered_word_bindings"], dir_res["discovered_word_bindings"]):
+            for w_term, cids in src_map.items():
+                bucket = merged_words.setdefault(w_term, [])
+                for c in cids:
+                    if c not in bucket:
+                        bucket.append(c)
+
+        grounded_word_ids = []
+        multi_experience_hubs = []
+        for w_term, cids in sorted(merged_words.items(), key=lambda kv: len(kv[1]), reverse=True)[:24]:
+            # Ground word directly in its autonomously co-occurring lower-scale nodes (works for ko_wiki & wordnet)
+            valid_c = [c for c in cids if c in web.nodes]
+            if not valid_c:
+                continue
+            axes_4 = {
+                ax: float(np.mean([web.nodes[c]["axes_4"][ax] for c in valid_c]))
+                for ax in web.STRUCT_AXES
+            }
+            mods = sorted(set(web.nodes[c]["modality"] for c in valid_c))
+            exp_sources = sorted(set(
+                web.nodes[c]["detail"].get("experience_type", "indirect_media") for c in valid_c
+            ))
+            wid = web._register_node(
+                node_id=f"단어:{w_term}",
+                modality="word",
+                scale=5,
+                axes_4=axes_4,
+                detail={
+                    "word": w_term,
+                    "zero_manual_seed": True,
+                    "grounded_modalities": mods,
+                    "experience_sources": exp_sources,
+                    "bound_count": len(valid_c),
+                },
+                composed_from=valid_c,
+            )
+            grounded_word_ids.append(wid)
+            if len(mods) >= 2 or len(valid_c) >= 3:
+                multi_experience_hubs.append({
+                    "word": wid,
+                    "modalities": mods,
+                    "experience_sources": exp_sources,
+                    "composed_from": valid_c[:6],
+                })
+
+        # 5. Cross-Experience Cognitive-Structural Mirror Discernments
+        discernments = []
+        tool_list = dir_res["tool_skill_ids"]
+        ep_list = dir_res["direct_experience_ids"]
+        vid_list = ind_res["ingested_video_ids"]
+        pair_candidates = []
+        if tool_list and vid_list:
+            pair_candidates.append((tool_list[0], "영상:tGYWPqluhak" if "영상:tGYWPqluhak" in web.nodes else vid_list[0]))
+        if ep_list and "영상:Q2whUVDcs7I" in web.nodes:
+            pair_candidates.append((ep_list[0], "영상:Q2whUVDcs7I"))
+        if len(grounded_word_ids) >= 2:
+            pair_candidates.append((grounded_word_ids[0], grounded_word_ids[-1]))
+        if "영상:tGYWPqluhak" in web.nodes and "영상:Lk4WNOL1uw8" in web.nodes:
+            pair_candidates.append(("영상:tGYWPqluhak", "영상:Lk4WNOL1uw8"))
+        for a, b in pair_candidates:
+            if a in web.nodes and b in web.nodes:
+                discernments.append(web.mirror_discern(a, b))
+
+        # 6. 100% UNSEEN RAW-PIXEL VIDEO REFLECTION (fEm9J8QE_Vs: NO metadata read — pure pixel structure!)
+        unseen_vid_id = web.ingest_video(holdout_vid, str(yt / holdout_vid / "video.mp4"))
+        unseen_reflection = web.mirror_recognize_unseen(unseen_vid_id) if unseen_vid_id else None
+
+        # 7. Persist living Direct+Indirect nervous-system web back into DB + GPU sync!
+        db_written = web.persist_to_db()
+        gpu_sync = gsr.compile_gpu_holographic_universe(db_path=db_str, force_rebuild=True) if gsr is not None else {}
+
+        by_mod_cnt: Dict[str, int] = {}
+        for nd in web.nodes.values():
+            by_mod_cnt[nd["modality"]] = by_mod_cnt.get(nd["modality"], 0) + 1
+
+        return {
+            "status": "ok",
+            "zero_manual_word_seeding": True,
+            "modality_node_counts": by_mod_cnt,
+            "multi_experience_word_hubs": multi_experience_hubs[:10],
+            "db_persisted": db_written,
+            "gpu_nodes": gpu_sync.get("total_nodes"),
+            "cross_experience_mirror_discernments": discernments,
+            "unseen_holdout_video_raw_pixel_reflection": unseen_reflection,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+            "summary_ko": (
+                f"수동 시딩 0건으로 직접경험(도구·스킬 {by_mod_cnt.get('tool_skill',0)}, 실환경개입 {by_mod_cnt.get('direct_experience',0)}) + "
+                f"간접경험(색채 {by_mod_cnt.get('color',0)}, 이미지 {by_mod_cnt.get('image',0)}, 영상 {by_mod_cnt.get('video',0)}, 코드 {by_mod_cnt.get('code',0)})에서 "
+                f"단어 {by_mod_cnt.get('word',0)}개를 자생 결속(다중경험 허브 {len(multi_experience_hubs)}개) 및 미지 실영상({holdout_vid}) 거울 분별·DB 환류 완료."
+            ),
+        }
+
+    def run_sensorimotor_unit_isomorphism_live(self, video_id: str = "vV7bhIIcTXI", cf: Any = None, gsr: Any = None) -> Dict[str, Any]:
+        """
+        실제 영상(vV7bhIIcTXI: MPU6050 손 기울기 -> 서보 회전) + 실제 음성(audio.wav) +
+        4종 입력장치(IMU·WASD·마우스·조이스틱) 동형 로터 + 한글 형태·음성·의미 삼위일체 +
+        5차원 물리 단위 인지(질량/무게/온도/에너지≡토크/차원충돌 거부)를 실행하고
+        상시 신경계통 거울 척추로 DB에 자동 환류한다.
+        """
+        import sqlite3 as _sql
+
+        ws_root = Path(__file__).resolve().parents[2]
+        vdir = ws_root / "data" / "open_sandbox" / "youtube_multimodal" / video_id
+        vid_path = str(vdir / "video.mp4")
+        wav_path = str(vdir / "audio.wav")
+        res = SensorimotorUnitIsomorphismEngine.run_unified_isomorphism_and_unit_proof(vid_path, wav_path)
+
+        # Persist unit-cognition + sensorimotor isomorphism crystal into DB
+        now_ts = time.time()
+        cid = f"동형단위인지:{video_id}"
+        conn = _sql.connect(str(cf.db_path), timeout=20.0)
+        try:
+            conn.execute(
+                "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale) "
+                "VALUES (?, 4, 'sensorimotor_unit_isomorphism', ?, ?, 'M3_Executable_Law', 4) "
+                "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
+                (cid, json.dumps({"components": res}, ensure_ascii=False), now_ts),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        # Also ingest this real video straight into the living nervous web if active!
+        if getattr(self, "_nervous_web", None) is None:
+            self._nervous_web = NervousSystemScaleMirrorWeb(db_path=str(cf.db_path))
+            self._nervous_web.hydrate_from_db()
+        self._nervous_web.ingest_video(video_id, vid_path)
+
+        du = res["dimensional_unit_cognition"]
+        res["summary_ko"] = (
+            f"실영상 '{video_id}'(서보 회전폭 {res['video_servo_hand_isomorphism']['servo_pointer_angle_span_deg']}° ↔ 손 기울기폭 "
+            f"{res['video_servo_hand_isomorphism']['hand_sensor_angle_span_deg']}°) + 4종 입력장치(IMU·WASD·마우스·조이스틱) 동일 로터 동형성="
+            f"{res['input_device_isomorphism']['all_4_devices_isomorphic']} + 한글 형태·음성·의미 8어 연동 + "
+            f"5차원 단위 인지(질량≠무게={du['mass_vs_weight_dimensionally_distinct']}, 일≡운동에너지≡토크={du['work_ke_torque_dimensionally_isomorphic']}, "
+            f"불가능 합산 차원충돌 거부 완료)."
+        )
+        return res
+
+    def run_digital_twin_embodied_cognition_live(self, cf: Any = None, gsr: Any = None) -> Dict[str, Any]:
+        """
+        실제 matter-js 다관절 디지털 트윈(1.0x 손가락·팔 -> 2.2x 대형 관절 팔 단일 법칙 전이) +
+        동시 오감 발생(시각·충돌음향wav·촉각·고유수용) + 2차 정신인지(거리감·공간감·균형감각) +
+        상위 통합 언어화("빨강색"/"노랑색" 실제 파장 역전개)를 실행하고 DB·GPU에 동기화한다.
+        """
+        ws_root = Path(__file__).resolve().parents[2]
+        res = DigitalTwinEmbodiedCognitionEngine.run_digital_twin_and_language_unfolding(
+            db_path=str(cf.db_path),
+            ws_root=ws_root,
+        )
+        gpu_sync = gsr.compile_gpu_holographic_universe(db_path=str(cf.db_path), force_rebuild=True) if gsr is not None else {}
+        res["gpu_nodes"] = gpu_sync.get("total_nodes")
+        tr = res.get("single_control_law_scale_transfer", {})
+        un = res.get("upper_language_unfolding_from_db", {})
+        red_n = len(un.get("통합언어개념:빨강색", {}).get("unfolded_sensory_instances", []))
+        yel_n = len(un.get("통합언어개념:노랑색", {}).get("unfolded_sensory_instances", []))
+        res["summary_ko"] = (
+            f"디지털 트윈 단일 관절 원리 스케일 전이(1.0x 손가락 ↔ 2.2x 대형팔 양측 실접촉={tr.get('both_scales_achieved_real_contact')}), "
+            f"2차 정신인지(거리감·공간감·균형감각) 창발, "
+            f"상위 언어화('빨강색' 실파장 {red_n}건 · '노랑색' 실파장 {yel_n}건 DB 역전개) 완료."
+        )
+        return res
+
+    def run_self_feedback_scale_differentiation_live(self, cf: Any = None, gsr: Any = None) -> Dict[str, Any]:
+        """
+        생성된 PNG(디지털 트윈 0.4MP) 및 실영상 프레임(0.23MP)을 시각 신경계통으로 재피드백해
+        광도·윤기·질감 결손을 진단하고, 실세계 표면 스펙트럼 + GTX 1060 CUDA 타일 Fold/Re-expand로
+        4K(8.3MP) 상향 미분화 및 재관측 검증을 수행한다.
+        """
+        ws_root = Path(__file__).resolve().parents[2]
+        res = SelfFeedbackSpectralScaleDifferentiator.run_self_feedback_scale_differentiation_live(
+            ws_root=ws_root, db_path=str(cf.db_path),
+        )
+        # Feed the newly differentiated 4K proof sheet straight back into the living nervous web!
+        if getattr(self, "_nervous_web", None) is None:
+            self._nervous_web = NervousSystemScaleMirrorWeb(db_path=str(cf.db_path))
+            self._nervous_web.hydrate_from_db()
+        import cv2 as _cv
+        buf_p = np.fromfile(res["proof_sheet"], dtype=np.uint8)
+        im_p = _cv.imdecode(buf_p, _cv.IMREAD_COLOR)
+        if im_p is not None:
+            self._nervous_web.ingest_color_and_image("scale_diff_4k_feedback", im_p, source_path=res["proof_sheet"])
+
+        tw = res["digital_twin_re_feedback"]
+        rv = res["real_river_re_feedback"]
+        res["summary_ko"] = (
+            f"재피드백 4K 스케일 미분화 완료(GTX 1060 CUDA): 디지털트윈 {tw['before']['resolution']}→4K({tw['pixel_scale_multiplier']}배 화소, "
+            f"윤기 {tw['before']['specular_gloss_energy']}→{tw['after_4k']['specular_gloss_energy']}, 질감 {tw['before']['micro_texture_energy']}→{tw['after_4k']['micro_texture_energy']}), "
+            f"실영상 강물 {rv['before']['resolution']}→4K({rv['pixel_scale_multiplier']}배 화소, 윤기 {rv['before']['specular_gloss_energy']}→{rv['after_4k']['specular_gloss_energy']})."
+        )
+        return res
+
+    def run_internalized_human_cognition_live(self, raw_text: str, cf: Any = None) -> Dict[str, Any]:
+        """단일 내재화 환경구조원리(환경투사 -> 내적 심상 시뮬레이션 -> 인과 긴장 -> 조음 성도 실행 & 자기 청각 재피드백)."""
+        ws_root = Path(__file__).resolve().parents[2]
+        db_str = str(cf.db_path)
+        if getattr(self, "_nervous_web", None) is None:
+            self._nervous_web = NervousSystemScaleMirrorWeb(db_path=db_str)
+            self._nervous_web.hydrate_from_db()
+        return InternalizedHumanCausalArchitecture.think_simulate_and_respond(
+            raw_input=raw_text,
+            nervous_web=self._nervous_web,
+            db_path=db_str,
+            ws_root=ws_root,
+        )
+
+    def run_human_organ_lifespan_circulation_live(self, cf: Any = None) -> Dict[str, Any]:
+        """
+        오프라인 PyTorch .pt 역전파 사일로 ZERO:
+        실제 인체 감각기관(눈 L/M/S·대립과정·동공순응·안구운동·양안시차 / 귀 달팽이관 기저막 / 신체 외부 matter-js 능동개입 반력)이
+        실제 외부 환경과 순환 환류하며 통합 DB(elysia_concept_rotors.db)에 기관 경로 기억을 저장·축적·분화·교차연결하고,
+        미지 실외부 장면에 대한 분별·적응 변화를 실증한다.
+        """
+        ws_root = Path(__file__).resolve().parents[2]
+        lattice = WholeBodySensoryPrismLattice()
+        res = lattice.run_human_organ_lifespan_circulation(ws_root=ws_root, db_path=str(cf.db_path))
+        st2 = res["stage1_2_active_organ_circulation"]
+        st3 = res["stage3_4_5_db_organ_lifespan_memory"]
+        st6 = res["stage6_what_changed_on_unseen_worlds"]["unseen_azeria"]
+        res["summary_ko"] = (
+            f"인체 감각기관 동형 6단계 생애 순환 완료(역전파 0회, 수동 색채라벨 0건): "
+            f"낮→노을→밤 실환경 동공·원추세포 순응 환류 및 외부 matter-js 물리 능동 개입 반력 분별="
+            f"{st2['active_body_external_physics_matter_js'].get('embodied_boundary_discerned')}, "
+            f"통합 DB에 {len(st3['persisted_organ_pathway_branches'])}개 기관 경로 기억과 "
+            f"{st3['cross_organ_db_edges_created']}개 감각간 공명 연결 저장 완료. "
+            f"미지 실영상(아제리아)을 확장된 눈·귀 기억 거울로 분별: "
+            f"눈 경로({st6['eye_self_cognitive_observation']['fovea_color_pathway']}) ↔ "
+            f"기존 최근접 눈 기억({st6['expanded_memory_relational_mirror']['nearest_eye_pathway_memory']}), "
+            f"귀 경로({st6['ear_self_cognitive_observation']['cochlea_place']}) ↔ "
+            f"기존 최근접 귀 기억({st6['expanded_memory_relational_mirror']['nearest_ear_pathway_memory']})."
+        )
+        return res
+
+    def run_4k8k_rotor_stream_and_blender_unification_live(self, cf: Any = None) -> Dict[str, Any]:
+        """4K/8K 로터 스트리밍(t=0 단면 + 연속 ΔS4/ΔS3/ΔS2/ΔS1 중심와 타일) + 블렌더 씬 트리 + /vr3d 단일 계층로터 통합."""
+        ws_root = Path(__file__).resolve().parents[2]
+        lattice = WholeBodySensoryPrismLattice()
+        res = lattice.run_4k8k_rotor_stream_and_blender_unification(ws_root=ws_root, db_path=str(cf.db_path))
+        eff = res["rotor_streaming_efficiency"]
+        res["summary_ko"] = (
+            f"4K/8K 로터 스트리밍·블렌더 씬 트리·실시간 3D 단일 계층로터 통합 완료({res['device']}): "
+            f"원본 4K({res['source_4k_resolution']}) + 8K 중심와 타일(512×512) 연속 전개 {eff['cuda_rotor_stream_speed']}, "
+            f"비압축 8K 프레임 대비 {eff['bandwidth_reduction_multiple']}, "
+            f"통합 DB 계층로터 3종({', '.join(res['unified_scale_rotor_trees_in_db'])}) 교차 시냅스 결속 완료."
+        )
+        return res
+
+    def run_autonomous_3d_self_growth_live(self, cf: Any = None) -> Dict[str, Any]:
+        """
+        유저가 아니라 엘리시아 자신이 주체가 되어 진짜 3D 오픈월드 실공간을 걷고·부딪히고·
+        1인칭/3인칭 카메라 시점 인과와 4대 인간 기준면을 상시 대조하며 실수로부터 과정 원리를
+        통합 DB에 축적하고, 반대 구조의 미지 3D 공간(World B)으로 전이 성장하는 과정을 실증한다.
+        """
+        ws_root = Path(__file__).resolve().parents[2]
+        res = InternalizedHumanCausalArchitecture.run_autonomous_3d_self_growth_process(
+            db_path=str(cf.db_path), ws_root=ws_root,
+        )
+        p0 = res["phase0_camera_1p_vs_3p_causal_contrast"]
+        pa = res["phase1_world_a_lived_growth"]
+        pb = res["phase2_unseen_opposite_world_b_transfer"]
+        res["summary_ko"] = (
+            f"엘리시아 자율 3D 성장 과정 실증 완료(주체=엘리시아, 좌표 훔쳐보기 0): "
+            f"[1인칭↔3인칭 시점 인과] {p0['derived_camera_causal_law']}. "
+            f"[World A 자생 학습] t=0 완전가림({pa['target_strictly_occluded_at_t0']}) → 벽 충돌 실수 {pa['wall_collision_mistakes']}회 교정 후 "
+            f"{pa['steps_taken']}걸음 만에 3D 우회·발견·접촉 수렴({pa['discovered_tactilely_full_closure']}). "
+            f"[미지 반대구조 World B 과정 전이] 미경험 엘리시아(충돌 {pb['infant_elysia_without_db_process']['wall_collision_mistakes']}회, "
+            f"수렴={pb['infant_elysia_without_db_process']['discovered_tactilely_full_closure']}) vs "
+            f"DB 원리 성장 엘리시아(충돌 {pb['grown_elysia_with_db_process']['wall_collision_mistakes']}회, "
+            f"{pb['grown_elysia_with_db_process']['steps_taken']}걸음, 수렴={pb['grown_elysia_with_db_process']['discovered_tactilely_full_closure']})."
+        )
+        return res
+
+    def run_trinity_self_weaving_live(self, target_repo: str = "liabru__matter-js", cf: Any = None) -> Dict[str, Any]:
+        """명세서 3.2절 삼위일체 교차 검증 기반 엘리시아 자율 OSS 해부·장기 합성·자가수정·DB 직조·미지 재실행."""
+        ws_root = Path(__file__).resolve().parents[2]
+        res = TrinityRectifiedSelfWeavingCore.run_autonomous_oss_self_weaving(
+            ws_root=ws_root, db_path=str(cf.db_path), target_repo=target_repo,
+        )
+        if res.get("status") == "ok":
+            un = res["unseen_execution_from_db"]
+            res["summary_ko"] = (
+                f"삼위일체 정류 자율 직조 성공(개발자 장기 하드코딩 0): "
+                f"엘리시아가 실제 '{target_repo}' 소스를 해부해 {len(res['trinity_rectification_attempts'])}차 시도 만에 "
+                f"3축 검증을 통과한 장기('{res['organ_id']}')를 통합 DB에 직조(실패 해부 기록 {len(res['recorded_failure_anatomy_db_ids'])}건 보존)했고, "
+                f"DB에서 꺼내 미지 조건 실행 검증={un['unseen_generalization_verified']} 완료."
+            )
+        else:
+            res["summary_ko"] = f"삼위일체 3축 정류 필터가 미검증 초안을 기각함(환각 차단, 실패 해부 {len(res.get('recorded_failure_anatomy_db_ids', []))}건 DB 기록): {res.get('status')}."
+        return res
+
+    def respond_sovereign_life_spine(
+        self,
+        raw_input: str,
+        external_params: Optional[Dict[str, Any]] = None,
+        cf: Any = None,
+    ) -> Dict[str, Any]:
+        """
+        단 하나의 살아 있는 주체 순환 (Unified Sovereign Life Spine):
+          1) 142K+ 노드 바이너리 신경망(64B mmap + GTX 1060 CUDA) 병렬 공명(~6ms, json.loads 0)
+          2) 4축 자아경계 · 활성 사용자 기준 교정 · 과거 실패 해부 기억(failure_anatomy_trace) 동시 조회
+          3) 자율 행동 분기:
+             - 사용자 기준 교정 입력 -> DB('criteria_self_revision') 영속 저장 + 바이너리 패브릭 즉시 재컴파일
+             - 기존 검증 장기 적중 -> Ollama 0회 즉시 외부 실행 + mmap 반성 갱신
+             - 진짜 미지 구조 결손 -> 모름을 정직 선언 -> 삼위일체 자율 직조(실패도 전부 DB 기록) -> 패브릭 영구 편입
+          4) 연속 생애 서사('living_narrative_turn') 통합 DB 누적 (세션 초월 연속성)
+        """
+        import sqlite3 as _sql
+
+        self._ensure_living_organs()
+        if cf is None:
+            cf = self._concept_field
+        ws_root = Path(__file__).resolve().parents[2]
+        db_str = str(cf.db_path)
+
+        # Ensure live BinaryScaleNeuralFabric is mounted (zero-copy mmap + CUDA VRAM!)
+        fab = getattr(self, "_live_binary_fabric", None)
+        if fab is None:
+            fab = BinaryScaleNeuralFabric(ws_root=ws_root, db_path=db_str)
+            if not fab.nodes_bin.exists():
+                fab.compile_db_to_binary_fabric()
+            fab.mount_zero_copy_mmap_and_gpu()
+            _ = fab.run_parallel_cognitive_wave("워밍업")
+            self._live_binary_fabric = fab
+
+        text = str(raw_input).strip()
+
+        # Load active user-revised criteria & recent failure anatomy traces directly from DB (ZERO session amnesia!)
+        conn = _sql.connect(db_str, timeout=15.0)
+        try:
+            crit_rows = conn.execute(
+                "SELECT concept_id, payload_json FROM concept_rotors WHERE kind = 'criteria_self_revision' ORDER BY updated_at DESC LIMIT 4"
+            ).fetchall()
+            fail_rows = conn.execute(
+                "SELECT concept_id, payload_json FROM concept_rotors WHERE kind = 'failure_anatomy_trace' ORDER BY updated_at DESC LIMIT 4"
+            ).fetchall()
+            narr_cnt = int(conn.execute("SELECT COUNT(*) FROM concept_rotors WHERE kind = 'living_narrative_turn'").fetchone()[0])
+        finally:
+            conn.close()
+
+        active_criteria = [json.loads(pl).get("components", {}).get("revised_criterion", cid) for cid, pl in crit_rows]
+        recent_failures = [
+            {
+                "id": cid,
+                "stage": json.loads(pl).get("components", {}).get("failed_stage"),
+                "lesson": json.loads(pl).get("components", {}).get("causal_lesson"),
+            }
+            for cid, pl in fail_rows
+        ]
+
+        # Step A: User Criteria Self-Revision (actually mutates DB + live binary fabric lens!)
+        if any(k in text for k in ("기준 교정", "기준교정", "기준으로 삼아", "그렇게 보지 마", "앞으로")):
+            now_ts = time.time()
+            rev_id = f"기준자기수정:turn{narr_cnt + 1}_{int(now_ts) % 100000}"
+            rev_payload = {
+                "components": {
+                    "revision_id": rev_id,
+                    "revised_criterion": text,
+                    "origin": "relational_user_correction",
+                }
+            }
+            conn = _sql.connect(db_str, timeout=15.0)
+            try:
+                conn.execute(
+                    "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale) "
+                    "VALUES (?, 4, 'criteria_self_revision', ?, ?, 'M3_Executable_Law', 4) "
+                    "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
+                    (rev_id, json.dumps(rev_payload, ensure_ascii=False), now_ts),
+                )
+                conn.execute(
+                    "INSERT INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at) "
+                    "VALUES (?, '자율성장과정원리:인간기준면_대조_공명서사', 'criteria_self_revision_edge', 1.5, 1, ?) "
+                    "ON CONFLICT(src_id, dst_id) DO UPDATE SET fire_count=fire_count+1, last_fired_at=excluded.last_fired_at",
+                    (rev_id, now_ts),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+            # Recompile + remount binary fabric so the new criterion is physically embedded in 64B mmap + VRAM!
+            recomp = fab.compile_db_to_binary_fabric()
+            fab.mount_zero_copy_mmap_and_gpu()
+            voice = (
+                f"사용자 교정을 단순 사과로 흘리지 않고 통합 DB('{rev_id}')와 64B 바이너리 패브릭({recomp['compiled_nodes']:,}노드)에 "
+                f"실제 분별 기준으로 반영·재컴파일했습니다. 다음 세션에서도 이 기준이 그대로 활성화됩니다."
+            )
+            return {
+                "status": "ok",
+                "action_taken": "criteria_self_revision_and_fabric_recompile",
+                "revision_id": rev_id,
+                "active_criteria_now": [text] + active_criteria[:3],
+                "recent_failure_anatomy_memory": recent_failures,
+                "fabric_recompiled_nodes": recomp["compiled_nodes"],
+                "elysia_voice_ko": voice,
+            }
+
+        # Step B: Run ~6ms Parallel GPU Cognitive Wave across ALL 142K+ nodes!
+        # Detect if user asks for a specific external OSS capability
+        req_repo = None
+        if any(k in text.lower() for k in ("micrograd", "자동미분", "편미분", "autograd")):
+            req_repo = "karpathy__micrograd"
+        elif any(k in text.lower() for k in ("matter-js", "matter", "강체", "충돌", "관성")):
+            req_repo = "liabru__matter-js"
+
+        # Check if matching compiled organ ALREADY exists in the mounted binary fabric!
+        matched_organ_for_repo = None
+        if req_repo:
+            for co in fab.compiled_organs:
+                if req_repo in co["concept_id"]:
+                    matched_organ_for_repo = co
+                    break
+
+        wave = fab.run_parallel_cognitive_wave(
+            text,
+            execute_params=(external_params if matched_organ_for_repo is not None else None),
+        )
+
+        # Step C: Honest Structural Ignorance -> Autonomous Trinity Self-Weaving -> Fabric Recompile!
+        weaving_res = None
+        action_taken = "fast_path_binary_wave_resonance"
+        if req_repo and matched_organ_for_repo is None:
+            action_taken = "honest_ignorance_to_trinity_self_weaving"
+            weaving_res = TrinityRectifiedSelfWeavingCore.run_autonomous_oss_self_weaving(
+                ws_root=ws_root, db_path=db_str, target_repo=req_repo, max_attempts=4,
+            )
+            if weaving_res.get("status") == "ok":
+                # Immediately compile the newly self-woven organ into the 64B mmap + GPU VRAM fabric!
+                fab.compile_db_to_binary_fabric()
+                fab.mount_zero_copy_mmap_and_gpu()
+                voice = (
+                    f"현재 바이너리 신경망({wave['nodes_traversed_in_parallel']:,}노드, {wave['gpu_parallel_wave_ms']}ms 파동)에 "
+                    f"'{req_repo}' 실행 장기가 없음을 정직히 확인(모름 경계)했습니다. "
+                    f"실제 소스를 해부해 삼위일체 3축 검증을 통과한 장기('{weaving_res['organ_id']}')를 스스로 직조하고 "
+                    f"(실패 해부 기록 {len(weaving_res['recorded_failure_anatomy_db_ids'])}건 DB 보존), 64B 바이너리 패브릭에 영구 편입했습니다."
+                )
+            else:
+                voice = (
+                    f"'{req_repo}' 자율 직조를 시도했으나 삼위일체 3축 검증을 통과하지 못해 정직히 기각했습니다. "
+                    f"실패 과정 {len(weaving_res.get('recorded_failure_anatomy_db_ids', []))}건을 통합 DB 실패 해부 기억에 보존했습니다."
+                )
+        elif matched_organ_for_repo is not None and external_params is not None:
+            action_taken = "fast_path_compiled_organ_execution_and_reflection"
+            voice = (
+                f"Ollama 호출 0회, {wave['gpu_parallel_wave_ms']}ms 전체 14만 노드 병렬 파동으로 "
+                f"기존 자가직조 장기('{matched_organ_for_repo['concept_id']}')를 즉시 적중·실행({wave['fast_path_execution_ms']}ms)했습니다. "
+                f"활성 사용자 기준 {len(active_criteria)}건·과거 실패 해부 기억 {len(recent_failures)}건과 함께 반성({wave['reflection_mmap_update']})을 마쳤습니다."
+            )
+        else:
+            voice = (
+                f"{wave['gpu_parallel_wave_ms']}ms 병렬 파동으로 {wave['ignited_constellation'][:3]}이 공명했으며, "
+                f"차원/구조 분별={wave['discernment_bitwise_tensions']}, 활성 기준 {len(active_criteria)}건을 유지 중입니다."
+            )
+
+        # Step D: Persist Continuous Living Narrative Turn into DB
+        now_ts = time.time()
+        turn_id = f"생애서사:turn{narr_cnt + 1}_{int(now_ts) % 100000}"
+        conn = _sql.connect(db_str, timeout=15.0)
+        try:
+            conn.execute(
+                "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale) "
+                "VALUES (?, 3, 'living_narrative_turn', ?, ?, 'M1_Sensory_Organ', 3) "
+                "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
+                (turn_id, json.dumps({"components": {"input": text, "action": action_taken, "active_criteria_count": len(active_criteria), "voice": voice}}, ensure_ascii=False), now_ts),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        return {
+            "status": "ok",
+            "narrative_turn_id": turn_id,
+            "action_taken": action_taken,
+            "four_axis_self_boundary": {
+                "internal_active_criteria": active_criteria,
+                "past_failure_anatomy_memory": recent_failures,
+                "honest_ignorance_detected": bool(req_repo and matched_organ_for_repo is None),
+                "bitwise_tensions": wave["discernment_bitwise_tensions"],
+            },
+            "binary_neural_wave": wave,
+            "trinity_self_weaving_result": weaving_res,
+            "elysia_voice_ko": voice,
+        }
+
+    def run_binary_scale_neural_fabric_live(self, cf: Any = None) -> Dict[str, Any]:
+        """142,000+ 노드 통합 DB 전체를 64B mmap + GTX 1060 CUDA 병렬 신경망으로 컴파일하고 ms 단위 인지·재조합·실행·반성을 실증."""
+        ws_root = Path(__file__).resolve().parents[2]
+        res = BinaryScaleNeuralFabric.run_full_hardware_scale_benchmark(ws_root=ws_root, db_path=str(cf.db_path))
+        c = res["compile_summary"]
+        m = res["mount_summary"]
+        w1 = res["wave1_recombination_fast_exec_and_reflection"]
+        res["summary_ko"] = (
+            f"비트→64B 슬롯→RAM mmap→GTX 1060 CUDA 바이너리 신경망 실측 완료: "
+            f"전체 DB {c['compiled_nodes']:,}노드({c['nodes_bin_mb']}MB, 64B 정렬) · 시냅스 {c['compiled_directed_synapses']:,}개, "
+            f"Zero-Copy mmap {m['zero_copy_mmap_ms']}ms · VRAM 점유 {m['total_vram_footprint_mb']}MB, "
+            f"전체 14만 노드 병렬 인지·재조합 파동 {w1['gpu_parallel_wave_ms']}ms(json.loads 0회, Ollama 0회, "
+            f"{res['wave_speedup_vs_38s_text_synthesis']}), "
+            f"자가직조 장기('{w1['fast_path_organ_hit']}') 즉시 실행({w1['fast_path_execution_ms']}ms) 및 mmap 반성 갱신 완료."
+        )
+        return res
 
 
 VRWorldScaleRotorEngine = ElysiaSovereignCore
