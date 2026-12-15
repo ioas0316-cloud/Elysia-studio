@@ -3,306 +3,473 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Elysia 4K Video-Frame Rotor Game (3D · 4D Rewind · 5D CoW)</title>
+  <title>Elysia 4K Living Digital-Twin World (GTX 1060 CUDA · 256 NPCs · External Richness Contrast)</title>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
   <style>
-    :root { --bg:#07090E; --panel:#0D121C; --border:#1B2435; --cyan:#06B6D4; --emerald:#10B981; --amber:#F59E0B; --text:#F1F5F9; --muted:#94A3B8; }
+    :root { --bg:#06090F; --panel:#0D131F; --border:#1E2A40; --cyan:#22D3EE; --emerald:#10B981; --amber:#F59E0B; --rose:#F43F5E; --text:#F1F5F9; --muted:#94A3B8; }
     * { box-sizing:border-box; margin:0; padding:0; }
     body { background:var(--bg); color:var(--text); font-family:'IBM Plex Sans',sans-serif; min-height:100vh; display:flex; flex-direction:column; }
     .mono { font-family:'IBM Plex Mono',monospace; }
-    header { height:48px; background:var(--panel); border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; padding:0 16px; gap:10px; }
-    header h1 { font-size:13px; letter-spacing:0.06em; text-transform:uppercase; }
+    header { height:50px; background:var(--panel); border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; padding:0 16px; gap:10px; }
+    header h1 { font-size:13px; letter-spacing:0.04em; }
     .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-    .btn, a.btn { background:#090C14; border:1px solid #2C3B55; color:var(--text); padding:5px 10px; font-size:12px; text-decoration:none; cursor:pointer; }
-    .btn:hover { border-color:var(--cyan); background:rgba(6,182,212,0.14); }
+    .btn, a.btn, select.btn { background:#090E17; border:1px solid #2C3D5A; color:var(--text); padding:5px 10px; font-size:12px; text-decoration:none; cursor:pointer; border-radius:4px; }
+    .btn:hover { border-color:var(--cyan); background:rgba(34,211,238,0.12); }
     .btn.active { border-color:var(--emerald); background:rgba(16,185,129,0.2); color:#D1FAE5; }
-    main { flex:1; display:flex; flex-direction:column; align-items:center; padding:12px; gap:10px; }
-    .stage { position:relative; width:min(1280px, 96vw); aspect-ratio:16/9; border:1px solid #2C3B55; background:#000; overflow:hidden; cursor:crosshair; }
+    .btn.warn { border-color:var(--amber); color:#FEF3C7; }
+    .btn.danger { border-color:var(--rose); color:#FFE4E6; }
+    main { flex:1; display:grid; grid-template-columns:minmax(0, 1fr) 360px; gap:12px; padding:12px; max-width:1680px; width:100%; margin:0 auto; }
+    @media (max-width: 1120px) { main { grid-template-columns:1fr; } }
+    .left-col { display:flex; flex-direction:column; gap:10px; }
+    .stage { position:relative; width:100%; aspect-ratio:16/9; border:1px solid #2C3D5A; background:#020408; overflow:hidden; border-radius:6px; cursor:crosshair; }
     canvas { width:100%; height:100%; display:block; }
-    .controls { width:min(1280px, 96vw); background:var(--panel); border:1px solid var(--border); padding:10px 14px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; font-size:12px; }
-    .ctrl-group { display:flex; align-items:center; gap:8px; }
-    input[type=range] { width:220px; accent-color:var(--cyan); }
+    .controls { background:var(--panel); border:1px solid var(--border); padding:10px 12px; border-radius:6px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; font-size:12px; }
+    .ctrl-group { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .side-col { display:flex; flex-direction:column; gap:10px; }
+    .card { background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:11px 12px; display:flex; flex-direction:column; gap:8px; font-size:12px; }
+    .card h2 { font-size:12px; color:var(--cyan); letter-spacing:0.04em; text-transform:uppercase; border-bottom:1px solid #1B2538; padding-bottom:5px; }
+    .npc-list { display:flex; flex-direction:column; gap:6px; max-height:220px; overflow-y:auto; }
+    .npc-row { background:#080D16; border:1px solid #1B263B; border-radius:4px; padding:6px 8px; cursor:pointer; display:flex; flex-direction:column; gap:3px; }
+    .npc-row.selected { border-color:var(--cyan); background:rgba(34,211,238,0.08); }
+    .tag { display:inline-block; padding:1px 6px; border-radius:3px; font-size:10px; font-weight:600; }
+    .tag.ok { background:rgba(16,185,129,0.2); color:#6EE7B7; }
+    .tag.conflict { background:rgba(244,63,94,0.2); color:#FDA4AF; }
+    .tag.open { background:rgba(245,158,11,0.2); color:#FCD34D; }
+    .log-box { background:#070B12; border:1px solid #182235; border-radius:4px; padding:8px; font-size:11px; line-height:1.45; color:#CBD5E1; max-height:170px; overflow-y:auto; white-space:pre-wrap; }
+    input[type=range] { width:130px; accent-color:var(--cyan); }
   </style>
 </head>
 <body>
   <header>
-    <h1>✦ ELYSIA 4K BLENDER VIDEO-FRAME ROTOR GAME (3D · 4D 되감기 · 5D CoW 분기)</h1>
+    <h1>✦ ELYSIA 4K LIVING DIGITAL-TWIN WORLD (GTX 1060 CUDA PTX · 256 NPC Fold/Re-expand · 외부 현실 풍요도 대조)</h1>
     <div class="bar">
-      <span id="statBadge" class="btn mono" style="color:var(--emerald);">4K (3840×2160) · 0000 생략 96.44% · PSNR 99.0 dB</span>
+      <span id="gpuStatBadge" class="btn mono" style="color:var(--emerald);">GTX 1060 PTX 연결 대기...</span>
       <a class="btn" href="/">메인 스튜디오</a>
       <a class="btn" href="/ecology">생태계 OS</a>
-      <a class="btn" href="/world-tree">세계수 월드</a>
     </div>
   </header>
 
   <main>
-    <div class="stage">
-      <canvas id="gameCanvas" width="1280" height="720"></canvas>
+    <div class="left-col">
+      <div class="stage">
+        <!-- Native 4K UHD (3840x2160) backing buffer driven by live GTX 1060 CUDA world ticks! -->
+        <canvas id="worldCanvas" width="3840" height="2160"></canvas>
+      </div>
+
+      <div class="controls">
+        <div class="ctrl-group">
+          <button id="btnCamToggle" class="btn active">시점: 1인칭 엘리시아</button>
+          <button id="btnObstacleToggle" class="btn warn">물길 암벽 장애물: ON</button>
+          <span class="mono" style="color:var(--muted);">태양 고도:</span>
+          <input id="solarSlider" type="range" min="8" max="78" value="28">
+          <span id="solarVal" class="mono">28°</span>
+        </div>
+        <div class="ctrl-group">
+          <button id="btnEnrichExternal" class="btn active">✦ 외부 실사 영상 풍요도 대조·적용</button>
+          <button id="btnAutoTick" class="btn active">라이브 틱: ON</button>
+          <button id="btnAudioHrtf" class="btn">HRTF 3D 음향: OFF</button>
+        </div>
+      </div>
     </div>
 
-    <div class="controls">
-      <div class="ctrl-group">
-        <span class="mono" style="color:var(--cyan);">장면 선택:</span>
-        <select id="sceneSelect" class="btn">
-          <option value="video_carved">이터널 리턴 영상 분해 (0000 순수 맵 + 1 절단 캐릭터 12위상)</option>
-          <option value="eternal_return">이터널 리턴 원본 MP4 배경</option>
-          <option value="conservatory">시네마틱 온실 월드 + 엘리시아</option>
-          <option value="horizon">여신 지평선 월드 + 엘리시아</option>
-          <option value="blender4k">Blender 5.3 기본 4K 원형</option>
-        </select>
-        <label class="btn" style="cursor:pointer;">
-          내 4K 영상/이미지 넣기
-          <input id="localMediaInput" type="file" accept="video/*,image/*" style="display:none;">
-        </label>
-        <button id="btnToggleRoi" class="btn active">0000 / 1 박스: ON</button>
+    <div class="side-col">
+      <div class="card">
+        <h2>실시간 GTX 1060 CUDA · S4 폴딩 텔레메트리</h2>
+        <div id="cudaTelemetry" class="log-box mono">월드 초기화 중...</div>
       </div>
-      <div class="ctrl-group">
-        <span class="mono" style="color:var(--amber);">4D 시간축 되감기:</span>
-        <input id="timeSlider" type="range" min="0" max="0" value="0">
-        <span id="timeLabel" class="mono">T=0</span>
+
+      <div class="card">
+        <h2>근접 재전개(Re-expand) 살아 있는 NPC</h2>
+        <div id="npcList" class="npc-list"></div>
+        <div class="ctrl-group">
+          <button id="btnNpcHelp" class="btn active">신뢰·협력 사건 기록</button>
+          <button id="btnNpcBreach" class="btn danger">약속 파기 사건 기록</button>
+          <button id="btnNpcSpeak" class="btn">"괜찮아." 궤적 대조</button>
+        </div>
+        <div id="dialogueLog" class="log-box">NPC를 선택해 실제 사건을 기록하고 양방향 궤적 대조 반응을 확인하세요. (WASD/클릭으로 엘리시아 이동)</div>
       </div>
-      <div class="ctrl-group">
-        <button id="btnFork5D" class="btn">5D CoW 평행우주 분기</button>
-        <span id="branchLabel" class="mono" style="color:var(--muted);">활성 우주: Home (분기 1개)</span>
+
+      <div class="card">
+        <h2>외부 현실 풍요도 대조 · 정직한 잔여 결손</h2>
+        <div id="externalRichnessLog" class="log-box">아직 외부 영상 풍요도 대조 전입니다. 상단 '외부 실사 영상 풍요도 대조·적용'을 눌러 내부 월드를 외부 실사 영상과 대조·풍요화하세요.</div>
       </div>
     </div>
   </main>
 
   <script>
   (function () {
-    const canvas = document.getElementById('gameCanvas');
+    const canvas = document.getElementById('worldCanvas');
     const ctx = canvas.getContext('2d');
+    const gpuBadge = document.getElementById('gpuStatBadge');
+    const cudaTelemetry = document.getElementById('cudaTelemetry');
+    const npcListEl = document.getElementById('npcList');
+    const dialogueLog = document.getElementById('dialogueLog');
+    const externalLog = document.getElementById('externalRichnessLog');
+    const btnCam = document.getElementById('btnCamToggle');
+    const btnObs = document.getElementById('btnObstacleToggle');
+    const solarSlider = document.getElementById('solarSlider');
+    const solarVal = document.getElementById('solarVal');
+    const btnEnrich = document.getElementById('btnEnrichExternal');
+    const btnAuto = document.getElementById('btnAutoTick');
+    const btnHrtf = document.getElementById('btnAudioHrtf');
 
-    const SCENES = {
-      video_carved: {
-        bg: '/data/video_carved_game/extracted_map_0000.png',
-        spritePrefix: '/data/video_carved_game/carved_actor_',
-        spriteCount: 12,
-        isCirclePortrait: false,
-      },
-      eternal_return: {
-        video: '/local-game-video/GadgetSkill8300400.mp4',
-        actor: '/src/assets/images/elysia_smile_idle_1795779034636.jpg',
-        isCirclePortrait: true,
-      },
-      conservatory: {
-        bg: '/src/assets/images/elysia_conservatory_bg_1795779041463.jpg',
-        actor: '/src/assets/images/elysia_smile_idle_1795779034636.jpg',
-        isCirclePortrait: true,
-      },
-      horizon: {
-        bg: '/src/assets/images/elysia_goddess_horizon_1795634966240.jpg',
-        actor: '/src/assets/images/elysia_scene_warm_smile_1795779825548.jpg',
-        isCirclePortrait: true,
-      },
-      blender4k: {
-        bg: '/data/rotor_4k_game/world_bg_4k.png',
-        spritePrefix: '/data/rotor_4k_game/actor_phase_',
-        spriteCount: 6,
-        isCirclePortrait: false,
-      },
-    };
+    let worldState = null;
+    let selectedNpcId = 'NPC_000';
+    let autoTickOn = true;
+    let hrtfAudioOn = false;
+    let audioCtx = null;
+    let busy = false;
 
-    let currentScene = 'video_carved';
-    const bgImg = new Image();
-    const actorPortrait = new Image();
-    let customVideo = null;
-    let phases = [];
-
-    function loadScene(key) {
-      currentScene = key;
-      customVideo = null;
-      const cfg = SCENES[key] || SCENES.video_carved;
-      if (cfg.video) {
-        const v = document.createElement('video');
-        v.src = cfg.video;
-        v.loop = true;
-        v.muted = true;
-        v.playsInline = true;
-        v.play().catch(() => {});
-        customVideo = v;
-      } else if (cfg.bg) {
-        bgImg.src = cfg.bg;
+    // Cache loaded 4K zone images & Elysia portrait
+    const imgCache = new Map();
+    function getImg(url) {
+      if (!url) return null;
+      if (!imgCache.has(url)) {
+        const im = new Image();
+        im.src = url;
+        imgCache.set(url, im);
       }
-      if (cfg.actor) actorPortrait.src = cfg.actor;
-      phases = [];
-      if (cfg.spritePrefix && cfg.spriteCount) {
-        for (let i = 0; i < cfg.spriteCount; i++) {
-          const im = new Image();
-          im.src = `${cfg.spritePrefix}${i}.png`;
-          phases.push(im);
+      const im = imgCache.get(url);
+      return (im && im.complete && im.naturalWidth > 0) ? im : null;
+    }
+    getImg('/assets/elysia/scene_serene.jpg');
+    getImg('/assets/elysia/4k/conservatory_bg_4k.webp');
+
+    function playHrtfSpatialPing(pan, itdUs, isConflict) {
+      if (!hrtfAudioOn) return;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!audioCtx) audioCtx = new AC();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        const panner = audioCtx.createStereoPanner();
+        osc.type = isConflict ? 'triangle' : 'sine';
+        osc.frequency.value = isConflict ? 280 : 520;
+        panner.pan.value = Math.max(-1, Math.min(1, pan || 0));
+        gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0005, audioCtx.currentTime + 0.22);
+        osc.connect(gain);
+        gain.connect(panner);
+        panner.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.24);
+      } catch (_) {}
+    }
+
+    async function apiTick(payload) {
+      if (busy) return;
+      busy = true;
+      try {
+        const r = await fetch('/api/living-world/tick', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload || {}),
+        });
+        const data = await r.json();
+        if (data && data.status === 'ok') {
+          worldState = data;
+          updateUiPanels();
         }
+      } catch (err) {
+        gpuBadge.textContent = '연결 오류: ' + err.message;
+      } finally {
+        busy = false;
       }
-      if (typeof actor !== 'undefined') actor.phase = 0;
     }
 
-    document.getElementById('sceneSelect').addEventListener('change', (ev) => {
-      loadScene(ev.target.value);
-    });
+    async function runExternalEnrich() {
+      if (busy) return;
+      busy = true;
+      btnEnrich.textContent = '외부 실사 영상 대조 중...';
+      try {
+        const r = await fetch('/api/living-world/enrich-external', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+        const data = await r.json();
+        if (data && data.world_snapshot) {
+          worldState = data.world_snapshot;
+          updateUiPanels();
+        }
+      } catch (err) {
+        externalLog.textContent = '외부 대조 오류: ' + err.message;
+      } finally {
+        btnEnrich.textContent = '✦ 외부 실사 영상 풍요도 대조·적용';
+        busy = false;
+      }
+    }
 
-    document.getElementById('localMediaInput').addEventListener('change', (ev) => {
-      const file = ev.target.files && ev.target.files[0];
-      if (!file) return;
-      const url = URL.createObjectURL(file);
-      if (file.type.startsWith('video/')) {
-        const v = document.createElement('video');
-        v.src = url;
-        v.loop = true;
-        v.muted = true;
-        v.playsInline = true;
-        v.play().catch(() => {});
-        customVideo = v;
+    function updateUiPanels() {
+      if (!worldState) return;
+      const sf = worldState.scale_folding_stats || {};
+      const gt = worldState.gpu_cuda_ptx_timings_us || {};
+      const env = worldState.environment || {};
+      const el = worldState.elysia || {};
+      gpuBadge.textContent = `4K(3840×2160) · GTX 1060 ${worldState.total_gpu_kernel_us}µs · NPC ${sf.re_expanded_active_npcs}/${sf.total_living_npcs} 재전개`;
+      btnCam.textContent = el.camera_mode === 'goddess_macro_fold' ? '시점: 여신 거시 조망' : '시점: 1인칭 엘리시아';
+      btnObs.textContent = `물길 암벽 장애물: ${env.river_obstacle_active ? 'ON' : 'OFF'}`;
+      solarVal.textContent = `${Math.round(env.solar_elevation_deg || 28)}°`;
+
+      cudaTelemetry.textContent =
+        `Tick #${worldState.world_tick} | 구역: ${worldState.active_4k_zone?.name || ''}\n` +
+        `엘리시아 좌표: (${el.x?.toFixed(1)}, ${el.y?.toFixed(1)}) | BroadPhase 교차: ${sf.elysia_broadphase_overlaps}\n` +
+        `S4 64B 폴딩: ${sf.s4_folded_macro_npcs}명 | 활성 재전개: ${sf.re_expanded_active_npcs}명\n` +
+        `CUDA PTX 커널 실측 (총 ${worldState.total_gpu_kernel_us}µs):\n` +
+        ` - BroadPhase(257): ${gt.broadphase_257bodies_us}µs | XPBD: ${gt.xpbd_relational_spacing_us}µs\n` +
+        ` - Skinning: ${gt.skeletal_skinning_active_npcs_us}µs | GGX PBR: ${gt.ggx_pbr_lighting_us}µs (spec=${env.ggx_mean_specular})\n` +
+        ` - 수면로터(16st): ${gt.matter_water_rotor_16steps_us}µs (우회=${env.river_lateral_reroute_mag}) | HRTF: ${gt.hrtf_binaural_active_npcs_us}µs`;
+
+      // Render Active Re-Expanded NPC cards
+      const npcs = worldState.active_npcs || [];
+      if (npcs.length > 0 && !npcs.some((n) => n.npc_id === selectedNpcId)) {
+        selectedNpcId = npcs[0].npc_id;
+      }
+      npcListEl.innerHTML = '';
+      npcs.forEach((n) => {
+        const div = document.createElement('div');
+        div.className = 'npc-row' + (n.npc_id === selectedNpcId ? ' selected' : '');
+        const tagCls = n.trajectory_verdict_on_ok === 'TRAJECTORY_COHERENT_GROUNDED'
+          ? 'ok' : (n.trajectory_verdict_on_ok === 'TRAJECTORY_CONFLICT_DETECTED' ? 'conflict' : 'open');
+        const tagTxt = tagCls === 'ok' ? '신뢰·정합' : (tagCls === 'conflict' ? '궤적충돌·거리두기' : '미관측·초면');
+        div.innerHTML =
+          `<div style="display:flex;justify-content:space-between;align-items:center;">` +
+          `<strong>${n.name}</strong><span class="tag ${tagCls}">${tagTxt}</span></div>` +
+          `<div class="mono" style="font-size:10px;color:#94A3B8;">거리 ${n.distance_to_elysia}m · HRTF ITD ${n.hrtf_itd_us}µs · 자세 ${n.posture_state} · 이력 ${n.episodic_history_len}건</div>`;
+        div.addEventListener('click', () => {
+          selectedNpcId = n.npc_id;
+          playHrtfSpatialPing(n.hrtf_pan, n.hrtf_itd_us, tagCls === 'conflict');
+          updateUiPanels();
+        });
+        npcListEl.appendChild(div);
+      });
+
+      const dlg = worldState.last_dialogue_event;
+      if (dlg && dlg.trajectory_contrast) {
+        const tc = dlg.trajectory_contrast;
+        dialogueLog.textContent =
+          `[${dlg.npc_id}] 사건: ${dlg.event_kind} | 이력 체인(${(dlg.traversed_episodic_chain || []).length}건): ${(dlg.traversed_episodic_chain || []).join(' → ') || '없음'}\n` +
+          `판정: ${tc.verdict}\n` +
+          `양방향 행동: ${tc.bidirectional_next_action}`;
+      }
+
+      const ext = worldState.last_external_richness_report;
+      if (ext && ext.external_reality_anchor) {
+        externalLog.textContent =
+          `[대조 #${ext.enrichment_cycle}] 외부 실사 기준면: ${ext.external_reality_anchor}\n` +
+          `외부 실측: 명암폭 ${ext.external_richness_measured?.dynamic_range_p95_p5} | 광류 ${ext.external_richness_measured?.optical_flow_energy} | 색경로: ${ext.external_richness_measured?.eye_color_pathway}\n` +
+          `내부 적용: RGB색조[${(ext.applied_world_rotor_enrichment?.ambient_tint_rgb || []).join(', ')}] · 명암×${ext.applied_world_rotor_enrichment?.contrast_gain} · 조도α=${ext.applied_world_rotor_enrichment?.surface_roughness_alpha}\n` +
+          `정직한 잔여 결손:\n - ${(ext.honest_remaining_external_richness_gaps || []).join('\n - ')}`;
+      }
+    }
+
+    function render4KWorld() {
+      const W = canvas.width, H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+
+      const env = worldState?.environment || { ambient_tint_rgb: [1, 1, 1], contrast_gain: 1.0, ggx_mean_specular: 0.4, solar_elevation_deg: 28 };
+      const el = worldState?.elysia || { x: 0, y: 0, yaw_rad: 0, camera_mode: 'first_person_elysia' };
+      const bgUrl = worldState?.active_4k_zone?.bg_4k || '/assets/elysia/4k/conservatory_bg_4k.webp';
+      const bgIm = getImg(bgUrl);
+
+      // 1) Draw Native 4K Static Ice World Substrate modulated by live External Richness + GGX solar contrast!
+      ctx.save();
+      const bright = Math.max(0.7, Math.min(1.3, 0.85 + (env.ggx_mean_specular || 0.3) * 0.25));
+      ctx.filter = `contrast(${(env.contrast_gain || 1.0).toFixed(2)}) brightness(${bright.toFixed(2)})`;
+      if (bgIm) {
+        // Subtle 1st-person parallax pan with Elysia's live coordinates
+        const panX = el.camera_mode === 'first_person_elysia' ? -el.x * 16 : 0;
+        const panY = el.camera_mode === 'first_person_elysia' ? -el.y * 10 : 0;
+        ctx.drawImage(bgIm, panX - 180, panY - 100, W + 360, H + 200);
       } else {
-        customVideo = null;
-        bgImg.src = url;
+        ctx.fillStyle = '#070B14';
+        ctx.fillRect(0, 0, W, H);
       }
+      ctx.restore();
+
+      // Apply subtle external chromatic tint overlay harvested from live external AAA/nature footage
+      const tr = env.ambient_tint_rgb || [1, 1, 1];
+      ctx.fillStyle = `rgba(${Math.round(Math.max(0, tr[0] - 0.85) * 180)}, ${Math.round(Math.max(0, tr[1] - 0.85) * 140)}, ${Math.round(Math.max(0, tr[2] - 0.85) * 200)}, 0.14)`;
+      ctx.fillRect(0, 0, W, H);
+
+      // 2) Draw Live GTX 1060 CUDA Matter-Environment Water Flow Stream (bottom river band!)
+      const fgrid = worldState?.cuda_water_flow_grid_8x8 || [];
+      if (fgrid.length > 0) {
+        const bandY = H * 0.68, bandH = H * 0.28, bandX = W * 0.08, bandW = W * 0.62;
+        ctx.fillStyle = 'rgba(4, 16, 32, 0.42)';
+        ctx.fillRect(bandX, bandY, bandW, bandH);
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.35)';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(bandX, bandY, bandW, bandH);
+        fgrid.forEach(([fx, fy, vx, vy, isWall]) => {
+          const px = bandX + fx * bandW + 45;
+          const py = bandY + fy * bandH + 30;
+          if (isWall) {
+            ctx.fillStyle = 'rgba(245, 158, 11, 0.72)';
+            ctx.fillRect(px - 26, py - 22, 52, 44);
+          } else {
+            ctx.strokeStyle = Math.abs(vy) > 0.08 ? '#34D399' : '#38BDF8';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(px, py);
+            ctx.lineTo(px + vx * 62, py + vy * 95);
+            ctx.stroke();
+          }
+        });
+        ctx.fillStyle = '#E0F2FE';
+        ctx.font = 'bold 34px "IBM Plex Mono", monospace';
+        ctx.fillText(`GTX 1060 CUDA 구조×환경 물길 로터장 (장애물 ${env.river_obstacle_active ? 'ON · 우회' : 'OFF · 직류'} ${env.river_lateral_reroute_mag || 0})`, bandX + 24, bandY + 46);
+      }
+
+      // 3) Render Active Re-Expanded Living NPCs in 4K Foreground (with posture lean, trust halo & HRTF ITD!)
+      const npcs = worldState?.active_npcs || [];
+      npcs.forEach((n, idx) => {
+        const relX = n.x - el.x;
+        const relY = n.y - el.y;
+        const sx = W * 0.46 + relX * 155;
+        const sy = H * 0.52 + relY * 85;
+        const clampedX = Math.max(220, Math.min(W - 620, sx));
+        const clampedY = Math.max(280, Math.min(H - 280, sy));
+
+        const col = n.trajectory_verdict_on_ok === 'TRAJECTORY_COHERENT_GROUNDED'
+          ? '#10B981' : (n.trajectory_verdict_on_ok === 'TRAJECTORY_CONFLICT_DETECTED' ? '#F43F5E' : '#22D3EE');
+        const leanPx = n.posture_state === 'guarded_recoil' ? -36 : (n.posture_state === 'open_warm' ? 28 : 0);
+
+        // Embodied stylized silhouette + skeletal posture tilt
+        ctx.save();
+        ctx.strokeStyle = col;
+        ctx.fillStyle = 'rgba(8, 14, 26, 0.78)';
+        ctx.lineWidth = n.npc_id === selectedNpcId ? 10 : 5;
+        ctx.beginPath();
+        ctx.arc(clampedX + leanPx, clampedY - 56, 56, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Torso envelope
+        ctx.beginPath();
+        ctx.roundRect(clampedX - 54 + leanPx * 0.5, clampedY + 6, 108, 124, 24);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#F8FAFC';
+        ctx.font = 'bold 34px "IBM Plex Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(n.name, clampedX + leanPx * 0.5, clampedY - 126);
+        ctx.fillStyle = col;
+        ctx.font = '28px "IBM Plex Mono", monospace';
+        ctx.fillText(`ITD ${n.hrtf_itd_us}µs · ${n.distance_to_elysia}m`, clampedX + leanPx * 0.5, clampedY + 172);
+        ctx.restore();
+      });
+
+      // 4) Draw Elysia Avatar Anchor (in Goddess Macro mode or lower-left embodied presence badge)
+      const elPortrait = getImg('/assets/elysia/scene_serene.jpg');
+      const ex = el.camera_mode === 'goddess_macro_fold' ? W * 0.46 : 260;
+      const ey = el.camera_mode === 'goddess_macro_fold' ? H * 0.52 : H - 270;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(ex, ey, 145, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.clip();
+      if (elPortrait) ctx.drawImage(elPortrait, ex - 145, ey - 145, 290, 290);
+      ctx.restore();
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 145, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#E0F2FE';
+      ctx.font = 'bold 36px "IBM Plex Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('✦ ELYSIA (주권 관측자)', ex, ey + 195);
+
+      // 5) Draw Top-Right S4 64B-Folded 256-NPC Macro World Radar!
+      const rW = 540, rH = 540, rX = W - rW - 56, rY = 56;
+      ctx.fillStyle = 'rgba(6, 10, 18, 0.84)';
+      ctx.fillRect(rX, rY, rW, rH);
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(rX, rY, rW, rH);
+      const foldedPts = worldState?.s4_folded_npc_coords || [];
+      foldedPts.forEach(([nx, ny]) => {
+        const mx = rX + ((nx + 28) / 56) * rW;
+        const my = rY + ((ny + 28) / 56) * rH;
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.65)';
+        ctx.fillRect(mx - 4, my - 4, 8, 8);
+      });
+      // Elysia sensory Re-expansion bubble on radar
+      const rEx = rX + ((el.x + 28) / 56) * rW;
+      const rEy = rY + ((el.y + 28) / 56) * rH;
+      ctx.strokeStyle = '#10B981';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(rEx, rEy, (8.5 / 56) * rW, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#22D3EE';
+      ctx.beginPath();
+      ctx.arc(rEx, rEy, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#E2E8F0';
+      ctx.font = 'bold 30px "IBM Plex Mono", monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`S4 64B 폴딩 레이더 (256 NPC)`, rX + 18, rY + 42);
+
+      window.requestAnimationFrame(render4KWorld);
+    }
+
+    // Controls wiring
+    btnCam.addEventListener('click', () => {
+      const next = worldState?.elysia?.camera_mode === 'goddess_macro_fold' ? 'first_person_elysia' : 'goddess_macro_fold';
+      apiTick({ camera_mode: next });
+    });
+    btnObs.addEventListener('click', () => {
+      const next = !(worldState?.environment?.river_obstacle_active ?? true);
+      apiTick({ river_obstacle: next });
+    });
+    solarSlider.addEventListener('change', () => {
+      apiTick({ solar_deg: Number(solarSlider.value) });
+    });
+    btnEnrich.addEventListener('click', runExternalEnrich);
+    btnAuto.addEventListener('click', () => {
+      autoTickOn = !autoTickOn;
+      btnAuto.classList.toggle('active', autoTickOn);
+      btnAuto.textContent = `라이브 틱: ${autoTickOn ? 'ON' : 'OFF'}`;
+    });
+    btnHrtf.addEventListener('click', () => {
+      hrtfAudioOn = !hrtfAudioOn;
+      btnHrtf.classList.toggle('active', hrtfAudioOn);
+      btnHrtf.textContent = `HRTF 3D 음향: ${hrtfAudioOn ? 'ON' : 'OFF'}`;
     });
 
-    // Remove duplicate old phases loader
-    let _phasesReady = true;
-
-    let showRoi = true;
-    let branches = [{ name: 'Home', tape: [{ x: 640, y: 420, phase: 0 }] }];
-    let activeBranch = 0;
-    let cursorIdx = 0;
-    let actor = { x: 640, y: 420, phase: 0 };
-    let prevActor = { x: 640, y: 420 };
-    const spriteSize = 210;
-    loadScene('video_carved');
-
-    const slider = document.getElementById('timeSlider');
-    const timeLbl = document.getElementById('timeLabel');
-    const branchLbl = document.getElementById('branchLabel');
-
-    function syncTapeUi() {
-      const tape = branches[activeBranch].tape;
-      slider.max = String(Math.max(0, tape.length - 1));
-      slider.value = String(cursorIdx);
-      timeLbl.textContent = `T=${cursorIdx}/${tape.length - 1}`;
-      branchLbl.textContent = `활성 우주: ${branches[activeBranch].name} (총 ${branches.length}개 평행우주)`;
-    }
-
-    function recordMove(nx, ny) {
-      prevActor = { x: actor.x, y: actor.y };
-      actor.x = Math.max(spriteSize / 2, Math.min(canvas.width - spriteSize / 2, nx));
-      actor.y = Math.max(spriteSize / 2, Math.min(canvas.height - spriteSize / 2, ny));
-      if (phases.length > 0) actor.phase = (actor.phase + 1) % phases.length;
-      const tape = branches[activeBranch].tape;
-      if (cursorIdx < tape.length - 1) tape.length = cursorIdx + 1;
-      tape.push({ x: actor.x, y: actor.y, phase: actor.phase });
-      if (tape.length > 240) tape.shift();
-      cursorIdx = tape.length - 1;
-      syncTapeUi();
-    }
+    document.getElementById('btnNpcHelp').addEventListener('click', () => {
+      apiTick({ npc_id: selectedNpcId, event_kind: 'help_or_keep_promise', utterance: '괜찮아.' });
+    });
+    document.getElementById('btnNpcBreach').addEventListener('click', () => {
+      apiTick({ npc_id: selectedNpcId, event_kind: 'break_promise', utterance: '괜찮아.' });
+    });
+    document.getElementById('btnNpcSpeak').addEventListener('click', () => {
+      apiTick({ npc_id: selectedNpcId, event_kind: 'observe_only', utterance: '괜찮아.' });
+    });
 
     window.addEventListener('keydown', (ev) => {
       const k = ev.key.toLowerCase();
-      const step = 28;
-      if (k === 'a' || k === 'arrowleft') recordMove(actor.x - step, actor.y);
-      else if (k === 'd' || k === 'arrowright') recordMove(actor.x + step, actor.y);
-      else if (k === 'w' || k === 'arrowup') recordMove(actor.x, actor.y - step);
-      else if (k === 's' || k === 'arrowdown') recordMove(actor.x, actor.y + step);
+      if (k === 'w' || k === 'arrowup') apiTick({ dx: 0, dy: -2.2 });
+      else if (k === 's' || k === 'arrowdown') apiTick({ dx: 0, dy: 2.2 });
+      else if (k === 'a' || k === 'arrowleft') apiTick({ dx: -2.2, dy: 0 });
+      else if (k === 'd' || k === 'arrowright') apiTick({ dx: 2.2, dy: 0 });
     });
 
     canvas.addEventListener('click', (ev) => {
       const r = canvas.getBoundingClientRect();
-      recordMove(((ev.clientX - r.left) / r.width) * canvas.width, ((ev.clientY - r.top) / r.height) * canvas.height);
+      const nx = ((ev.clientX - r.left) / r.width - 0.5) * 6.0;
+      const ny = ((ev.clientY - r.top) / r.height - 0.5) * 6.0;
+      apiTick({ dx: nx, dy: ny });
     });
 
-    slider.addEventListener('input', () => {
-      const idx = Number(slider.value);
-      const tape = branches[activeBranch].tape;
-      if (tape[idx]) {
-        cursorIdx = idx;
-        prevActor = { x: actor.x, y: actor.y };
-        actor = { ...tape[idx] };
-        syncTapeUi();
-      }
-    });
-
-    document.getElementById('btnToggleRoi').addEventListener('click', (ev) => {
-      showRoi = !showRoi;
-      ev.target.classList.toggle('active', showRoi);
-      ev.target.textContent = `0000 생략 / 1 갱신 박스 표시: ${showRoi ? 'ON' : 'OFF'}`;
-    });
-
-    document.getElementById('btnFork5D').addEventListener('click', () => {
-      const curTape = branches[activeBranch].tape.slice(0, cursorIdx + 1);
-      branches.push({ name: `5D-분기#${branches.length}`, tape: JSON.parse(JSON.stringify(curTape)) });
-      activeBranch = branches.length - 1;
-      cursorIdx = curTape.length - 1;
-      syncTapeUi();
-    });
-
-    function render() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      if (customVideo && customVideo.readyState >= 2) {
-        ctx.drawImage(customVideo, 0, 0, canvas.width, canvas.height);
-      } else if (bgImg.complete && bgImg.naturalWidth > 0) {
-        ctx.drawImage(bgImg, 0, 0, canvas.width, canvas.height);
-      }
-
-      // Draw ghost trails of other 5D parallel branches!
-      branches.forEach((b, bi) => {
-        if (bi === activeBranch) return;
-        ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        b.tape.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
-        ctx.stroke();
-      });
-
-      // Draw active 4D trajectory tape
-      const curTape = branches[activeBranch].tape;
-      ctx.strokeStyle = 'rgba(6, 182, 212, 0.78)';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      curTape.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
-      ctx.stroke();
-
-      // Draw Actor (Cinematic Elysia Avatar or Blender 3D Crystal)
-      const rx = actor.x - spriteSize / 2;
-      const ry = actor.y - spriteSize / 2;
-      if (SCENES[currentScene]?.isCirclePortrait && actorPortrait.complete && actorPortrait.naturalWidth > 0) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(actor.x, actor.y, spriteSize * 0.46, 0, Math.PI * 2);
-        ctx.closePath();
-        ctx.clip();
-        ctx.drawImage(actorPortrait, rx, ry, spriteSize, spriteSize);
-        ctx.restore();
-        ctx.strokeStyle = '#06B6D4';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(actor.x, actor.y, spriteSize * 0.46, 0, Math.PI * 2);
-        ctx.stroke();
-      } else {
-        const sp = phases[actor.phase];
-        if (sp && sp.complete && sp.naturalWidth > 0) {
-          ctx.drawImage(sp, rx, ry, spriteSize, spriteSize);
-        }
-      }
-
-      if (showRoi) {
-        // Highlight ONLY the '1' dirty ROI boxes (96.44% of 4K background is skipped as 0000!)
-        ctx.strokeStyle = '#10B981';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(rx, ry, spriteSize, spriteSize);
-        ctx.fillStyle = '#10B981';
-        ctx.font = '11px "IBM Plex Mono", monospace';
-        ctx.fillText('1: DIRTY ROI (3.56%만 갱신)', rx, Math.max(14, ry - 6));
-      }
-
-      window.requestAnimationFrame(render);
-    }
-
-    // Gentle idle spin of real Blender 3D actor phases
+    // Initial boot + periodic live GTX 1060 CUDA tick
+    apiTick({});
     window.setInterval(() => {
-      if (phases.length > 0) actor.phase = (actor.phase + 1) % phases.length;
-    }, 180);
-
-    syncTapeUi();
-    window.requestAnimationFrame(render);
+      if (autoTickOn) apiTick({});
+    }, 2400);
+    window.requestAnimationFrame(render4KWorld);
   })();
   </script>
 </body>

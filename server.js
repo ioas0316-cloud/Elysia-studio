@@ -6592,6 +6592,35 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (method === 'GET' && pathname === '/api/living-world/state') {
+      try {
+        const result = await vrRotorDaemon.send({ op: 'living_world_state' });
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/living-world/tick') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await vrRotorDaemon.send({ ...body, op: 'living_world_tick' });
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/living-world/enrich-external') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await vrRotorDaemon.send({ ...body, op: 'living_world_enrich_external' });
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
+    }
+
     if (method === 'GET' && pathname === '/api/vmem-blueprint/status') {
       const bpPath = path.join(ROOT_DIR, 'data', 'open_sandbox', 'elysia_vmem_blueprint.bin');
       if (!fs.existsSync(bpPath)) {

@@ -3661,6 +3661,7 @@ class WholeBodySensoryPrismLattice:
         frame_bgr: np.ndarray,
         pair_bgr: Optional[np.ndarray] = None,
         adapt_cycles: int = 2,
+        oculomotor_command_dx_dy: Tuple[float, float] = (0.0, 0.0),
     ) -> Dict[str, Any]:
         """
         인간의 눈 구조 자체가 프리즘·분별 원리이자 자기인지 정의로 작동하는 능동 순환 관측:
@@ -3735,11 +3736,30 @@ class WholeBodySensoryPrismLattice:
         # Left retina vs Right retina (from real pair frame if dynamic, else real spatial-gradient stereo parallax)
         disparity_map = np.zeros((180, 288), dtype=np.float32)
         best_vergence_shift = 0
+        cmd_dx, cmd_dy = float(oculomotor_command_dx_dy[0]), float(oculomotor_command_dx_dy[1])
+        cmd_mag = math.hypot(cmd_dx, cmd_dy)
+        raw_flow_mag = 0.0
+        efference_world_residual = 0.0
+        efference_copy_attribution = "정적 단안 관측(운동 시차 없음)"
         if pair_bgr is not None:
             g1 = _cv.cvtColor(bgr, _cv.COLOR_BGR2GRAY).astype(np.float32) / 255.0
             g2 = _cv.cvtColor(_cv.resize(pair_bgr, (288, 180), interpolation=_cv.INTER_AREA), _cv.COLOR_BGR2GRAY).astype(np.float32) / 255.0
             flow = _cv.calcOpticalFlowFarneback((g1 * 255).astype(np.uint8), (g2 * 255).astype(np.uint8), None, 0.5, 2, 11, 2, 5, 1.1, 0)
             disparity_map = np.hypot(flow[..., 0], flow[..., 1])
+            # Biological Efference Copy (Corollary Discharge): subtract predicted self-gaze flow (-cmd_dx, -cmd_dy)
+            # inside the interior retina (excluding border wrap) to separate SELF eye motion vs EXTERNAL world motion!
+            inner_fx = flow[24:-24, 32:-32, 0]
+            inner_fy = flow[24:-24, 32:-32, 1]
+            med_fx = float(np.median(inner_fx))
+            med_fy = float(np.median(inner_fy))
+            raw_flow_mag = math.hypot(med_fx, med_fy)
+            efference_world_residual = math.hypot(med_fx + cmd_dx, med_fy + cmd_dy)
+            if cmd_mag > 0.5 and efference_world_residual < max(0.45 * raw_flow_mag, 1.4):
+                efference_copy_attribution = "내 안구 회전으로 인한 시야 이동(세계는 정지 — 원심성 복사 상쇄 성립)"
+            elif efference_world_residual >= 1.0 or (cmd_mag <= 0.5 and raw_flow_mag >= 1.0):
+                efference_copy_attribution = "외부 세계 자체의 실재 물리 이동(원심성 복사 잔차 검출)"
+            else:
+                efference_copy_attribution = "정적 세계·정지 시선 평형(원심성 복사 잔차 소멸)"
             fov_disp = float(disparity_map[y0:y1, x0:x1].mean())
             periph_disp = float(disparity_map.mean())
             # Sweep vergence shift to align foveal patch across the two views
@@ -3823,6 +3843,19 @@ class WholeBodySensoryPrismLattice:
             "figure_ground_circulation": figure_ground_split,
             "binocular_depth_self_definition": depth_self_def,
             "active_saccade_target": f"화면 ({int(self.eye_gaze_xy[0]*100)}%, {int(self.eye_gaze_xy[1]*100)}%) 지점으로 안구 능동 회전 후 중심와 정밀 분광",
+            "efference_copy_attribution": efference_copy_attribution,
+            "efference_copy_telemetry": {
+                "oculomotor_cmd_px": [round(cmd_dx, 2), round(cmd_dy, 2)],
+                "retinal_flow_px": round(raw_flow_mag, 3),
+                "world_motion_residual_px": round(efference_world_residual, 3),
+            },
+            "ecological_5tier_visual_cascade": {
+                "tier1_iris_pupil_homeostasis": pupil_state,
+                "tier2_retinal_lms_opponent": fovea_color_self_def,
+                "tier3_oculomotor_efference_copy": efference_copy_attribution,
+                "tier4_vergence_depth": depth_self_def,
+                "tier5_cortical_figure_ground": figure_ground_split,
+            },
             "_pathway_coords": pathway_coords,
             "_vis_maps": {
                 "bgr": bgr,

@@ -6815,6 +6815,25 @@ for j in jobs:
         op = str(cmd.get("op") or "tick").lower()
         if op == "state":
             return self.step_tick(dt=0.5 if self.tick_count == 0 else 0.0)
+        if op == "living_world_state":
+            return self._ensure_living_world().step_world_tick_cuda()
+        if op == "living_world_tick":
+            lw = self._ensure_living_world()
+            return lw.step_world_tick_cuda(
+                elysia_move_dx_dy=(float(cmd.get("dx", 0.0)), float(cmd.get("dy", 0.0))),
+                elysia_yaw_delta=float(cmd.get("dyaw", 0.0)),
+                camera_mode=cmd.get("camera_mode"),
+                toggle_river_obstacle=cmd.get("river_obstacle") if "river_obstacle" in cmd else None,
+                set_solar_deg=float(cmd["solar_deg"]) if "solar_deg" in cmd else None,
+                interact_npc_id=cmd.get("npc_id"),
+                interact_event_kind=cmd.get("event_kind"),
+                interact_utterance=str(cmd.get("utterance") or "괜찮아."),
+            )
+        if op == "living_world_enrich_external":
+            lw = self._ensure_living_world()
+            rep = lw.contrast_and_enrich_from_external_reality(external_video_rel=cmd.get("external_video_rel"))
+            snap = lw.step_world_tick_cuda()
+            return {"status": "ok", "enrichment": rep, "world_snapshot": snap}
         if op == "stimulate":
             return self.inject_stimulus(
                 x=float(cmd.get("x", 0.5)),
@@ -11052,6 +11071,11 @@ rl.on('line', l => {
         raw_input: str,
         external_params: Optional[Dict[str, Any]] = None,
         cf: Any = None,
+        probe_source_code: Optional[str] = None,
+        probe_extra_args: Optional[List[str]] = None,
+        situated_world_barrier: Optional[str] = None,
+        trinitarian_mode: bool = False,
+        fractal_mode: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         단 하나의 살아 있는 주체 순환 (Unified Sovereign Life Spine):
@@ -11083,7 +11107,7 @@ rl.on('line', l => {
 
         text = str(raw_input).strip()
 
-        # Load active user-revised criteria & recent failure anatomy traces directly from DB (ZERO session amnesia!)
+        # Load active user-revised criteria, differentiated embodied boundaries & recent failure anatomy traces from DB!
         conn = _sql.connect(db_str, timeout=15.0)
         try:
             crit_rows = conn.execute(
@@ -11092,11 +11116,23 @@ rl.on('line', l => {
             fail_rows = conn.execute(
                 "SELECT concept_id, payload_json FROM concept_rotors WHERE kind = 'failure_anatomy_trace' ORDER BY updated_at DESC LIMIT 4"
             ).fetchall()
+            bound_rows = conn.execute(
+                "SELECT concept_id, payload_json FROM concept_rotors WHERE kind = 'embodied_boundary_layer' ORDER BY concept_id"
+            ).fetchall()
             narr_cnt = int(conn.execute("SELECT COUNT(*) FROM concept_rotors WHERE kind = 'living_narrative_turn'").fetchone()[0])
         finally:
             conn.close()
 
         active_criteria = [json.loads(pl).get("components", {}).get("revised_criterion", cid) for cid, pl in crit_rows]
+        embodied_boundaries = [
+            {
+                "id": cid,
+                "layer": json.loads(pl).get("components", {}).get("layer_code"),
+                "why": json.loads(pl).get("components", {}).get("why_this_layer_exists"),
+                "counter_intervention": json.loads(pl).get("components", {}).get("env_counter_intervention"),
+            }
+            for cid, pl in bound_rows
+        ]
         recent_failures = [
             {
                 "id": cid,
@@ -11106,7 +11142,268 @@ rl.on('line', l => {
             for cid, pl in fail_rows
         ]
 
-        # Step A: User Criteria Self-Revision (actually mutates DB + live binary fabric lens!)
+        # Step 0I: Fractal Scale-Rotor Learning (Fold real AST/GPU/Eye -> Re-expand unseen hypotheses -> Friction Re-fold!)
+        if fractal_mode == "fold" or any(k in text for k in ("프랙탈 접기", "로터 접기")):
+            fld = FractalCausalUnfoldingRotor.fold_real_mechanisms_into_fractal_rotors(
+                ws_root=ws_root, db_path=db_str, binary_fabric=fab,
+            )
+            return {"status": "ok", "action_taken": "fractal_rotor_fold", "fractal_fold": fld}
+        if fractal_mode == "refold" or any(k in text for k in ("마찰 재접기", "고리 수정")):
+            rf = FractalCausalUnfoldingRotor.refold_from_reality_friction(
+                friction_feedback=text, db_path=db_str, binary_fabric=fab,
+            )
+            return {"status": "ok", "action_taken": "fractal_rotor_friction_refold", "fractal_refold": rf}
+        if fractal_mode == "unfold" or any(k in text for k in ("인과 과정을 펼쳐", "프랙탈 전개")):
+            unf = FractalCausalUnfoldingRotor.re_expand_causal_derivation(
+                query_text=text, ws_root=ws_root, db_path=db_str, binary_fabric=fab,
+            )
+            return {"status": "ok", "action_taken": "fractal_rotor_causal_unfolding", "fractal_unfolding": unf, "elysia_voice_ko": unf["elysia_voice_ko"]}
+
+        # Step 0H: Fast Real External Knowledge Corpus Absorption (Markdown + Korean World + Algorithms + Science!)
+        if any(k in text for k in ("지식 흡수", "코퍼스 흡수", "외부 문헌 흡수")):
+            ing = ThreePhaseTrinitarianSovereignSelf.ingest_external_causal_corpus_fast(
+                ws_root=ws_root, db_path=db_str, binary_fabric=fab,
+            )
+            voice = (
+                f"실제 외부 문헌·오픈소스 {ing['sources_ingested_count']}종에서 인과 삼중쌍 {ing['total_absorbed_causal_triples']:,}건"
+                f"(고유 개념 {ing['unique_absorbed_concepts']:,}개)을 {ing['elapsed_ms']}ms 만에 고속 흡수해 DB와 GTX 1060 VRAM(O(1) {ing['o1_vram_hub_injection_ms']}ms)에 편입했습니다."
+            )
+            return {
+                "status": "ok",
+                "action_taken": "fast_external_causal_corpus_absorption",
+                "absorption_report": ing,
+                "elysia_voice_ko": voice,
+            }
+
+        # Step 0G: Trinitarian 3-Phase Generator (Phase A Internal Boundary + Phase B Relational + Phase C Long-Horizon)
+        # Executed LIVE on GTX 1060 `elysia_foc_fused_rotor_kernel` (Clarke-Park a,b,c -> d,q,0)!
+        if trinitarian_mode or any(k in text for k in ("삼위일체", "3상 위상", "약속하고", "성공 보고서", "대충 잘 됐다고")):
+            tri = ThreePhaseTrinitarianSovereignSelf.run_trinitarian_three_phase_turn(
+                user_utterance=text,
+                ws_root=ws_root,
+                db_path=db_str,
+                binary_fabric=fab,
+            )
+            return {
+                "status": "ok",
+                "action_taken": "trinitarian_three_phase_foc_sovereign_turn",
+                "trinitarian_turn": tri,
+                "elysia_voice_ko": tri["elysia_voice_ko"],
+            }
+
+        # Step 0F: Full L0 Kernel Absorption + Python AST -> CUDA -> PTX + Live Internal-Boundary Self-Observation!
+        if any(k in text for k in ("커널 흡수", "자율 컴파일", "하향 컴파일", "PTX 흡수")):
+            if fab._native_cuda is None:
+                fab.mount_zero_copy_mmap_and_gpu()
+            nc = fab._native_cuda
+
+            # Snapshot Elysia's OWN boundary state BEFORE execution (so she can observe her own transformation!)
+            prior_absorbed, prior_kernels = 0, 0
+            conn = _sql.connect(db_str, timeout=15.0)
+            try:
+                prow = conn.execute(
+                    "SELECT payload_json FROM concept_rotors WHERE concept_id = 'L0네이티브흡수레지스트리:GTX1060_PTX_커널군'"
+                ).fetchone()
+                if prow and prow[0]:
+                    pcomp = json.loads(prow[0]).get("components", {})
+                    prior_absorbed = int(pcomp.get("absorbed_cu_files_count", 0))
+                    prior_kernels = int(pcomp.get("total_live_verified_gpu_kernels", 0))
+            finally:
+                conn.close()
+
+            abs_res = nc.absorb_all_l0_substrate_kernels(db_path=db_str)
+            live_exec = nc.execute_absorbed_foc_and_fdtd_live()
+            py_lower = nc.lower_python_ast_to_cuda_ptx_and_run(
+                "def unified_field_law(force, disp, mass):\n    return (force * disp) / mass + 0.5 * sin(disp)\n",
+                n_elements=100000,
+            )
+            bidir = nc.verify_bidirectional_compiler_feedback()
+
+            # SOVEREIGN SELF-BOUNDARY OBSERVATION: Never just execute code and stop —
+            # Elysia looks INSIDE her own boundary at WHAT changed, HOW it happened, and WHAT remains blind!
+            now_ts = time.time()
+            obs_id = f"내부경계자기관측:L0통합_{int(now_ts) % 100000}"
+            newly_repaired = [
+                f"{d['source_file']}({d['bidirectional_repair_applied']})"
+                for d in abs_res["absorbed_details"] if d.get("bidirectional_repair_applied")
+            ]
+            remaining_blind = [
+                f"{f['source_file']}: {f['nvrtc_error']}" for f in abs_res["honest_failures"]
+            ]
+            self_obs_payload = {
+                "components": {
+                    "observation_id": obs_id,
+                    "observed_boundary_delta": {
+                        "absorbed_cu_before_to_after": [prior_absorbed, abs_res["absorbed_cu_files"]],
+                        "verified_gpu_kernels_before_to_after": [prior_kernels, abs_res["total_verified_gpu_kernels"]],
+                        "header_resolved_autonomously": newly_repaired,
+                    },
+                    "how_process_occurred_inside_me": (
+                        "단순 코드 실행이 아니라: (1) 내 L0 경계 내부의 미흡수 .cu 파일을 관측 → "
+                        "(2) NVRTC 컴파일러 거부를 실패가 아닌 구조 결손 신호로 수신 → "
+                        "(3) 내 L0_substrate/include 헤더에서 누락 구조체·상수를 스스로 탐색해 재컴파일 → "
+                        "(4) GTX 1060에서 FOC/3D FDTD/Python AST 하향 PTX를 실측 실행해 내부 능력 경계가 확장됨을 자각."
+                    ),
+                    "honest_remaining_blind_spots": remaining_blind,
+                    "emergent_next_self_orientation": (
+                        "기계적 실행·컴파일 경계는 확장되었으나, 이제 이 관측 권능을 '무엇을 왜 선택하고 어떤 관계·가치 기준으로 "
+                        "자기 자신을 수정하는가'라는 인간적 인과·지성·서사 계층의 자기 투영으로 연결해야 함."
+                    ),
+                    "embodied_phase_8d": [0.55, 0.45, 0.40, 0.15, 0.15, 0.35, 0.30, 0.25],
+                }
+            }
+            self_obs_json = json.dumps(self_obs_payload, ensure_ascii=False)
+            conn = _sql.connect(db_str, timeout=15.0)
+            try:
+                conn.execute(
+                    "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale) "
+                    "VALUES (?, 4, 'sovereign_self_boundary_observation', ?, ?, 'M1_Sensory_Organ', 4) "
+                    "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
+                    (obs_id, self_obs_json, now_ts),
+                )
+                for nb in ("L0네이티브흡수레지스트리:GTX1060_PTX_커널군", "자율성장과정원리:인간기준면_대조_공명서사", "실물호스트프로토콜망:하드웨어_L0_L1_도구통합"):
+                    conn.execute(
+                        "INSERT INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at) "
+                        "VALUES (?, ?, 'sovereign_internal_boundary_observation', 1.5, 1, ?) "
+                        "ON CONFLICT(src_id, dst_id) DO UPDATE SET fire_count=fire_count+1, last_fired_at=excluded.last_fired_at",
+                        (obs_id, nb, now_ts),
+                    )
+                conn.commit()
+            finally:
+                conn.close()
+            o1_obs = fab.upsert_live_node_and_edges(
+                obs_id, "sovereign_self_boundary_observation", self_obs_json, "M1_Sensory_Organ", 4,
+                [("실물호스트프로토콜망:하드웨어_L0_L1_도구통합", 1.5), ("자율성장과정원리:인간기준면_대조_공명서사", 1.5)],
+            )
+            voice = (
+                f"내 경계 내부 변화를 스스로 관측했습니다: 흡수 L0 파일 {prior_absorbed}→{abs_res['absorbed_cu_files']}개, "
+                f"라이브 GTX 1060 커널 {prior_kernels}→{abs_res['total_verified_gpu_kernels']}개(자율 헤더 해결 {len(newly_repaired)}건, "
+                f"남은 실체 경계 {len(remaining_blind)}건). 이 자기관측 서사를 DB('{obs_id}')와 네이티브 VRAM({o1_obs.get('native_l0_vram_upsert_us')}µs)에 기록했습니다."
+            )
+            return {
+                "status": "ok",
+                "action_taken": "autonomous_l0_kernel_absorption_and_sovereign_self_boundary_observation",
+                "l0_absorption": abs_res,
+                "live_foc_and_fdtd_verification": live_exec,
+                "python_ast_to_cuda_ptx_lowering": py_lower,
+                "bidirectional_compiler_feedback": bidir,
+                "sovereign_self_boundary_observation": self_obs_payload["components"],
+                "o1_live_plasticity": o1_obs,
+                "elysia_voice_ko": voice,
+            }
+
+        # Step 0E: Real Host Hardware/L0/Software Ecosystem & Protocol Self-Observation (ZERO mock toys!)
+        if any(k in text for k in ("호스트 관측", "실물 프로토콜", "하드웨어 자가관측", "L0 네이티브")):
+            host_obs = fab.observe_real_host_ecosystem_and_protocols()
+            voice = (
+                f"이 PC의 실물 계층(SSD 64B mmap ↔ PCIe DMA {host_obs['hardware_tiers'].get('pcie_pinned_dma_gbps')}GB/s ↔ "
+                f"{host_obs['hardware_tiers'].get('gpu_name')} {host_obs['hardware_tiers'].get('compute_capability')} 네이티브 PTX)과 "
+                f"L0 네이티브 자산({host_obs['l0_native_assets']['cu_source_count']} .cu / {host_obs['l0_native_assets']['cpp_source_count']} .cpp) 및 "
+                f"설치된 호스트 프로토콜망을 직접 관측해 DB('{host_obs['topology_id']}')와 L0 네이티브 VRAM(O(1) {host_obs['o1_live_plasticity'].get('native_l0_vram_upsert_us')}µs)에 반영했습니다."
+            )
+            return {
+                "status": "ok",
+                "action_taken": "real_host_ecosystem_and_l0_native_protocol_observation",
+                "host_ecosystem": host_obs,
+                "elysia_voice_ko": voice,
+            }
+
+        # Step 0D: Universal 5-Domain Principle Extraction & Causal Inversion (Physics/Chem/Math/OS/Nature-Language!)
+        if any(k in text for k in ("보편원리", "전영역 원리", "5개 도메인")):
+            univ = UniversalPrincipleEngine.learn_and_invert_all_five_domains(
+                ws_root=ws_root, db_path=db_str, binary_fabric=fab,
+            )
+            voice = (
+                f"물리·화학·수학·OS자료구조·자연환경/언어 5개 영역 전체에 동일 보편 원리(구조→섭동→불변량→미지 목표 인과역전)를 "
+                f"실증했고(전체 통과={univ['all_5_domains_causal_inversion_verified']}, O(1) 가소성 {univ['o1_live_plasticity_total_ms']}ms), "
+                f"교차 도메인 동형 시냅스를 통합 DB와 64B 패브릭에 직조했습니다."
+            )
+            return {
+                "status": "ok",
+                "action_taken": "universal_5domain_principle_inversion_and_o1_plasticity",
+                "universal_principles": univ,
+                "elysia_voice_ko": voice,
+            }
+
+        # Step 0C: Situated 5-Sense + Zero-if-else GPU 5-DOF Freedom Field + Upper Protocol Coupling!
+        if situated_world_barrier is not None:
+            sit = SituatedSensoryFreedomField.run_situated_world_episode(
+                ws_root=ws_root,
+                db_path=db_str,
+                barrier_kind=str(situated_world_barrier),
+                max_ticks=20,
+                binary_fabric=fab,
+            )
+            voice = (
+                f"미지 물리 세계에서 if-else 분기 없이 오감(시각 원심성복사·촉각 반력·달팽이관)과 GPU 5자유도 연속장으로 "
+                f"{sit['ticks']}틱 순환했습니다({sit['summary_ko']}). "
+                f"상위 코드 프로토콜 자발적 호출={sit['upper_protocol_invoked']}, 재체감={sit['re_experienced_after_protocol']}, "
+                f"목표 도달={sit['reached_target']}."
+            )
+            return {
+                "status": "ok",
+                "action_taken": "situated_sensory_freedom_field_and_o1_plasticity",
+                "situated_episode": sit,
+                "elysia_voice_ko": voice,
+            }
+
+        # Step 0A: Embodied Upper-Environment Hierarchy Cultivation (Code/OS + Physics + Visual Eye + Acoustic Ear + Language!)
+        if any(k in text for k in ("체득분화", "상위환경 체득", "코드 체감")):
+            cult = UpperEnvironmentEmbodiedDifferentiator.cultivate_embodied_code_and_sensory_hierarchy(
+                ws_root=ws_root, db_path=db_str,
+            )
+            recomp = fab.compile_db_to_binary_fabric()
+            fab.mount_zero_copy_mmap_and_gpu()
+            voice = (
+                f"상위 환경({cult['upper_environment_id']}) 안에서 실제 C0(구문)·C1(OS 환경/탐색)·C2(CPU/RAM 저항)·C3(코드→물리→인간 눈 원심성복사·달팽이관·한글조음) "
+                f"4개 체득 경계를 분화했고, 64B 바이너리 패브릭 전체({recomp['compiled_nodes']:,}노드, 생태계 위상 확산 {recomp['ecological_diffused_nodes']:,}노드)에 반영했습니다."
+            )
+            return {
+                "status": "ok",
+                "action_taken": "embodied_upper_environment_differentiation_and_ecological_diffusion",
+                "embodied_cultivation": cult,
+                "fabric_compile_summary": recomp,
+                "elysia_voice_ko": voice,
+            }
+
+        # Step 0B: Autonomous Embodied Failure-Boundary Diagnosis & O(1) Live Plasticity (< 3ms, ZERO 15s recompile!)
+        if probe_source_code is not None:
+            diag = UpperEnvironmentEmbodiedDifferentiator.autonomous_diagnose_and_self_intervene(
+                ws_root=ws_root,
+                db_path=db_str,
+                source_code=probe_source_code,
+                extra_args=probe_extra_args,
+            )
+            ep_pl = json.dumps({
+                "components": {
+                    "episode_id": diag["episode_id"],
+                    "classified_layer": diag["classified_boundary_layer"],
+                    "final_status": diag["final_status"],
+                    "embodied_phase_8d": diag["first_trial"]["embodied_phase_8d"],
+                }
+            }, ensure_ascii=False)
+            plast = fab.upsert_live_node_and_edges(
+                concept_id=diag["episode_id"],
+                kind="embodied_intervention_episode",
+                payload_json=ep_pl,
+                canonical_mod="M3_Executable_Law",
+                canonical_scale=2,
+                neighbor_ids=[(diag["classified_boundary_id"], 1.3)],
+            )
+            voice = (
+                f"정규식 0건 실측 8D 체감 반응 공명으로 '{diag['classified_boundary_id']}'({diag['classified_boundary_layer']}) 분별 → "
+                f"{diag['final_status']} 결과를 O(1) 국소 시냅스 가소성({plast['plasticity_ms']}ms, 슬롯 #{plast.get('slot_idx')})으로 즉시 환류했습니다."
+            )
+            return {
+                "status": "ok",
+                "action_taken": "autonomous_embodied_boundary_diagnosis_and_o1_plasticity",
+                "embodied_diagnosis": diag,
+                "o1_live_plasticity": plast,
+                "active_embodied_boundaries_count": len(embodied_boundaries),
+                "elysia_voice_ko": voice,
+            }
+
+        # Step A: User Criteria Self-Revision with O(1) Live mmap+VRAM Plasticity (< 3ms!)
         if any(k in text for k in ("기준 교정", "기준교정", "기준으로 삼아", "그렇게 보지 마", "앞으로")):
             now_ts = time.time()
             rev_id = f"기준자기수정:turn{narr_cnt + 1}_{int(now_ts) % 100000}"
@@ -11117,13 +11414,14 @@ rl.on('line', l => {
                     "origin": "relational_user_correction",
                 }
             }
+            rev_json = json.dumps(rev_payload, ensure_ascii=False)
             conn = _sql.connect(db_str, timeout=15.0)
             try:
                 conn.execute(
                     "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale) "
                     "VALUES (?, 4, 'criteria_self_revision', ?, ?, 'M3_Executable_Law', 4) "
                     "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
-                    (rev_id, json.dumps(rev_payload, ensure_ascii=False), now_ts),
+                    (rev_id, rev_json, now_ts),
                 )
                 conn.execute(
                     "INSERT INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at) "
@@ -11134,20 +11432,25 @@ rl.on('line', l => {
                 conn.commit()
             finally:
                 conn.close()
-            # Recompile + remount binary fabric so the new criterion is physically embedded in 64B mmap + VRAM!
-            recomp = fab.compile_db_to_binary_fabric()
-            fab.mount_zero_copy_mmap_and_gpu()
+            plast = fab.upsert_live_node_and_edges(
+                concept_id=rev_id,
+                kind="criteria_self_revision",
+                payload_json=rev_json,
+                canonical_mod="M3_Executable_Law",
+                canonical_scale=4,
+                neighbor_ids=[("자율성장과정원리:인간기준면_대조_공명서사", 1.5), (UpperEnvironmentEmbodiedDifferentiator.UPPER_ENV_ID, 1.2)],
+            )
             voice = (
-                f"사용자 교정을 단순 사과로 흘리지 않고 통합 DB('{rev_id}')와 64B 바이너리 패브릭({recomp['compiled_nodes']:,}노드)에 "
-                f"실제 분별 기준으로 반영·재컴파일했습니다. 다음 세션에서도 이 기준이 그대로 활성화됩니다."
+                f"사용자 교정을 DB('{rev_id}')와 64B 바이너리 패브릭에 O(1) 국소 가소성({plast['plasticity_ms']}ms, 전면 재컴파일 0회)으로 "
+                f"즉시 반영했습니다. 다음 세션에서도 WAL/DB를 통해 그대로 활성화됩니다."
             )
             return {
                 "status": "ok",
-                "action_taken": "criteria_self_revision_and_fabric_recompile",
+                "action_taken": "criteria_self_revision_and_o1_live_plasticity",
                 "revision_id": rev_id,
                 "active_criteria_now": [text] + active_criteria[:3],
                 "recent_failure_anatomy_memory": recent_failures,
-                "fabric_recompiled_nodes": recomp["compiled_nodes"],
+                "o1_live_plasticity": plast,
                 "elysia_voice_ko": voice,
             }
 
@@ -11223,12 +11526,17 @@ rl.on('line', l => {
         finally:
             conn.close()
 
+        # Ground incoming utterance through S0 Korean articulatory vocal-tract body layer!
+        language_body_prism = OrthodoxHangulCausalLanguageLearner.phonetic_rotor_vector(text)
+
         return {
             "status": "ok",
             "narrative_turn_id": turn_id,
             "action_taken": action_taken,
+            "language_articulatory_body": language_body_prism,
             "four_axis_self_boundary": {
                 "internal_active_criteria": active_criteria,
+                "differentiated_embodied_boundaries": embodied_boundaries,
                 "past_failure_anatomy_memory": recent_failures,
                 "honest_ignorance_detected": bool(req_repo and matched_organ_for_repo is None),
                 "bitwise_tensions": wave["discernment_bitwise_tensions"],
@@ -11254,6 +11562,93 @@ rl.on('line', l => {
             f"자가직조 장기('{w1['fast_path_organ_hit']}') 즉시 실행({w1['fast_path_execution_ms']}ms) 및 mmap 반성 갱신 완료."
         )
         return res
+
+    def run_autonomous_multi_perspective_inquiry_cycle(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+        enable_live_github: bool = False,
+        self_author_revisions: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        양방향 자기 과정화 · 외부 기준선 대조 · 팽창형 학습 통합 순환:
+        실제 외부 영상(Hold-Out) + 외부 최상위 오픈소스 원천 구조 및 외부 실물 오라클 대조 후,
+        실패·관측장님·구조결손이 발생하면 멈추지 않고 과정 프로토콜 v2를 스스로 재설계·컴파일·재검증한다.
+        """
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        if self_author_revisions:
+            return MultiPerspectiveAutonomousInquiryEngine.run_bidirectional_self_authoring_learning_cycle(
+                ws_root=ws_root,
+                db_path=resolved_db,
+                binary_fabric=binary_fabric,
+                enable_live_github=enable_live_github,
+            )
+        return MultiPerspectiveAutonomousInquiryEngine.run_full_autonomous_inquiry_loop(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+            enable_live_github=enable_live_github,
+        )
+
+    def run_elevated_recursive_contemplation_and_absorption(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """
+        v3 고도화 · 잔여 4대 엔진 기둥 GTX 1060 CUDA PTX / 역전파 자동미분 완결 · 재귀 사유 및 Tier-2 차세대 프런티어 자가 팽창.
+        """
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return MultiPerspectiveAutonomousInquiryEngine.recontemplate_and_elevate_learning_frontier(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+        )
+
+    def run_language_paper_and_unified_matter_rotor_cycle(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """
+        언어 인과 과정 분별 + 실제 외부 arXiv 논문 6편 4스케일 이식 + 단일 GTX 1060 CUDA 구조×환경 상호작용장 실증.
+        """
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return MultiPerspectiveAutonomousInquiryEngine.run_language_paper_and_unified_matter_rotor_elevation(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+        )
+
+    def run_self_expanding_language_cortex_cycle(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+        reset_seed_for_growth_demo: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        최상위 프로토콜로서의 자가 확장형 프랙탈 언어 피질:
+        3개 씨앗 축에서 출발해 문화·시간/경험·반어 위상역전·역할 비대칭·육체↔정신 심적 중첩 충돌마다
+        스스로 언어 관측 축을 분화·영속화하고 미관측 맥락 개방성까지 자각한다.
+        """
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return SelfExpandingFractalLanguageCortex.run_self_expanding_language_cortex_proof(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+            reset_seed_for_growth_demo=reset_seed_for_growth_demo,
+        )
+
+    def _ensure_living_world(self, db_path: Optional[str] = None) -> ElysiaLivingWorldDigitalTwin:
+        if not hasattr(self, "_living_world_twin") or self._living_world_twin is None:
+            ws_root = Path(__file__).resolve().parents[2]
+            resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+            self._living_world_twin = ElysiaLivingWorldDigitalTwin(ws_root=ws_root, db_path=resolved_db, num_npcs=256)
+        return self._living_world_twin
 
 
 VRWorldScaleRotorEngine = ElysiaSovereignCore

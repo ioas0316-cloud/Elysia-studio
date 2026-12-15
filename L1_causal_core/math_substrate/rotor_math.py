@@ -10017,3 +10017,92 @@ for i in range(K):
             "result_preview": str(res)[:240],
             "result_type": type(res).__name__,
         }
+
+
+class ReverseTopoAutodiffScalar:
+    """
+    외부 최상위 원천(karpathy/micrograd/engine.py) 대조에서 적출된 `autodiff_reverse_topo_graph`
+    결손을 코어 수학 기저로 정식 편입한 역전파 위상 정렬 자동미분 연산 노드.
+    """
+
+    def __init__(self, data: float, _children: Tuple["ReverseTopoAutodiffScalar", ...] = (), _op: str = "") -> None:
+        self.data = float(data)
+        self.grad = 0.0
+        self._prev = set(_children)
+        self._op = _op
+        self._backward = lambda: None
+
+    def __add__(self, other: Any) -> "ReverseTopoAutodiffScalar":
+        other = other if isinstance(other, ReverseTopoAutodiffScalar) else ReverseTopoAutodiffScalar(float(other))
+        out = ReverseTopoAutodiffScalar(self.data + other.data, (self, other), "+")
+
+        def _backward() -> None:
+            self.grad += out.grad
+            other.grad += out.grad
+
+        out._backward = _backward
+        return out
+
+    def __mul__(self, other: Any) -> "ReverseTopoAutodiffScalar":
+        other = other if isinstance(other, ReverseTopoAutodiffScalar) else ReverseTopoAutodiffScalar(float(other))
+        out = ReverseTopoAutodiffScalar(self.data * other.data, (self, other), "*")
+
+        def _backward() -> None:
+            self.grad += other.data * out.grad
+            other.grad += self.data * out.grad
+
+        out._backward = _backward
+        return out
+
+    def __pow__(self, power: float) -> "ReverseTopoAutodiffScalar":
+        p = float(power)
+        out = ReverseTopoAutodiffScalar(self.data ** p, (self,), f"**{p}")
+
+        def _backward() -> None:
+            self.grad += (p * (self.data ** (p - 1.0))) * out.grad
+
+        out._backward = _backward
+        return out
+
+    def relu(self) -> "ReverseTopoAutodiffScalar":
+        out = ReverseTopoAutodiffScalar(0.0 if self.data < 0.0 else self.data, (self,), "ReLU")
+
+        def _backward() -> None:
+            self.grad += (1.0 if out.data > 0.0 else 0.0) * out.grad
+
+        out._backward = _backward
+        return out
+
+    def __neg__(self) -> "ReverseTopoAutodiffScalar":
+        return self * -1.0
+
+    def __sub__(self, other: Any) -> "ReverseTopoAutodiffScalar":
+        return self + (-other)
+
+    def __radd__(self, other: Any) -> "ReverseTopoAutodiffScalar":
+        return self + other
+
+    def __rmul__(self, other: Any) -> "ReverseTopoAutodiffScalar":
+        return self * other
+
+    def __truediv__(self, other: Any) -> "ReverseTopoAutodiffScalar":
+        other = other if isinstance(other, ReverseTopoAutodiffScalar) else ReverseTopoAutodiffScalar(float(other))
+        return self * (other ** -1.0)
+
+    def backward(self) -> List["ReverseTopoAutodiffScalar"]:
+        topo: List[ReverseTopoAutodiffScalar] = []
+        visited = set()
+
+        def build_topo(v: "ReverseTopoAutodiffScalar") -> None:
+            if v not in visited:
+                visited.add(v)
+                for ch in v._prev:
+                    build_topo(ch)
+                topo.append(v)
+
+        build_topo(self)
+        self.grad = 1.0
+        for node in reversed(topo):
+            node._backward()
+        return topo
+
