@@ -3,47 +3,43 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Elysia 4K Living Digital-Twin World (GTX 1060 CUDA · 256 NPCs · External Richness Contrast)</title>
+  <title>Elysia 60FPS WebGL2 3D Video-to-Game-Engine (GTX 1060 Constraint Solver)</title>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
   <style>
     :root { --bg:#06090F; --panel:#0D131F; --border:#1E2A40; --cyan:#22D3EE; --emerald:#10B981; --amber:#F59E0B; --rose:#F43F5E; --text:#F1F5F9; --muted:#94A3B8; }
     * { box-sizing:border-box; margin:0; padding:0; }
     body { background:var(--bg); color:var(--text); font-family:'IBM Plex Sans',sans-serif; min-height:100vh; display:flex; flex-direction:column; }
     .mono { font-family:'IBM Plex Mono',monospace; }
-    header { height:50px; background:var(--panel); border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; padding:0 16px; gap:10px; }
+    header { height:52px; background:var(--panel); border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; padding:0 16px; gap:10px; }
     header h1 { font-size:13px; letter-spacing:0.04em; }
     .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
     .btn, a.btn, select.btn { background:#090E17; border:1px solid #2C3D5A; color:var(--text); padding:5px 10px; font-size:12px; text-decoration:none; cursor:pointer; border-radius:4px; }
-    .btn:hover { border-color:var(--cyan); background:rgba(34,211,238,0.12); }
+    .btn:hover, select.btn:hover { border-color:var(--cyan); background:rgba(34,211,238,0.12); }
     .btn.active { border-color:var(--emerald); background:rgba(16,185,129,0.2); color:#D1FAE5; }
     .btn.warn { border-color:var(--amber); color:#FEF3C7; }
-    .btn.danger { border-color:var(--rose); color:#FFE4E6; }
-    main { flex:1; display:grid; grid-template-columns:minmax(0, 1fr) 360px; gap:12px; padding:12px; max-width:1680px; width:100%; margin:0 auto; }
+    main { flex:1; display:grid; grid-template-columns:minmax(0, 1fr) 360px; gap:12px; padding:12px; max-width:1720px; width:100%; margin:0 auto; }
     @media (max-width: 1120px) { main { grid-template-columns:1fr; } }
     .left-col { display:flex; flex-direction:column; gap:10px; }
-    .stage { position:relative; width:100%; aspect-ratio:16/9; border:1px solid #2C3D5A; background:#020408; overflow:hidden; border-radius:6px; cursor:crosshair; }
+    .stage { position:relative; width:100%; aspect-ratio:16/9; border:1px solid #2C3D5A; background:#020408; overflow:hidden; border-radius:6px; cursor:grab; }
+    .stage:active { cursor:grabbing; }
     canvas { width:100%; height:100%; display:block; }
+    #overlay2d { position:absolute; inset:0; pointer-events:none; }
+    .hud-pill { position:absolute; top:10px; left:10px; background:rgba(6,9,15,0.78); border:1px solid #263854; padding:5px 10px; border-radius:4px; font-size:11px; color:#A5F3FC; pointer-events:none; }
     .controls { background:var(--panel); border:1px solid var(--border); padding:10px 12px; border-radius:6px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; font-size:12px; }
     .ctrl-group { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
     .side-col { display:flex; flex-direction:column; gap:10px; }
     .card { background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:11px 12px; display:flex; flex-direction:column; gap:8px; font-size:12px; }
     .card h2 { font-size:12px; color:var(--cyan); letter-spacing:0.04em; text-transform:uppercase; border-bottom:1px solid #1B2538; padding-bottom:5px; }
-    .npc-list { display:flex; flex-direction:column; gap:6px; max-height:220px; overflow-y:auto; }
-    .npc-row { background:#080D16; border:1px solid #1B263B; border-radius:4px; padding:6px 8px; cursor:pointer; display:flex; flex-direction:column; gap:3px; }
-    .npc-row.selected { border-color:var(--cyan); background:rgba(34,211,238,0.08); }
-    .tag { display:inline-block; padding:1px 6px; border-radius:3px; font-size:10px; font-weight:600; }
-    .tag.ok { background:rgba(16,185,129,0.2); color:#6EE7B7; }
-    .tag.conflict { background:rgba(244,63,94,0.2); color:#FDA4AF; }
-    .tag.open { background:rgba(245,158,11,0.2); color:#FCD34D; }
-    .log-box { background:#070B12; border:1px solid #182235; border-radius:4px; padding:8px; font-size:11px; line-height:1.45; color:#CBD5E1; max-height:170px; overflow-y:auto; white-space:pre-wrap; }
-    input[type=range] { width:130px; accent-color:var(--cyan); }
+    .log-box { background:#070B12; border:1px solid #182235; border-radius:4px; padding:8px; font-size:11px; line-height:1.45; color:#CBD5E1; max-height:190px; overflow-y:auto; white-space:pre-wrap; }
+    .atlas-img { width:100%; border-radius:4px; border:1px solid #1E2A40; display:block; }
+    input[type=range] { width:115px; accent-color:var(--cyan); }
   </style>
 </head>
 <body>
   <header>
-    <h1>✦ ELYSIA 4K LIVING DIGITAL-TWIN WORLD (GTX 1060 CUDA PTX · 256 NPC Fold/Re-expand · 외부 현실 풍요도 대조)</h1>
+    <h1>✦ ELYSIA 60FPS WebGL2 3D VIDEO-TO-GAME-ENGINE (실사/AI 동영상 → 14,400정점 3D 메시 · 광류 이송 · GTX 1060 제약 수렴)</h1>
     <div class="bar">
-      <span id="gpuStatBadge" class="btn mono" style="color:var(--emerald);">GTX 1060 PTX 연결 대기...</span>
+      <span id="fpsBadge" class="btn mono" style="color:var(--emerald);">WebGL2 초기화...</span>
       <a class="btn" href="/">메인 스튜디오</a>
       <a class="btn" href="/ecology">생태계 OS</a>
     </div>
@@ -51,425 +47,537 @@
 
   <main>
     <div class="left-col">
-      <div class="stage">
-        <!-- Native 4K UHD (3840x2160) backing buffer driven by live GTX 1060 CUDA world ticks! -->
-        <canvas id="worldCanvas" width="3840" height="2160"></canvas>
+      <div class="stage" id="stageWrap">
+        <canvas id="glCanvas" width="1920" height="1080"></canvas>
+        <canvas id="overlay2d" width="1920" height="1080"></canvas>
+        <div class="hud-pill mono" id="hudOverlay">드래그: 3D 시점 회전 · 휠: 줌 · WASD: 이동 · R: 시점 초기화</div>
       </div>
 
       <div class="controls">
         <div class="ctrl-group">
-          <button id="btnCamToggle" class="btn active">시점: 1인칭 엘리시아</button>
-          <button id="btnObstacleToggle" class="btn warn">물길 암벽 장애물: ON</button>
+          <span class="mono" style="color:var(--muted);">월드 선택:</span>
+          <select id="worldSelect" class="btn"></select>
+          <span class="mono" style="color:var(--muted);">깊이 입체감:</span>
+          <input id="depthSlider" type="range" min="0.0" max="1.6" step="0.05" value="0.72">
           <span class="mono" style="color:var(--muted);">태양 고도:</span>
-          <input id="solarSlider" type="range" min="8" max="78" value="28">
-          <span id="solarVal" class="mono">28°</span>
+          <input id="sunSlider" type="range" min="-0.35" max="1.0" step="0.02" value="0.48">
+          <span class="mono" style="color:var(--muted);">유체 흐름:</span>
+          <input id="flowSlider" type="range" min="0.0" max="2.5" step="0.1" value="1.1">
         </div>
         <div class="ctrl-group">
-          <button id="btnEnrichExternal" class="btn active">✦ 외부 실사 영상 풍요도 대조·적용</button>
-          <button id="btnAutoTick" class="btn active">라이브 틱: ON</button>
-          <button id="btnAudioHrtf" class="btn">HRTF 3D 음향: OFF</button>
+          <button id="btnAutoOrbit" class="btn active">자동 시차 회전: ON</button>
+          <button id="btnEntities" class="btn active">SOLID 제약 객체: ON</button>
+          <button id="btnWireMode" class="btn">매질/경계 뷰: OFF</button>
         </div>
       </div>
     </div>
 
     <div class="side-col">
       <div class="card">
-        <h2>실시간 GTX 1060 CUDA · S4 폴딩 텔레메트리</h2>
-        <div id="cudaTelemetry" class="log-box mono">월드 초기화 중...</div>
-      </div>
-
-      <div class="card">
-        <h2>근접 재전개(Re-expand) 살아 있는 NPC</h2>
-        <div id="npcList" class="npc-list"></div>
-        <div class="ctrl-group">
-          <button id="btnNpcHelp" class="btn active">신뢰·협력 사건 기록</button>
-          <button id="btnNpcBreach" class="btn danger">약속 파기 사건 기록</button>
-          <button id="btnNpcSpeak" class="btn">"괜찮아." 궤적 대조</button>
+        <h2>통합 실시간 고리 (64B 비트·바이트 ↔ 3D 시공간 ↔ 언어·지구날씨)</h2>
+        <div style="display:flex; gap:6px;">
+          <input id="langInput" type="text" class="btn" style="flex:1; text-align:left; cursor:text;" placeholder="예: 노을로 바꿔줘 물결 빠르게 / 정오 햇빛 잔잔하게" />
+          <button id="btnLangIntervene" class="btn active">개입</button>
         </div>
-        <div id="dialogueLog" class="log-box">NPC를 선택해 실제 사건을 기록하고 양방향 궤적 대조 반응을 확인하세요. (WASD/클릭으로 엘리시아 이동)</div>
+        <button id="btnSyncEarth" class="btn">🌍 서울 실시간 지구 날씨·일사량 → 64B 슬랩·3D 동기화</button>
+        <div id="unifiedRingLog" class="log-box mono">64B 바이너리 슬랩 동기화 대기 중...</div>
       </div>
 
       <div class="card">
-        <h2>외부 현실 풍요도 대조 · 정직한 잔여 결손</h2>
-        <div id="externalRichnessLog" class="log-box">아직 외부 영상 풍요도 대조 전입니다. 상단 '외부 실사 영상 풍요도 대조·적용'을 눌러 내부 월드를 외부 실사 영상과 대조·풍요화하세요.</div>
+        <h2>임의 실사/AI 동영상 → 3D 월드 실시간 컴파일</h2>
+        <select id="mp4Select" class="btn" style="width:100%;"></select>
+        <button id="btnCompileMp4" class="btn active">✦ 선택 .mp4 → 3D 게임 월드 즉시 컴파일 (~350ms)</button>
+        <div id="compileLog" class="log-box mono">컴파일된 월드 목록 로딩 중...</div>
+      </div>
+
+      <div class="card">
+        <h2>GTX 1060 제약 수렴 & 매질 텔레메트리</h2>
+        <div id="worldTelemetry" class="log-box mono">월드 로딩 대기 중...</div>
+      </div>
+
+      <div class="card">
+        <h2>4계층 자동 분해 아틀라스 (Albedo · Depth · Matter · Flow)</h2>
+        <img id="atlasPreview" class="atlas-img" alt="4-layer compiled atlas" />
       </div>
     </div>
   </main>
 
   <script>
   (function () {
-    const canvas = document.getElementById('worldCanvas');
-    const ctx = canvas.getContext('2d');
-    const gpuBadge = document.getElementById('gpuStatBadge');
-    const cudaTelemetry = document.getElementById('cudaTelemetry');
-    const npcListEl = document.getElementById('npcList');
-    const dialogueLog = document.getElementById('dialogueLog');
-    const externalLog = document.getElementById('externalRichnessLog');
-    const btnCam = document.getElementById('btnCamToggle');
-    const btnObs = document.getElementById('btnObstacleToggle');
-    const solarSlider = document.getElementById('solarSlider');
-    const solarVal = document.getElementById('solarVal');
-    const btnEnrich = document.getElementById('btnEnrichExternal');
-    const btnAuto = document.getElementById('btnAutoTick');
-    const btnHrtf = document.getElementById('btnAudioHrtf');
+    const glCanvas = document.getElementById('glCanvas');
+    const ovCanvas = document.getElementById('overlay2d');
+    const ovCtx = ovCanvas.getContext('2d');
+    const gl = glCanvas.getContext('webgl2', { antialias: true, preserveDrawingBuffer: true });
+    const fpsBadge = document.getElementById('fpsBadge');
+    const worldSelect = document.getElementById('worldSelect');
+    const mp4Select = document.getElementById('mp4Select');
+    const btnCompileMp4 = document.getElementById('btnCompileMp4');
+    const compileLog = document.getElementById('compileLog');
+    const worldTelemetry = document.getElementById('worldTelemetry');
+    const atlasPreview = document.getElementById('atlasPreview');
+    const depthSlider = document.getElementById('depthSlider');
+    const sunSlider = document.getElementById('sunSlider');
+    const flowSlider = document.getElementById('flowSlider');
+    const btnAutoOrbit = document.getElementById('btnAutoOrbit');
+    const btnEntities = document.getElementById('btnEntities');
+    const btnWireMode = document.getElementById('btnWireMode');
 
-    let worldState = null;
-    let selectedNpcId = 'NPC_000';
-    let autoTickOn = true;
-    let hrtfAudioOn = false;
-    let audioCtx = null;
-    let busy = false;
+    if (!gl) {
+      fpsBadge.textContent = 'WebGL2 미지원 브라우저';
+      return;
+    }
 
-    // Cache loaded 4K zone images & Elysia portrait
-    const imgCache = new Map();
-    function getImg(url) {
-      if (!url) return null;
-      if (!imgCache.has(url)) {
-        const im = new Image();
-        im.src = url;
-        imgCache.set(url, im);
+    // --- 1. WEBGL2 3D DEPTH-DISPLACED MESH + AAA DUAL-PHASE FLOW-MAP + SHORELINE SHADER ---
+    const vsSrc = `#version 300 es
+    precision highp float;
+    in vec2 aUv;
+    uniform sampler2D uDepthTex;
+    uniform mat4 uMvp;
+    uniform float uDepthScale;
+    out vec2 vUv;
+    out vec3 vWorldPos;
+    void main() {
+      vUv = aUv;
+      float d = texture(uDepthTex, aUv).r;
+      // 16:9 3D world terrain surface displaced along +Z toward camera by reconstructed depth!
+      float wx = (aUv.x - 0.5) * 3.55;
+      float wy = (0.5 - aUv.y) * 2.00;
+      float wz = (d - 0.45) * uDepthScale;
+      vWorldPos = vec3(wx, wy, wz);
+      gl_Position = uMvp * vec4(vWorldPos, 1.0);
+    }`;
+
+    const fsSrc = `#version 300 es
+    precision highp float;
+    in vec2 vUv;
+    in vec3 vWorldPos;
+    uniform sampler2D uAlbedoTex;
+    uniform sampler2D uDepthTex;
+    uniform sampler2D uMatterTex;
+    uniform sampler2D uFlowTex;
+    uniform float uTime;
+    uniform float uSunElev;
+    uniform float uFlowSpeed;
+    uniform float uDepthScale;
+    uniform int uDebugMatter;
+    uniform vec3 uSkyRgb;
+    out vec4 outColor;
+
+    void main() {
+      vec3 matSample = texture(uMatterTex, vUv).rgb;
+      float fluidW = matSample.r;
+      float solidW = matSample.g;
+      float shoreW = matSample.b;
+
+      // AAA Dual-Phase Optical-Flow Advection on FLUID regions (infinite seamless water/wind motion at 60FPS!)
+      vec3 fl = texture(uFlowTex, vUv).rgb;
+      vec2 vel = (fl.rg - 0.5) * 0.042 * uFlowSpeed * fluidW;
+      float phase0 = fract(uTime * 0.48);
+      float phase1 = fract(uTime * 0.48 + 0.5);
+      float blendW = abs((0.5 - phase0) * 2.0);
+      vec2 uv0 = clamp(vUv - vel * (phase0 - 0.5), 0.002, 0.998);
+      vec2 uv1 = clamp(vUv - vel * (phase1 - 0.5), 0.002, 0.998);
+      vec3 albFluid = mix(texture(uAlbedoTex, uv0).rgb, texture(uAlbedoTex, uv1).rgb, blendW);
+      vec3 albStatic = texture(uAlbedoTex, vUv).rgb;
+      vec3 baseCol = mix(albStatic, albFluid, clamp(fluidW * 1.15, 0.0, 1.0));
+
+      // Reconstruct continuous 3D surface normal from depth heightfield + animated fluid wave ripples!
+      vec2 texel = vec2(1.0 / 512.0, 1.0 / 288.0);
+      float dL = texture(uDepthTex, vUv - vec2(texel.x, 0.0)).r;
+      float dR = texture(uDepthTex, vUv + vec2(texel.x, 0.0)).r;
+      float dU = texture(uDepthTex, vUv - vec2(0.0, texel.y)).r;
+      float dD = texture(uDepthTex, vUv + vec2(0.0, texel.y)).r;
+      float rip = sin(vUv.x * 75.0 + uTime * 3.8) * cos(vUv.y * 55.0 - uTime * 4.4) * 0.08 * fluidW;
+      vec3 N = normalize(vec3((dL - dR) * 2.4 * uDepthScale + rip, (dD - dU) * 2.4 * uDepthScale + rip, 1.0));
+
+      // Dynamic Sun + Sky Hemisphere Lighting shared across terrain & 3D entities
+      float sunAng = uSunElev * 1.4;
+      vec3 L = normalize(vec3(cos(sunAng) * 0.65, sin(sunAng) * 0.85 + 0.25, 0.72));
+      float ndl = clamp(dot(N, L), 0.0, 1.0);
+      float daylight = clamp(0.32 + 0.82 * (uSunElev + 0.35), 0.18, 1.18);
+      vec3 sunTint = mix(vec3(1.18, 0.66, 0.40), vec3(1.03, 0.99, 0.94), clamp((uSunElev + 0.2) * 1.1, 0.0, 1.0));
+      vec3 lit = baseCol * (0.48 + 0.62 * ndl) * daylight * sunTint;
+
+      // Grazing Fresnel Sky Reflection + Specular Glint on FLUID regions!
+      vec3 V = normalize(vec3(0.0, 0.0, 2.2) - vWorldPos);
+      vec3 H = normalize(L + V);
+      float fresnel = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0) * 0.42 * fluidW;
+      float spec = pow(clamp(dot(N, H), 0.0, 1.0), 48.0) * 0.55 * fluidW * daylight;
+      lit = mix(lit, uSkyRgb * daylight * 1.15, fresnel) + vec3(spec) * sunTint;
+
+      // FLUID x SOLID Shoreline Contact Constraint: wet rock darkening + animated shoreline foam pulse!
+      float shorePulse = 0.55 + 0.45 * sin(uTime * 3.6 + vUv.x * 42.0 + vUv.y * 28.0);
+      float wetDark = shoreW * solidW * 0.24;
+      float shoreFoam = shoreW * fluidW * shorePulse * 0.28 * daylight;
+      lit = lit * (1.0 - wetDark) + vec3(0.92, 0.96, 1.0) * shoreFoam;
+
+      if (uDebugMatter == 1) {
+        lit = mix(lit * 0.35, vec3(fluidW, solidW * 0.85, shoreW), 0.72);
       }
-      const im = imgCache.get(url);
-      return (im && im.complete && im.naturalWidth > 0) ? im : null;
-    }
-    getImg('/assets/elysia/scene_serene.jpg');
-    getImg('/assets/elysia/4k/conservatory_bg_4k.webp');
+      outColor = vec4(clamp(lit, 0.0, 1.0), 1.0);
+    }`;
 
-    function playHrtfSpatialPing(pan, itdUs, isConflict) {
-      if (!hrtfAudioOn) return;
-      try {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        if (!audioCtx) audioCtx = new AC();
-        if (audioCtx.state === 'suspended') audioCtx.resume();
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        const panner = audioCtx.createStereoPanner();
-        osc.type = isConflict ? 'triangle' : 'sine';
-        osc.frequency.value = isConflict ? 280 : 520;
-        panner.pan.value = Math.max(-1, Math.min(1, pan || 0));
-        gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.0005, audioCtx.currentTime + 0.22);
-        osc.connect(gain);
-        gain.connect(panner);
-        panner.connect(audioCtx.destination);
-        osc.start();
-        osc.stop(audioCtx.currentTime + 0.24);
-      } catch (_) {}
+    function compileShader(type, src) {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+      return sh;
+    }
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+
+    // Build 160x90 (14,400-vertex) 3D Displaced Mesh
+    const GW = 160, GH = 90;
+    const uvs = new Float32Array(GW * GH * 2);
+    let ptr = 0;
+    for (let y = 0; y < GH; y++) {
+      for (let x = 0; x < GW; x++) {
+        uvs[ptr++] = x / (GW - 1);
+        uvs[ptr++] = y / (GH - 1);
+      }
+    }
+    const indices = new Uint32Array((GW - 1) * (GH - 1) * 6);
+    let ip = 0;
+    for (let y = 0; y < GH - 1; y++) {
+      for (let x = 0; x < GW - 1; x++) {
+        const i0 = y * GW + x, i1 = i0 + 1, i2 = i0 + GW, i3 = i2 + 1;
+        indices[ip++] = i0; indices[ip++] = i2; indices[ip++] = i1;
+        indices[ip++] = i1; indices[ip++] = i2; indices[ip++] = i3;
+      }
+    }
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
+    const aUvLoc = gl.getAttribLocation(prog, 'aUv');
+    gl.enableVertexAttribArray(aUvLoc);
+    gl.vertexAttribPointer(aUvLoc, 2, gl.FLOAT, false, 0, 0);
+    const ibo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+
+    const loc = {
+      uMvp: gl.getUniformLocation(prog, 'uMvp'),
+      uDepthScale: gl.getUniformLocation(prog, 'uDepthScale'),
+      uTime: gl.getUniformLocation(prog, 'uTime'),
+      uSunElev: gl.getUniformLocation(prog, 'uSunElev'),
+      uFlowSpeed: gl.getUniformLocation(prog, 'uFlowSpeed'),
+      uDebugMatter: gl.getUniformLocation(prog, 'uDebugMatter'),
+      uSkyRgb: gl.getUniformLocation(prog, 'uSkyRgb'),
+      uAlbedoTex: gl.getUniformLocation(prog, 'uAlbedoTex'),
+      uDepthTex: gl.getUniformLocation(prog, 'uDepthTex'),
+      uMatterTex: gl.getUniformLocation(prog, 'uMatterTex'),
+      uFlowTex: gl.getUniformLocation(prog, 'uFlowTex'),
+    };
+    gl.uniform1i(loc.uAlbedoTex, 0);
+    gl.uniform1i(loc.uDepthTex, 1);
+    gl.uniform1i(loc.uMatterTex, 2);
+    gl.uniform1i(loc.uFlowTex, 3);
+
+    function createTex(unit) {
+      const t = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([40, 60, 80, 255]));
+      return t;
+    }
+    const textures = [createTex(0), createTex(1), createTex(2), createTex(3)];
+
+    function loadImgToTex(url, unit) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          gl.activeTexture(gl.TEXTURE0 + unit);
+          gl.bindTexture(gl.TEXTURE_2D, textures[unit]);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+          resolve(true);
+        };
+        img.onerror = () => resolve(false);
+        img.src = url + '?t=' + Date.now();
+      });
     }
 
-    async function apiTick(payload) {
-      if (busy) return;
-      busy = true;
+    // Minimal 4x4 Mat4 Perspective + LookAt Camera
+    function mat4Mul(a, b) {
+      const o = new Float32Array(16);
+      for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+        o[c*4+r] = a[0*4+r]*b[c*4+0] + a[1*4+r]*b[c*4+1] + a[2*4+r]*b[c*4+2] + a[3*4+r]*b[c*4+3];
+      }
+      return o;
+    }
+    function mat4Perspective(fovRad, aspect, near, far) {
+      const f = 1.0 / Math.tan(fovRad / 2), nf = 1 / (near - far);
+      const o = new Float32Array(16);
+      o[0] = f / aspect; o[5] = f; o[10] = (far + near) * nf; o[11] = -1; o[14] = 2 * far * near * nf;
+      return o;
+    }
+    function mat4LookAt(eye, target, up) {
+      const sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+      const norm = (v) => { const l = Math.hypot(...v) || 1; return [v[0]/l, v[1]/l, v[2]/l]; };
+      const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+      const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+      const z = norm(sub(eye, target)), x = norm(cross(up, z)), y = cross(z, x);
+      return new Float32Array([
+        x[0], y[0], z[0], 0,
+        x[1], y[1], z[1], 0,
+        x[2], y[2], z[2], 0,
+        -dot(x, eye), -dot(y, eye), -dot(z, eye), 1
+      ]);
+    }
+    function project3D(mvp, p) {
+      const x = mvp[0]*p[0] + mvp[4]*p[1] + mvp[8]*p[2] + mvp[12];
+      const y = mvp[1]*p[0] + mvp[5]*p[1] + mvp[9]*p[2] + mvp[13];
+      const z = mvp[2]*p[0] + mvp[6]*p[1] + mvp[10]*p[2] + mvp[14];
+      const w = mvp[3]*p[0] + mvp[7]*p[1] + mvp[11]*p[2] + mvp[15];
+      if (w <= 0.01) return null;
+      return [(x / w * 0.5 + 0.5) * ovCanvas.width, (0.5 - y / w * 0.5) * ovCanvas.height, w];
+    }
+
+    // Interactive 3D Camera State
+    let camYaw = 0.0, camPitch = 0.06, camDist = 2.18, camTx = 0.0, camTy = 0.0;
+    let dragging = false, lastX = 0, lastY = 0;
+    let autoOrbit = true, showEntities = true, debugMatter = false;
+    let currentManifest = null, worldsList = [];
+
+    const stageWrap = document.getElementById('stageWrap');
+    stageWrap.addEventListener('mousedown', (e) => { dragging = true; autoOrbit = false; btnAutoOrbit.classList.remove('active'); btnAutoOrbit.textContent = '자동 시차 회전: OFF'; lastX = e.clientX; lastY = e.clientY; });
+    window.addEventListener('mouseup', () => { dragging = false; });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      camYaw += (e.clientX - lastX) * 0.0045;
+      camPitch = Math.max(-0.55, Math.min(0.55, camPitch + (e.clientY - lastY) * 0.004));
+      lastX = e.clientX; lastY = e.clientY;
+    });
+    stageWrap.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      camDist = Math.max(0.95, Math.min(3.8, camDist + e.deltaY * 0.0014));
+    }, { passive: false });
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      if (k === 'w') camDist = Math.max(0.95, camDist - 0.12);
+      if (k === 's') camDist = Math.min(3.8, camDist + 0.12);
+      if (k === 'a') camTx -= 0.10;
+      if (k === 'd') camTx += 0.10;
+      if (k === 'r') { camYaw = 0; camPitch = 0.06; camDist = 2.18; camTx = 0; camTy = 0; }
+    });
+
+    btnAutoOrbit.onclick = () => { autoOrbit = !autoOrbit; btnAutoOrbit.classList.toggle('active', autoOrbit); btnAutoOrbit.textContent = '자동 시차 회전: ' + (autoOrbit ? 'ON' : 'OFF'); };
+    btnEntities.onclick = () => { showEntities = !showEntities; btnEntities.classList.toggle('active', showEntities); btnEntities.textContent = 'SOLID 제약 객체: ' + (showEntities ? 'ON' : 'OFF'); };
+    btnWireMode.onclick = () => { debugMatter = !debugMatter; btnWireMode.classList.toggle('active', debugMatter); btnWireMode.textContent = '매질/경계 뷰: ' + (debugMatter ? 'ON' : 'OFF'); };
+
+    async function loadWorld(manifest) {
+      currentManifest = manifest;
+      const base = manifest.textures_url_base;
+      await Promise.all([
+        loadImgToTex(base + '/albedo.jpg', 0),
+        loadImgToTex(base + '/depth.png', 1),
+        loadImgToTex(base + '/matter.png', 2),
+        loadImgToTex(base + '/flow.png', 3),
+      ]);
+      atlasPreview.src = base + '/compiled_4layer_atlas.png?t=' + Date.now();
+      const mc = manifest.matter_coverage || {};
+      const cc = manifest.gpu_constraint_convergence || {};
+      worldTelemetry.textContent =
+        `월드: ${manifest.world_slug} (${manifest.source_resolution})\n` +
+        `원본: ${manifest.source_video}\n` +
+        `자동 컴파일 시간: ${manifest.compile_ms} ms\n` +
+        `GTX 1060 제약 수렴: ${cc.gpu_solve_us} µs\n` +
+        `물 위 부유 위반: ${cc.pre_constraint_fluid_violations}건 → ${cc.post_constraint_fluid_violations}건 (검증=${cc.zero_violation_verified})\n` +
+        `매질 분리: 유체 ${mc.fluid_dynamic_pct}% · 고체지지 ${mc.solid_support_pct}% · 해안선 ${mc.shoreline_contact_pct}%\n` +
+        `3D 메시: ${GW}x${GH} (${GW*GH} 정점 · 실시간 60FPS WebGL2)`;
+    }
+
+    async function refreshWorldList(selectSlug) {
+      const r = await fetch('/api/video-to-world/list');
+      const data = await r.json();
+      worldsList = data.worlds || [];
+      worldSelect.innerHTML = '';
+      for (const w of worldsList) {
+        const opt = document.createElement('option');
+        opt.value = w.world_slug;
+        opt.textContent = `${w.world_slug} (${w.compile_ms}ms · 위반 ${w.gpu_constraint_convergence.post_constraint_fluid_violations})`;
+        worldSelect.appendChild(opt);
+      }
+      mp4Select.innerHTML = '';
+      for (const v of (data.available_videos || [])) {
+        const opt = document.createElement('option');
+        opt.value = JSON.stringify(v);
+        opt.textContent = v.label;
+        mp4Select.appendChild(opt);
+      }
+      compileLog.textContent = `준비된 3D 월드 ${worldsList.length}개 · 컴파일 가능 원본 .mp4 ${(data.available_videos || []).length}편`;
+      const chosen = worldsList.find((w) => w.world_slug === selectSlug) || worldsList[0];
+      if (chosen) {
+        worldSelect.value = chosen.world_slug;
+        await loadWorld(chosen);
+      }
+    }
+
+    worldSelect.onchange = () => {
+      const w = worldsList.find((x) => x.world_slug === worldSelect.value);
+      if (w) loadWorld(w);
+    };
+
+    btnCompileMp4.onclick = async () => {
+      if (!mp4Select.value) return;
+      const v = JSON.parse(mp4Select.value);
+      compileLog.textContent = `컴파일 중: ${v.path} ...`;
+      const r = await fetch('/api/video-to-world/compile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ video_path: v.path, world_slug: v.slug }),
+      });
+      const res = await r.json();
+      compileLog.textContent = `완료! ${res.world_slug} (${res.compile_ms} ms, GPU 제약 ${res.gpu_constraint_convergence?.gpu_solve_us} µs, 위반 ${res.gpu_constraint_convergence?.pre_constraint_fluid_violations}→${res.gpu_constraint_convergence?.post_constraint_fluid_violations})`;
+      await refreshWorldList(res.world_slug);
+    };
+
+    // --- 2. 60 FPS RENDER LOOP ---
+    let frames = 0, lastFpsTs = performance.now(), startTs = performance.now();
+    gl.enable(gl.DEPTH_TEST);
+    gl.clearColor(0.02, 0.03, 0.05, 1.0);
+
+    function render(now) {
+      const t = (now - startTs) * 0.001;
+      frames++;
+      if (now - lastFpsTs >= 600) {
+        const fps = Math.round(frames * 1000 / (now - lastFpsTs));
+        fpsBadge.textContent = `WebGL2 3D LIVE · ${fps} FPS · 14,400 정점`;
+        frames = 0; lastFpsTs = now;
+      }
+
+      const yaw = autoOrbit ? Math.sin(t * 0.45) * 0.24 : camYaw;
+      const pitch = autoOrbit ? 0.05 + Math.cos(t * 0.35) * 0.05 : camPitch;
+      const eye = [
+        camTx + Math.sin(yaw) * Math.cos(pitch) * camDist,
+        camTy + Math.sin(pitch) * camDist,
+        Math.cos(yaw) * Math.cos(pitch) * camDist,
+      ];
+      const proj = mat4Perspective(52 * Math.PI / 180, glCanvas.width / glCanvas.height, 0.05, 30.0);
+      const view = mat4LookAt(eye, [camTx, camTy, 0.0], [0, 1, 0]);
+      const mvp = mat4Mul(proj, view);
+
+      const dScale = parseFloat(depthSlider.value);
+      const sunE = parseFloat(sunSlider.value);
+      const fSpd = parseFloat(flowSlider.value);
+      const skyRgb = currentManifest?.light_profile?.sky_rgb || [0.45, 0.58, 0.72];
+
+      gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(prog);
+      gl.bindVertexArray(vao);
+      gl.uniformMatrix4fv(loc.uMvp, false, mvp);
+      gl.uniform1f(loc.uDepthScale, dScale);
+      gl.uniform1f(loc.uTime, t);
+      gl.uniform1f(loc.uSunElev, sunE);
+      gl.uniform1f(loc.uFlowSpeed, fSpd);
+      gl.uniform1i(loc.uDebugMatter, debugMatter ? 1 : 0);
+      gl.uniform3f(loc.uSkyRgb, skyRgb[0], skyRgb[1], skyRgb[2]);
+      gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_INT, 0);
+
+      // Draw GTX 1060 SOLID-Converged 3D Entities projected into exact WebGL2 3D space!
+      ovCtx.clearRect(0, 0, ovCanvas.width, ovCanvas.height);
+      if (showEntities && currentManifest && Array.isArray(currentManifest.entities)) {
+        for (const ent of currentManifest.entities) {
+          const uv = ent.converged_uv;
+          const wx = (uv[0] - 0.5) * 3.55;
+          const wy = (0.5 - uv[1]) * 2.00;
+          const wz = (ent.depth_z - 0.45) * dScale;
+          const base2d = project3D(mvp, [wx, wy, wz]);
+          const top2d = project3D(mvp, [wx, wy + 0.14, wz + 0.04]);
+          if (!base2d || !top2d) continue;
+          const rad = Math.max(5, Math.min(18, 22 / base2d[2]));
+          // Warm lantern/beacon glow coupled to sun dusk darkness!
+          const duskBoost = Math.max(0.25, 1.0 - sunE);
+          const col = ent.kind === 'lantern' ? `rgba(255,180,70,${0.85 * duskBoost})`
+                    : (ent.kind === 'npc' ? 'rgba(56,220,255,0.92)' : 'rgba(52,211,153,0.92)');
+          ovCtx.strokeStyle = col;
+          ovCtx.lineWidth = 3;
+          ovCtx.beginPath();
+          ovCtx.moveTo(base2d[0], base2d[1]);
+          ovCtx.lineTo(top2d[0], top2d[1]);
+          ovCtx.stroke();
+          // Ground contact shadow on SOLID rock/terrain
+          ovCtx.fillStyle = 'rgba(0,0,0,0.52)';
+          ovCtx.beginPath();
+          ovCtx.ellipse(base2d[0], base2d[1] + 2, rad * 1.1, rad * 0.45, 0, 0, Math.PI * 2);
+          ovCtx.fill();
+          // Glowing head/lantern
+          ovCtx.fillStyle = col;
+          ovCtx.beginPath();
+          ovCtx.arc(top2d[0], top2d[1], rad * 0.68, 0, Math.PI * 2);
+          ovCtx.fill();
+        }
+      }
+      requestAnimationFrame(render);
+    }
+
+    // --- 3. UNIFIED REAL-TIME RING (64B BINARY SLAB <-> 3D WEBGL2 <-> LANGUAGE & EARTH WEATHER) ---
+    const langInput = document.getElementById('langInput');
+    const btnLangIntervene = document.getElementById('btnLangIntervene');
+    const btnSyncEarth = document.getElementById('btnSyncEarth');
+    const unifiedRingLog = document.getElementById('unifiedRingLog');
+
+    function applyRingStateToWebGL(st, replyLine) {
+      if (!st) return;
+      if (typeof st.sun_elev === 'number') sunSlider.value = String(st.sun_elev);
+      if (typeof st.flow_speed === 'number') flowSlider.value = String(st.flow_speed);
+      if (typeof st.depth_scale === 'number') depthSlider.value = String(st.depth_scale);
+      unifiedRingLog.textContent = [
+        replyLine || `[64B 슬랩 동기화] Rev #${st.rev}`,
+        `HEX(32B): ${st.hex_32b || '-'}`,
+        `SUN_BITS: ${st.sun_bits_32 || '-'}`,
+        `3D 연동 : 태양=${st.sun_elev} · 유속=${st.flow_speed}x · 깊이=${st.depth_scale}`,
+      ].join('\n');
+    }
+
+    async function loadUnifiedRing() {
       try {
-        const r = await fetch('/api/living-world/tick', {
+        const r = await fetch('/api/unified-loop/state');
+        const d = await r.json();
+        if (d.status === 'ok') applyRingStateToWebGL(d.state, `[64B 바이너리 슬랩 로드] Rev #${d.state.rev} · 서울 일사량 ${d.seoul_live_weather?.solar_wm2 ?? '-'}W/m²`);
+      } catch (e) {
+        unifiedRingLog.textContent = `링 로드 오류: ${e.message}`;
+      }
+    }
+
+    async function runUnifiedIntervene(utterance, mode) {
+      try {
+        const r = await fetch('/api/unified-loop/intervene', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload || {}),
+          body: JSON.stringify({ utterance, mode }),
         });
-        const data = await r.json();
-        if (data && data.status === 'ok') {
-          worldState = data;
-          updateUiPanels();
-        }
-      } catch (err) {
-        gpuBadge.textContent = '연결 오류: ' + err.message;
-      } finally {
-        busy = false;
+        const d = await r.json();
+        if (d.status === 'ok') applyRingStateToWebGL(d.after, d.causal_language_response);
+        else unifiedRingLog.textContent = `개입 오류: ${d.message}`;
+      } catch (e) {
+        unifiedRingLog.textContent = `네트워크 오류: ${e.message}`;
       }
     }
 
-    async function runExternalEnrich() {
-      if (busy) return;
-      busy = true;
-      btnEnrich.textContent = '외부 실사 영상 대조 중...';
-      try {
-        const r = await fetch('/api/living-world/enrich-external', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({}),
-        });
-        const data = await r.json();
-        if (data && data.world_snapshot) {
-          worldState = data.world_snapshot;
-          updateUiPanels();
-        }
-      } catch (err) {
-        externalLog.textContent = '외부 대조 오류: ' + err.message;
-      } finally {
-        btnEnrich.textContent = '✦ 외부 실사 영상 풍요도 대조·적용';
-        busy = false;
-      }
-    }
-
-    function updateUiPanels() {
-      if (!worldState) return;
-      const sf = worldState.scale_folding_stats || {};
-      const gt = worldState.gpu_cuda_ptx_timings_us || {};
-      const env = worldState.environment || {};
-      const el = worldState.elysia || {};
-      gpuBadge.textContent = `4K(3840×2160) · GTX 1060 ${worldState.total_gpu_kernel_us}µs · NPC ${sf.re_expanded_active_npcs}/${sf.total_living_npcs} 재전개`;
-      btnCam.textContent = el.camera_mode === 'goddess_macro_fold' ? '시점: 여신 거시 조망' : '시점: 1인칭 엘리시아';
-      btnObs.textContent = `물길 암벽 장애물: ${env.river_obstacle_active ? 'ON' : 'OFF'}`;
-      solarVal.textContent = `${Math.round(env.solar_elevation_deg || 28)}°`;
-
-      cudaTelemetry.textContent =
-        `Tick #${worldState.world_tick} | 구역: ${worldState.active_4k_zone?.name || ''}\n` +
-        `엘리시아 좌표: (${el.x?.toFixed(1)}, ${el.y?.toFixed(1)}) | BroadPhase 교차: ${sf.elysia_broadphase_overlaps}\n` +
-        `S4 64B 폴딩: ${sf.s4_folded_macro_npcs}명 | 활성 재전개: ${sf.re_expanded_active_npcs}명\n` +
-        `CUDA PTX 커널 실측 (총 ${worldState.total_gpu_kernel_us}µs):\n` +
-        ` - BroadPhase(257): ${gt.broadphase_257bodies_us}µs | XPBD: ${gt.xpbd_relational_spacing_us}µs\n` +
-        ` - Skinning: ${gt.skeletal_skinning_active_npcs_us}µs | GGX PBR: ${gt.ggx_pbr_lighting_us}µs (spec=${env.ggx_mean_specular})\n` +
-        ` - 수면로터(16st): ${gt.matter_water_rotor_16steps_us}µs (우회=${env.river_lateral_reroute_mag}) | HRTF: ${gt.hrtf_binaural_active_npcs_us}µs`;
-
-      // Render Active Re-Expanded NPC cards
-      const npcs = worldState.active_npcs || [];
-      if (npcs.length > 0 && !npcs.some((n) => n.npc_id === selectedNpcId)) {
-        selectedNpcId = npcs[0].npc_id;
-      }
-      npcListEl.innerHTML = '';
-      npcs.forEach((n) => {
-        const div = document.createElement('div');
-        div.className = 'npc-row' + (n.npc_id === selectedNpcId ? ' selected' : '');
-        const tagCls = n.trajectory_verdict_on_ok === 'TRAJECTORY_COHERENT_GROUNDED'
-          ? 'ok' : (n.trajectory_verdict_on_ok === 'TRAJECTORY_CONFLICT_DETECTED' ? 'conflict' : 'open');
-        const tagTxt = tagCls === 'ok' ? '신뢰·정합' : (tagCls === 'conflict' ? '궤적충돌·거리두기' : '미관측·초면');
-        div.innerHTML =
-          `<div style="display:flex;justify-content:space-between;align-items:center;">` +
-          `<strong>${n.name}</strong><span class="tag ${tagCls}">${tagTxt}</span></div>` +
-          `<div class="mono" style="font-size:10px;color:#94A3B8;">거리 ${n.distance_to_elysia}m · HRTF ITD ${n.hrtf_itd_us}µs · 자세 ${n.posture_state} · 이력 ${n.episodic_history_len}건</div>`;
-        div.addEventListener('click', () => {
-          selectedNpcId = n.npc_id;
-          playHrtfSpatialPing(n.hrtf_pan, n.hrtf_itd_us, tagCls === 'conflict');
-          updateUiPanels();
-        });
-        npcListEl.appendChild(div);
-      });
-
-      const dlg = worldState.last_dialogue_event;
-      if (dlg && dlg.trajectory_contrast) {
-        const tc = dlg.trajectory_contrast;
-        dialogueLog.textContent =
-          `[${dlg.npc_id}] 사건: ${dlg.event_kind} | 이력 체인(${(dlg.traversed_episodic_chain || []).length}건): ${(dlg.traversed_episodic_chain || []).join(' → ') || '없음'}\n` +
-          `판정: ${tc.verdict}\n` +
-          `양방향 행동: ${tc.bidirectional_next_action}`;
-      }
-
-      const ext = worldState.last_external_richness_report;
-      if (ext && ext.external_reality_anchor) {
-        externalLog.textContent =
-          `[대조 #${ext.enrichment_cycle}] 외부 실사 기준면: ${ext.external_reality_anchor}\n` +
-          `외부 실측: 명암폭 ${ext.external_richness_measured?.dynamic_range_p95_p5} | 광류 ${ext.external_richness_measured?.optical_flow_energy} | 색경로: ${ext.external_richness_measured?.eye_color_pathway}\n` +
-          `내부 적용: RGB색조[${(ext.applied_world_rotor_enrichment?.ambient_tint_rgb || []).join(', ')}] · 명암×${ext.applied_world_rotor_enrichment?.contrast_gain} · 조도α=${ext.applied_world_rotor_enrichment?.surface_roughness_alpha}\n` +
-          `정직한 잔여 결손:\n - ${(ext.honest_remaining_external_richness_gaps || []).join('\n - ')}`;
-      }
-    }
-
-    function render4KWorld() {
-      const W = canvas.width, H = canvas.height;
-      ctx.clearRect(0, 0, W, H);
-
-      const env = worldState?.environment || { ambient_tint_rgb: [1, 1, 1], contrast_gain: 1.0, ggx_mean_specular: 0.4, solar_elevation_deg: 28 };
-      const el = worldState?.elysia || { x: 0, y: 0, yaw_rad: 0, camera_mode: 'first_person_elysia' };
-      const bgUrl = worldState?.active_4k_zone?.bg_4k || '/assets/elysia/4k/conservatory_bg_4k.webp';
-      const bgIm = getImg(bgUrl);
-
-      // 1) Draw Native 4K Static Ice World Substrate modulated by live External Richness + GGX solar contrast!
-      ctx.save();
-      const bright = Math.max(0.7, Math.min(1.3, 0.85 + (env.ggx_mean_specular || 0.3) * 0.25));
-      ctx.filter = `contrast(${(env.contrast_gain || 1.0).toFixed(2)}) brightness(${bright.toFixed(2)})`;
-      if (bgIm) {
-        // Subtle 1st-person parallax pan with Elysia's live coordinates
-        const panX = el.camera_mode === 'first_person_elysia' ? -el.x * 16 : 0;
-        const panY = el.camera_mode === 'first_person_elysia' ? -el.y * 10 : 0;
-        ctx.drawImage(bgIm, panX - 180, panY - 100, W + 360, H + 200);
-      } else {
-        ctx.fillStyle = '#070B14';
-        ctx.fillRect(0, 0, W, H);
-      }
-      ctx.restore();
-
-      // Apply subtle external chromatic tint overlay harvested from live external AAA/nature footage
-      const tr = env.ambient_tint_rgb || [1, 1, 1];
-      ctx.fillStyle = `rgba(${Math.round(Math.max(0, tr[0] - 0.85) * 180)}, ${Math.round(Math.max(0, tr[1] - 0.85) * 140)}, ${Math.round(Math.max(0, tr[2] - 0.85) * 200)}, 0.14)`;
-      ctx.fillRect(0, 0, W, H);
-
-      // 2) Draw Live GTX 1060 CUDA Matter-Environment Water Flow Stream (bottom river band!)
-      const fgrid = worldState?.cuda_water_flow_grid_8x8 || [];
-      if (fgrid.length > 0) {
-        const bandY = H * 0.68, bandH = H * 0.28, bandX = W * 0.08, bandW = W * 0.62;
-        ctx.fillStyle = 'rgba(4, 16, 32, 0.42)';
-        ctx.fillRect(bandX, bandY, bandW, bandH);
-        ctx.strokeStyle = 'rgba(34, 211, 238, 0.35)';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(bandX, bandY, bandW, bandH);
-        fgrid.forEach(([fx, fy, vx, vy, isWall]) => {
-          const px = bandX + fx * bandW + 45;
-          const py = bandY + fy * bandH + 30;
-          if (isWall) {
-            ctx.fillStyle = 'rgba(245, 158, 11, 0.72)';
-            ctx.fillRect(px - 26, py - 22, 52, 44);
-          } else {
-            ctx.strokeStyle = Math.abs(vy) > 0.08 ? '#34D399' : '#38BDF8';
-            ctx.lineWidth = 4;
-            ctx.beginPath();
-            ctx.moveTo(px, py);
-            ctx.lineTo(px + vx * 62, py + vy * 95);
-            ctx.stroke();
-          }
-        });
-        ctx.fillStyle = '#E0F2FE';
-        ctx.font = 'bold 34px "IBM Plex Mono", monospace';
-        ctx.fillText(`GTX 1060 CUDA 구조×환경 물길 로터장 (장애물 ${env.river_obstacle_active ? 'ON · 우회' : 'OFF · 직류'} ${env.river_lateral_reroute_mag || 0})`, bandX + 24, bandY + 46);
-      }
-
-      // 3) Render Active Re-Expanded Living NPCs in 4K Foreground (with posture lean, trust halo & HRTF ITD!)
-      const npcs = worldState?.active_npcs || [];
-      npcs.forEach((n, idx) => {
-        const relX = n.x - el.x;
-        const relY = n.y - el.y;
-        const sx = W * 0.46 + relX * 155;
-        const sy = H * 0.52 + relY * 85;
-        const clampedX = Math.max(220, Math.min(W - 620, sx));
-        const clampedY = Math.max(280, Math.min(H - 280, sy));
-
-        const col = n.trajectory_verdict_on_ok === 'TRAJECTORY_COHERENT_GROUNDED'
-          ? '#10B981' : (n.trajectory_verdict_on_ok === 'TRAJECTORY_CONFLICT_DETECTED' ? '#F43F5E' : '#22D3EE');
-        const leanPx = n.posture_state === 'guarded_recoil' ? -36 : (n.posture_state === 'open_warm' ? 28 : 0);
-
-        // Embodied stylized silhouette + skeletal posture tilt
-        ctx.save();
-        ctx.strokeStyle = col;
-        ctx.fillStyle = 'rgba(8, 14, 26, 0.78)';
-        ctx.lineWidth = n.npc_id === selectedNpcId ? 10 : 5;
-        ctx.beginPath();
-        ctx.arc(clampedX + leanPx, clampedY - 56, 56, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        // Torso envelope
-        ctx.beginPath();
-        ctx.roundRect(clampedX - 54 + leanPx * 0.5, clampedY + 6, 108, 124, 24);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#F8FAFC';
-        ctx.font = 'bold 34px "IBM Plex Sans", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(n.name, clampedX + leanPx * 0.5, clampedY - 126);
-        ctx.fillStyle = col;
-        ctx.font = '28px "IBM Plex Mono", monospace';
-        ctx.fillText(`ITD ${n.hrtf_itd_us}µs · ${n.distance_to_elysia}m`, clampedX + leanPx * 0.5, clampedY + 172);
-        ctx.restore();
-      });
-
-      // 4) Draw Elysia Avatar Anchor (in Goddess Macro mode or lower-left embodied presence badge)
-      const elPortrait = getImg('/assets/elysia/scene_serene.jpg');
-      const ex = el.camera_mode === 'goddess_macro_fold' ? W * 0.46 : 260;
-      const ey = el.camera_mode === 'goddess_macro_fold' ? H * 0.52 : H - 270;
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(ex, ey, 145, 0, Math.PI * 2);
-      ctx.closePath();
-      ctx.clip();
-      if (elPortrait) ctx.drawImage(elPortrait, ex - 145, ey - 145, 290, 290);
-      ctx.restore();
-      ctx.strokeStyle = '#38BDF8';
-      ctx.lineWidth = 8;
-      ctx.beginPath();
-      ctx.arc(ex, ey, 145, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = '#E0F2FE';
-      ctx.font = 'bold 36px "IBM Plex Sans", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('✦ ELYSIA (주권 관측자)', ex, ey + 195);
-
-      // 5) Draw Top-Right S4 64B-Folded 256-NPC Macro World Radar!
-      const rW = 540, rH = 540, rX = W - rW - 56, rY = 56;
-      ctx.fillStyle = 'rgba(6, 10, 18, 0.84)';
-      ctx.fillRect(rX, rY, rW, rH);
-      ctx.strokeStyle = '#38BDF8';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(rX, rY, rW, rH);
-      const foldedPts = worldState?.s4_folded_npc_coords || [];
-      foldedPts.forEach(([nx, ny]) => {
-        const mx = rX + ((nx + 28) / 56) * rW;
-        const my = rY + ((ny + 28) / 56) * rH;
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.65)';
-        ctx.fillRect(mx - 4, my - 4, 8, 8);
-      });
-      // Elysia sensory Re-expansion bubble on radar
-      const rEx = rX + ((el.x + 28) / 56) * rW;
-      const rEy = rY + ((el.y + 28) / 56) * rH;
-      ctx.strokeStyle = '#10B981';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(rEx, rEy, (8.5 / 56) * rW, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = '#22D3EE';
-      ctx.beginPath();
-      ctx.arc(rEx, rEy, 11, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#E2E8F0';
-      ctx.font = 'bold 30px "IBM Plex Mono", monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText(`S4 64B 폴딩 레이더 (256 NPC)`, rX + 18, rY + 42);
-
-      window.requestAnimationFrame(render4KWorld);
-    }
-
-    // Controls wiring
-    btnCam.addEventListener('click', () => {
-      const next = worldState?.elysia?.camera_mode === 'goddess_macro_fold' ? 'first_person_elysia' : 'goddess_macro_fold';
-      apiTick({ camera_mode: next });
+    btnLangIntervene.onclick = () => {
+      const txt = (langInput.value || '').trim();
+      if (txt) runUnifiedIntervene(txt, 'language');
+    };
+    langInput.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') btnLangIntervene.click();
     });
-    btnObs.addEventListener('click', () => {
-      const next = !(worldState?.environment?.river_obstacle_active ?? true);
-      apiTick({ river_obstacle: next });
-    });
-    solarSlider.addEventListener('change', () => {
-      apiTick({ solar_deg: Number(solarSlider.value) });
-    });
-    btnEnrich.addEventListener('click', runExternalEnrich);
-    btnAuto.addEventListener('click', () => {
-      autoTickOn = !autoTickOn;
-      btnAuto.classList.toggle('active', autoTickOn);
-      btnAuto.textContent = `라이브 틱: ${autoTickOn ? 'ON' : 'OFF'}`;
-    });
-    btnHrtf.addEventListener('click', () => {
-      hrtfAudioOn = !hrtfAudioOn;
-      btnHrtf.classList.toggle('active', hrtfAudioOn);
-      btnHrtf.textContent = `HRTF 3D 음향: ${hrtfAudioOn ? 'ON' : 'OFF'}`;
-    });
+    btnSyncEarth.onclick = () => runUnifiedIntervene('서울 실시간 지구 날씨 동기화', 'sync_earth');
 
-    document.getElementById('btnNpcHelp').addEventListener('click', () => {
-      apiTick({ npc_id: selectedNpcId, event_kind: 'help_or_keep_promise', utterance: '괜찮아.' });
-    });
-    document.getElementById('btnNpcBreach').addEventListener('click', () => {
-      apiTick({ npc_id: selectedNpcId, event_kind: 'break_promise', utterance: '괜찮아.' });
-    });
-    document.getElementById('btnNpcSpeak').addEventListener('click', () => {
-      apiTick({ npc_id: selectedNpcId, event_kind: 'observe_only', utterance: '괜찮아.' });
-    });
-
-    window.addEventListener('keydown', (ev) => {
-      const k = ev.key.toLowerCase();
-      if (k === 'w' || k === 'arrowup') apiTick({ dx: 0, dy: -2.2 });
-      else if (k === 's' || k === 'arrowdown') apiTick({ dx: 0, dy: 2.2 });
-      else if (k === 'a' || k === 'arrowleft') apiTick({ dx: -2.2, dy: 0 });
-      else if (k === 'd' || k === 'arrowright') apiTick({ dx: 2.2, dy: 0 });
-    });
-
-    canvas.addEventListener('click', (ev) => {
-      const r = canvas.getBoundingClientRect();
-      const nx = ((ev.clientX - r.left) / r.width - 0.5) * 6.0;
-      const ny = ((ev.clientY - r.top) / r.height - 0.5) * 6.0;
-      apiTick({ dx: nx, dy: ny });
-    });
-
-    // Initial boot + periodic live GTX 1060 CUDA tick
-    apiTick({});
-    window.setInterval(() => {
-      if (autoTickOn) apiTick({});
-    }, 2400);
-    window.requestAnimationFrame(render4KWorld);
+    loadUnifiedRing();
+    refreshWorldList('forest_river_real');
+    requestAnimationFrame(render);
   })();
   </script>
 </body>

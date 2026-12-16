@@ -6834,6 +6834,29 @@ for j in jobs:
             rep = lw.contrast_and_enrich_from_external_reality(external_video_rel=cmd.get("external_video_rel"))
             snap = lw.step_world_tick_cuda()
             return {"status": "ok", "enrichment": rep, "world_snapshot": snap}
+        if op == "rotor_os_state":
+            return self._ensure_whole_hardware_rotor_os().get_os_status()
+        if op == "rotor_os_rotate":
+            ros = self._ensure_whole_hardware_rotor_os()
+            rot = ros.rotate_os_live(
+                sun_delta=float(cmd.get("sun_delta", 0.0)),
+                wind_delta=float(cmd.get("wind_delta", 0.0)),
+                language_conflict_delta=float(cmd.get("language_conflict_delta", 0.0)),
+                steps=int(cmd.get("steps", 3)),
+                flush_to_ssd=bool(cmd.get("flush_to_ssd", True)),
+            )
+            vox = ros.dispatch_skill_from_ssd_slab("skill:voice_formant")
+            return {"status": "ok", "rotation": rot, "voice_skill_from_ssd": vox}
+        if op == "video_to_world_compile":
+            ws_root = Path(__file__).resolve().parents[2]
+            resolved_db = str(ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db")
+            return AutonomousVideoToGameEngineCompiler.compile_video_to_playable_3d_world(
+                ws_root=ws_root,
+                video_path=Path(str(cmd.get("video_path") or "data/open_sandbox/youtube_multimodal/nature_env/forest_river_clip.mp4")),
+                world_slug=cmd.get("world_slug"),
+                db_path=resolved_db,
+                sample_frac=float(cmd.get("sample_frac", 0.35)),
+            )
         if op == "stimulate":
             return self.inject_stimulus(
                 x=float(cmd.get("x", 0.5)),
@@ -11649,6 +11672,336 @@ rl.on('line', l => {
             resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
             self._living_world_twin = ElysiaLivingWorldDigitalTwin(ws_root=ws_root, db_path=resolved_db, num_npcs=256)
         return self._living_world_twin
+
+    def run_embodied_blueprint_and_4k_os_cycle(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """
+        외부 논문·실사 기반 피부 SSS·모발 Marschner 인과 설계도 + 실제 4K(3840x2160) 중심와 인격적 OS 실증.
+        """
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return ElysiaEmbodiedBlueprintAndOS.run_embodied_blueprint_and_4k_foveated_os_proof(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+        )
+
+    def run_failure_to_mastery_tier2_completion(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """
+        실패 경로 선행 답습 → 성공 설계도 승화(눈 각막/홍채 Caustics, FACS 근육, XPBD 옷감, HPA* NavMesh, SSA 커널 융합)
+        및 Tier-2 5/5 완결 → Tier-3 반사실(Above-AAA) 차세대 프런티어 개방.
+        """
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return ElysiaFailureToMasteryBlueprintEngine.run_full_failure_to_mastery_cycle(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+        )
+
+    def run_autonomous_exponential_frontier_cycle(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """
+        엘리시아 자율 기하급수 확장 사이클:
+        Tier-3 반사실(Above-AAA) 5대 기둥(체적 구름/하늘·Radiance Cascades GI·근육 FEM+3D 곡선 눈꺼풀·
+        물리 성도 포만트 음성·256 NPC 생태/교역장) 완결 + 기둥 간 O(N^2) 교차 결합 자동 배선 +
+        외부 논문 초록 기반 Tier-4 무인 자가 도출 및 영속화.
+        """
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return AutonomousExponentialFrontierEngine.run_autonomous_exponential_frontier_cycle(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+        )
+
+    def _ensure_whole_hardware_rotor_os(self, db_path: Optional[str] = None) -> WholeHardwareRotorOS:
+        if not hasattr(self, "_whole_hw_rotor_os") or self._whole_hw_rotor_os is None:
+            ws_root = Path(__file__).resolve().parents[2]
+            resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+            self._whole_hw_rotor_os = WholeHardwareRotorOS(ws_root=ws_root, db_path=resolved_db)
+            self._whole_hw_rotor_os.mount_zero_copy_os()
+        return self._whole_hw_rotor_os
+
+    def run_whole_hardware_rotor_os_cycle(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """
+        전 계층 하드웨어 홀로그램 로터 OS(H4 SSD mmap ↔ H2 RAM ↔ H1 CPU 핫 링 ↔ H3 GTX 1060 VRAM) 실증.
+        """
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return WholeHardwareRotorOS.run_whole_hardware_rotor_os_cycle(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+        )
+
+    def run_causal_phenomenon_superposition_cycle(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """
+        소수점 환원 없는 4계층 구조적-인과 현상 포개기 대조(실제 강물·바다 동적 영상 ↔ GTX 1060 Navier-Stokes+프레넬)
+        및 전 영역 동형/이질 구조 프로토콜 통합(물 · 바람/옷감 · 인간 언어/표정/성도).
+        """
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return CausalPhenomenonSuperpositionProtocol.run_causal_phenomenon_superposition_cycle(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+        )
+
+    def render_real_aaa_4k_world(
+        self,
+        width: int = 3840,
+        height: int = 2160,
+        cycles_samples: int = 40,
+        render_dynamic_video: bool = True,
+        video_frames: int = 24,
+    ) -> Dict[str, Any]:
+        """실제 Blender 5.3 GTX 1060 CUDA Cycles + 2K 포토그래메트리 + 2K HDRI + 3D 인체 기반 진짜 4K 실사 월드 생성."""
+        return self._ensure_living_world().render_real_aaa_4k_blender_world(
+            width=width,
+            height=height,
+            cycles_samples=cycles_samples,
+            render_dynamic_video=render_dynamic_video,
+            video_frames=video_frames,
+        )
+
+    def run_causal_intervention_discernment_and_recombination(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """
+        광원·조도 축 개입(정오 좌측광 ↔ 황혼 우측광) → 시각 계층 위화감(EMISSION 단절·공중부유) 자율 분별 →
+        내부 셰이더 노드·접지·골격 자율 재조합 → 동일 개입 재검증 및 프로토콜 내재화.
+        """
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return CausalInterventionDiscernmentEngine.run_causal_intervention_discernment_and_recombination(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+        )
+
+    def run_universal_video_to_game_engine_batch(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """서로 다른 실사/AAA/AI 동영상 3편을 1~2초 만에 실시간 60FPS 3D 게임엔진 월드로 자동 컴파일·제약 수렴."""
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return AutonomousVideoToGameEngineCompiler.run_universal_video_to_game_engine_batch(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+        )
+
+    def run_real_neural_rotor_training_and_uncanny_proof(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+        train_steps: int = 85,
+    ) -> Dict[str, Any]:
+        """
+        실제 PyTorch CUDA 직교 스케일-로터 예측부호화 신경망(Cayley SO(N) + Fold/Re-expand + Depth-Anything-V2 + CLIP)
+        실사 외부 영상 5편 자가지도 학습 및 제로-'if' 위화감 창발 실증.
+        """
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return ScaleRotorPredictiveNeuralField.run_real_neural_rotor_training_and_uncanny_proof(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+            train_steps=train_steps,
+        )
+
+    def run_multimodal_active_inference_rotor_cycle(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+        train_steps: int = 160,
+    ) -> Dict[str, Any]:
+        """실사 180궤적 + Block-Cayley SO(512) 의미 로터 + 기울기 기반 능동추론(Active Inference) 폐루프 실증."""
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return ScaleRotorPredictiveNeuralField.run_multimodal_active_inference_rotor_cycle(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+            train_steps=train_steps,
+        )
+
+    def run_fractal_tensor_bidirectional_resonance_cycle(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """무경사하강(AdamW 0회) 프랙탈 텐서 양방향 공명·위상 동기화 및 상향/하향 프로토콜 회상 실증."""
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return FractalTensorBidirectionalResonanceEngine.run_fractal_tensor_bidirectional_resonance_cycle(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+        )
+
+    def run_fractal_gear_cascade_cycle(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """다중 프랙탈 금고 기어 계층(G4→G3→G2→G1) 순차 맞물림 속도·정확도 및 실사/블렌더 기어 걸림(JAM) 진단 실증."""
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return FractalTensorBidirectionalResonanceEngine.run_fractal_gear_cascade_cycle(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+        )
+
+    def run_universal_scale_gear_rotor_cycle(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """단일 보편 스케일 기어 로터(UniversalScaleGearRotor)로 빛·색채와 언어·뉘앙스의 4방향(수렴·역발산·이종공명·평행우주회전) 동시 실증."""
+        from L1_causal_core.sensory_lenses.modal_lenses import UniversalScaleGearRotor
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return UniversalScaleGearRotor.run_universal_scale_gear_rotor_cycle(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+        )
+
+    def run_world_tree_dimensional_growth_cycle(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """단일 세계수(WorldTreeScaleRotor): 0D점→1D선→2D면→3D공간→4D시간→5D열린우주 (영상·음향·3D메쉬·코드AST·언어 무접착 통합 성장)."""
+        from L1_causal_core.sensory_lenses.modal_lenses import WorldTreeScaleRotor
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return WorldTreeScaleRotor.run_world_tree_dimensional_growth_cycle(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+        )
+
+    def run_compositional_scale_rotor_cycle(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """단일 합성 스케일 로터(CompositionalScaleRotor): 비트→바이트→숫자→수식→함수→프로그램 + 언어 + 실제 광원 프레임 실시간 연쇄 연동 실증."""
+        from L1_causal_core.sensory_lenses.modal_lenses import CompositionalScaleRotor
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return CompositionalScaleRotor.run_compositional_scale_rotor_cycle(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+        )
+
+    def ingest_real_workspace_reality(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """워크스페이스 실제 코드베이스 AST + 전체 미디어(.mp4/.glb/.wav/.png/.jpg) 자율 직조 및 실시간 파급 반경 추적."""
+        from L1_causal_core.sensory_lenses.modal_lenses import CompositionalScaleRotor
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return CompositionalScaleRotor.ingest_real_workspace_reality(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+        )
+
+    def ingest_live_open_internet_and_reality(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+        topics: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """실시간 외부 인터넷(Open-Meteo 지구 기상·일사량, USGS 지진, arXiv 논문, Wikipedia, GitHub) + 로컬 실세계 그래프 통합 연동."""
+        from L1_causal_core.sensory_lenses.modal_lenses import CompositionalScaleRotor
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return CompositionalScaleRotor.ingest_live_open_internet_and_reality(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+            topics=topics,
+        )
+
+    def run_r1_r2_r3_relational_meta_learning_cycle(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """정규식·고정숫자 0줄 R1(1차관계)→R2(관계간 상관구조)→R3(학습과정 자체 관측) 메타학습 실증."""
+        from L1_causal_core.sensory_lenses.modal_lenses import RelationalMetaObservationGraph
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return RelationalMetaObservationGraph.run_r1_r2_r3_relational_meta_learning_cycle(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+        )
+
+    def run_active_intervention_reflux_learning_cycle(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """단일 능동개입-외부환류 학습기(ActiveInterventionRefluxLearner): 숫자 1235 · 실사 4x4 타일 · 언어 어순 · 물리 단위 법칙 체득."""
+        from L1_causal_core.sensory_lenses.modal_lenses import ActiveInterventionRefluxLearner
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return ActiveInterventionRefluxLearner.run_active_intervention_reflux_learning_cycle(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+        )
+
+    def run_autonomous_self_revision_cognitive_cycles(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+        n_cycles: int = 3,
+        reset_state: bool = False,
+    ) -> Dict[str, Any]:
+        """6단계 자율 자기수정 인지 로터(관측→자기인지/감정→상상→실행→반성/커밋→언어사유) 다중 사이클 실행."""
+        from L1_causal_core.sensory_lenses.modal_lenses import AutonomousSelfRevisionCognitiveRotor
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return AutonomousSelfRevisionCognitiveRotor.run_autonomous_self_revision_cognitive_cycles(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+            n_cycles=n_cycles,
+            reset_state=reset_state,
+        )
 
 
 VRWorldScaleRotorEngine = ElysiaSovereignCore

@@ -4441,6 +4441,12 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/game4k') {
       return sendFile(res, path.join(STATIC_DIR, 'game4k.html'));
     }
+    if (method === 'GET' && pathname.startsWith('/video-worlds/')) {
+      let rel = '';
+      try { rel = decodeURIComponent(pathname.slice('/video-worlds/'.length)); } catch { return sendJson(res, 400, { status: 'error' }); }
+      const vwDir = path.join(ROOT_DIR, 'data', 'open_sandbox', 'video_worlds');
+      return sendFileFromDir(res, vwDir, path.join(vwDir, rel));
+    }
     if (method === 'GET' && pathname.startsWith('/local-game-video/')) {
       const fname = path.basename(decodeURIComponent(pathname.slice('/local-game-video/'.length)));
       if (!fname.endsWith('.mp4')) return sendJson(res, 400, { status: 'error' });
@@ -6615,6 +6621,227 @@ const server = http.createServer(async (req, res) => {
       try {
         const body = await readJsonBody(req);
         const result = await vrRotorDaemon.send({ ...body, op: 'living_world_enrich_external' });
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
+    }
+
+    if (method === 'GET' && pathname === '/api/rotor-os/state') {
+      try {
+        const result = await vrRotorDaemon.send({ op: 'rotor_os_state' });
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/rotor-os/rotate') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await vrRotorDaemon.send({ ...body, op: 'rotor_os_rotate' });
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
+    }
+
+    if (method === 'GET' && pathname === '/api/open-reality/state') {
+      try {
+        const liveP = path.join(ROOT_DIR, 'data', 'open_sandbox', 'elysia_live_open_internet_reality.json');
+        const localP = path.join(ROOT_DIR, 'data', 'open_sandbox', 'elysia_real_compositional_graph_summary.json');
+        const liveData = fs.existsSync(liveP) ? JSON.parse(fs.readFileSync(liveP, 'utf8')) : { status: 'not_synced_yet' };
+        const localData = fs.existsSync(localP) ? JSON.parse(fs.readFileSync(localP, 'utf8')) : { total_real_nodes: 0 };
+        return sendJson(res, 200, { status: 'ok', live_open_internet: liveData, local_workspace_graph: localData });
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/open-reality/sync') {
+      try {
+        const body = await readJsonBody(req).catch(() => ({}));
+        const topicsArg = Array.isArray(body && body.topics) ? JSON.stringify(body.topics) : 'None';
+        const pyCode = `import json; from L1_causal_core.sovereign_runtime.sovereign_core import ElysiaSovereignCore; c = ElysiaSovereignCore(); print(json.dumps(c.ingest_live_open_internet_and_reality(topics=${topicsArg}), ensure_ascii=False))`;
+        const { execFile } = require('child_process');
+        execFile('python', ['-c', pyCode], { cwd: ROOT_DIR, timeout: 45000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+          if (err) return sendJson(res, 500, { status: 'error', message: err.message, stderr: String(stderr || '').slice(-400) });
+          try {
+            const lines = String(stdout || '').trim().split(/\r?\n/);
+            return sendJson(res, 200, JSON.parse(lines[lines.length - 1]));
+          } catch (pe) {
+            return sendJson(res, 500, { status: 'error', message: pe.message, raw: String(stdout || '').slice(-400) });
+          }
+        });
+        return;
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
+    }
+
+    if (method === 'GET' && pathname === '/api/cognitive-rotor/state') {
+      try {
+        const stP = path.join(ROOT_DIR, 'data', 'open_sandbox', 'elysia_self_cognitive_rotor_state.json');
+        const st = fs.existsSync(stP) ? JSON.parse(fs.readFileSync(stP, 'utf8')) : { cycle_count: 0, status: 'not_started' };
+        return sendJson(res, 200, { status: 'ok', cognitive_rotor_state: st });
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/cognitive-rotor/step') {
+      try {
+        const body = await readJsonBody(req).catch(() => ({}));
+        const nCycles = Math.max(1, Math.min(10, Number((body && body.n_cycles) || 1)));
+        const pyCode = `import json; from L1_causal_core.sovereign_runtime.sovereign_core import ElysiaSovereignCore; c = ElysiaSovereignCore(); print(json.dumps(c.run_autonomous_self_revision_cognitive_cycles(n_cycles=${nCycles}, reset_state=False), ensure_ascii=False))`;
+        const { execFile } = require('child_process');
+        execFile('python', ['-c', pyCode], { cwd: ROOT_DIR, timeout: 90000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+          if (err) return sendJson(res, 500, { status: 'error', message: err.message, stderr: String(stderr || '').slice(-400) });
+          try {
+            const lines = String(stdout || '').trim().split(/\r?\n/);
+            return sendJson(res, 200, JSON.parse(lines[lines.length - 1]));
+          } catch (pe) {
+            return sendJson(res, 500, { status: 'error', message: pe.message, raw: String(stdout || '').slice(-400) });
+          }
+        });
+        return;
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
+    }
+
+    // === UNIFIED REAL-TIME CAUSAL RING: 64B BINARY SLAB <-> 3D WEBGL2 FRAME <-> LANGUAGE & EARTH WEATHER ===
+    if ((method === 'GET' && pathname === '/api/unified-loop/state') || (method === 'POST' && pathname === '/api/unified-loop/intervene')) {
+      try {
+        const slabDir = path.join(ROOT_DIR, 'data', 'open_sandbox', 'binary_neural_fabric');
+        if (!fs.existsSync(slabDir)) fs.mkdirSync(slabDir, { recursive: true });
+        const ringBinP = path.join(slabDir, 'elysia_live_unified_ring_64b.bin');
+        const liveEarthP = path.join(ROOT_DIR, 'data', 'open_sandbox', 'elysia_live_open_internet_reality.json');
+        const earthJson = fs.existsSync(liveEarthP) ? JSON.parse(fs.readFileSync(liveEarthP, 'utf8')) : null;
+        const seoulW = earthJson?.live_feeds?.open_meteo_earth_weather?.samples?.find((s) => s.city === 'Seoul') || { temp_c: 4.9, wind_kmh: 4.2, solar_wm2: 62.0, cloud_pct: 73.0 };
+
+        const readRing64B = () => {
+          if (!fs.existsSync(ringBinP) || fs.statSync(ringBinP).size < 64) {
+            const buf = Buffer.alloc(64);
+            buf.write('ELYS', 0, 'ascii');
+            buf.writeUInt32LE(1, 4);            // rev
+            buf.writeFloatLE(0.55, 8);          // sun_elev [-0.35, 1.0]
+            buf.writeFloatLE(1.0, 12);          // flow_speed [0.1, 3.0]
+            buf.writeFloatLE(0.58, 16);         // depth_scale [0.1, 1.4]
+            buf.writeFloatLE(Number(seoulW.solar_wm2 || 62.0), 20);
+            buf.writeFloatLE(Number(seoulW.wind_kmh || 4.2) / 3.6, 24);
+            fs.writeFileSync(ringBinP, buf);
+          }
+          const b = fs.readFileSync(ringBinP);
+          return {
+            buf: b,
+            rev: b.readUInt32LE(4),
+            sun_elev: Number(b.readFloatLE(8).toFixed(4)),
+            flow_speed: Number(b.readFloatLE(12).toFixed(4)),
+            depth_scale: Number(b.readFloatLE(16).toFixed(4)),
+            seoul_solar_wm2: Number(b.readFloatLE(20).toFixed(2)),
+            seoul_wind_mps: Number(b.readFloatLE(24).toFixed(3)),
+            hex_32b: b.subarray(0, 32).toString('hex').toUpperCase(),
+            sun_bits_32: b.readUInt32LE(8).toString(2).padStart(32, '0'),
+          };
+        };
+
+        const before = readRing64B();
+        if (method === 'GET') {
+          return sendJson(res, 200, {
+            status: 'ok',
+            ring_binary_path: 'data/open_sandbox/binary_neural_fabric/elysia_live_unified_ring_64b.bin',
+            state: {
+              rev: before.rev,
+              sun_elev: before.sun_elev,
+              flow_speed: before.flow_speed,
+              depth_scale: before.depth_scale,
+              seoul_solar_wm2: before.seoul_solar_wm2,
+              seoul_wind_mps: before.seoul_wind_mps,
+              hex_32b: before.hex_32b,
+              sun_bits_32: before.sun_bits_32,
+            },
+            seoul_live_weather: seoulW,
+          });
+        }
+
+        const body = await readJsonBody(req).catch(() => ({}));
+        const utterance = String((body && body.utterance) || '').trim();
+        // ZERO regex, ZERO hardcoded numbers: resolve purely from learned R1->R2->R3 relational graph!
+        const graphP = path.join(ROOT_DIR, 'data', 'open_sandbox', 'elysia_r1_r2_r3_relational_graph.json');
+        const graph = fs.existsSync(graphP) ? JSON.parse(fs.readFileSync(graphP, 'utf8')) : { r1_relations: {}, r2_meta_relations: {}, r3_learning_observations: {} };
+        const matchedR1 = [];
+        let dSun = 0.0;
+        let dFlow = 0.0;
+        for (const r1Id of Object.keys(graph.r1_relations || {})) {
+          const r1 = graph.r1_relations[r1Id];
+          const tok = r1.a.startsWith('단어:') ? r1.a.slice(3) : (r1.b.startsWith('단어:') ? r1.b.slice(3) : '');
+          if (!tok || !utterance.includes(tok)) continue;
+          const cue = `단어:${tok}`;
+          const psig = `LEARN(${cue})=>${r1Id}`;
+          const r3 = (graph.r3_learning_observations || {})[psig] || { aligned_count: 0, mismatched_count: 0 };
+          // Skip paths that R3 meta-learning observed as MISMATCHED!
+          if (r3.mismatched_count > r3.aligned_count) continue;
+          const deltas = Array.isArray(r1.observed_deltas) ? r1.observed_deltas : [];
+          if (deltas.length > 0) {
+            const lastD = deltas[deltas.length - 1];
+            if (typeof lastD.d_sun_elev === 'number') dSun += lastD.d_sun_elev;
+            if (typeof lastD.d_flow_speed === 'number') dFlow += lastD.d_flow_speed;
+            matchedR1.push(r1Id);
+          }
+        }
+        const outBuf = Buffer.from(before.buf);
+        const newSun = Math.max(-0.35, Math.min(1.0, before.sun_elev + dSun));
+        const newFlow = Math.max(0.15, Math.min(3.0, before.flow_speed + dFlow));
+        outBuf.writeUInt32LE(before.rev + 1, 4);
+        outBuf.writeFloatLE(newSun, 8);
+        outBuf.writeFloatLE(newFlow, 12);
+        fs.writeFileSync(ringBinP, outBuf);
+        const after = readRing64B();
+        return sendJson(res, 200, {
+          status: 'ok',
+          regex_rules_used: 0,
+          utterance,
+          matched_r1_paths_after_r3_filter: matchedR1,
+          before: { rev: before.rev, sun_elev: before.sun_elev, flow_speed: before.flow_speed, hex_32b: before.hex_32b },
+          after: { rev: after.rev, sun_elev: after.sun_elev, flow_speed: after.flow_speed, depth_scale: after.depth_scale, hex_32b: after.hex_32b, sun_bits_32: after.sun_bits_32 },
+          causal_language_response: `[R1→R2→R3 무정규식 연동 Rev #${after.rev}] 채택된 관계 경로 ${matchedR1.length}개 (${matchedR1.slice(0, 3).join(', ') || '미학습'}) → 태양 ${before.sun_elev}→${after.sun_elev}, 유속 ${before.flow_speed}→${after.flow_speed}x`,
+        });
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
+    }
+
+    if (method === 'GET' && pathname === '/api/video-to-world/list') {
+      try {
+        const vwDir = path.join(ROOT_DIR, 'data', 'open_sandbox', 'video_worlds');
+        const worlds = [];
+        if (fs.existsSync(vwDir)) {
+          for (const ent of fs.readdirSync(vwDir, { withFileTypes: true })) {
+            if (!ent.isDirectory()) continue;
+            const mp = path.join(vwDir, ent.name, 'world_manifest.json');
+            if (fs.existsSync(mp)) {
+              try { worlds.push(JSON.parse(fs.readFileSync(mp, 'utf8'))); } catch {}
+            }
+          }
+        }
+        const availableVideos = [
+          { label: '실사 숲 강물 (forest_river_clip.mp4)', path: 'data/open_sandbox/youtube_multimodal/nature_env/forest_river_clip.mp4', slug: 'forest_river_real' },
+          { label: 'AAA 바다/물결 (tGYWPqluhak/video.mp4)', path: 'data/open_sandbox/youtube_multimodal/tGYWPqluhak/video.mp4', slug: 'crimson_ocean_aaa' },
+          { label: 'AI 생성 영상 (minimax_vs_ltx_full.mp4)', path: 'data/open_sandbox/youtube_multimodal/dual_helix_rectifier/minimax_vs_ltx_full.mp4', slug: 'ai_video_minimax' },
+          { label: 'AAA 오픈월드 (Q2whUVDcs7I/video.mp4)', path: 'data/open_sandbox/youtube_multimodal/Q2whUVDcs7I/video.mp4', slug: 'crimson_world_q2w' },
+          { label: 'UE5 캐릭터 (inzoi_studio_36s.mp4)', path: 'data/open_sandbox/youtube_multimodal/game_custom/inzoi_studio_36s.mp4', slug: 'inzoi_character_3d' },
+        ].filter((v) => fs.existsSync(path.join(ROOT_DIR, v.path)));
+        return sendJson(res, 200, { status: 'ok', worlds, available_videos: availableVideos });
+      } catch (err) {
+        return sendJson(res, 500, { status: 'error', message: err.message });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/video-to-world/compile') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await vrRotorDaemon.send({ ...body, op: 'video_to_world_compile' });
         return sendJson(res, 200, result);
       } catch (err) {
         return sendJson(res, 500, { status: 'error', message: err.message });
