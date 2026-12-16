@@ -46,6 +46,8 @@ class ConceptRotor:
     causal_links: List[Tuple[str, str, str]] = field(default_factory=list)  # (cause, transform, effect)
     transforms: Dict[str, str] = field(default_factory=dict)      # operator_concept_id -> target_concept_id
     derived_from: List[str] = field(default_factory=list)         # lineage of parent/source concepts
+    evidence: Dict[str, Any] = field(default_factory=dict)         # native observations, provenance, and process traces
+    scale_loci: Dict[str, Any] = field(default_factory=dict)       # open, domain-native scale coordinates; never collapsed into `scale`
     created_at: float = field(default_factory=time.time)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -58,6 +60,8 @@ class ConceptRotor:
             "causal_links": [list(t) for t in self.causal_links],
             "transforms": dict(self.transforms),
             "derived_from": list(self.derived_from),
+            "evidence": dict(self.evidence),
+            "scale_loci": dict(self.scale_loci),
         }
 
     @classmethod
@@ -71,6 +75,8 @@ class ConceptRotor:
             causal_links=[tuple(x) for x in (d.get("causal_links") or [])],
             transforms=dict(d.get("transforms") or {}),
             derived_from=list(d.get("derived_from") or []),
+            evidence=dict(d.get("evidence") or {}),
+            scale_loci=dict(d.get("scale_loci") or {}),
         )
 
 
@@ -363,6 +369,8 @@ class ConceptRotorField:
         transforms: Optional[Dict[str, str]] = None,
         derived_from: Optional[List[str]] = None,
         scale: Optional[int] = None,
+        evidence: Optional[Dict[str, Any]] = None,
+        scale_loci: Optional[Dict[str, Any]] = None,
     ) -> ConceptRotor:
         comps = dict(components or {})
         persp = dict(perspectives or {})
@@ -390,6 +398,8 @@ class ConceptRotorField:
             causal_links=causals,
             transforms=trans,
             derived_from=parents,
+            evidence=dict(evidence or {}),
+            scale_loci=dict(scale_loci or {}),
         )
         self.concepts[concept_id] = c
         self._fold_into_macro_rotor(c)
@@ -2328,12 +2338,12 @@ class ConceptRotorField:
         context: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
-        Zero `if-else` Router — Pure 64D Rotor Resonance + Parallel Counterfactual Evaluation:
-          1. Encodes `intent` onto S^63 (`64D` Hypersphere)
-          2. Computes vectorized rotor resonance against ALL registered `executable_operator`s
-          3. Evaluates top candidate trajectories in parallel (checking resonance + context fit)
-          4. Executes the winning REAL primitive on live workspace/hardware data
-          5. Feeds back execution outcome (success/error + latency) to update causal links!
+        Fixed registered-operator ranking — semantic rotor resonance:
+          1. Encodes `intent` as a concept rotor and compares its leading 44D semantic face
+          2. Ranks the already registered `executable_operator`s by encoded-text resonance
+          3. Executes the highest-ranked primitive on its available inputs
+          4. Records execution status and latency; this does not simulate counterfactual paths
+             or verify that the output fulfills the intent.
         """
         t0 = time.perf_counter()
         ctx = dict(context or {})
@@ -2440,7 +2450,7 @@ class ConceptRotorField:
             "status": exec_status,
             "intent": intent,
             "selected_operator": winner_id,
-            "parallel_candidates_simulated": parallel_candidates,
+            "ranked_candidates": parallel_candidates,
             "execution_ms": exec_ms,
             "total_elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
             "error": exec_error,
@@ -2454,13 +2464,14 @@ class ConceptRotorField:
         max_steps: int = 3,
     ) -> Dict[str, Any]:
         """
-        Multi-Step Operator Autonomous Chaining + Closed Verification & Residual Self-Revision:
+        Multi-Step Operator Execution Trace (verification is reported only when supplied):
           1. Ranks all registered `executable_operator`s by 44D intent resonance
-          2. Assembles a complementary multi-step causal chain (up to `max_steps` distinct modalities)
+          2. Selects up to `max_steps` distinct modalities from that fixed registry
           3. Executes each step in sequence, piping real outputs (`concept_id`, `topic`, `image`, etc.)
              forward into the next step's context
-          4. Verifies execution residuals (`ok` vs `error` / empty grounding) and closes the loop by
-             recording a persistent verified principle (`verified_plan:...`) or counterexample revision!
+          4. Records execution, unresolved gaps, and any operator-reported process/result map.
+             The map must expose both `process_to_result` and `result_to_process`; a returned
+             value or a status word alone is not evidence that the intent was fulfilled.
         """
         t0 = time.perf_counter()
         ctx = dict(context or {})
@@ -2522,17 +2533,47 @@ class ConceptRotorField:
                 chain_ops.append((sc, oid, mod))
                 used_mods.add(mod)
 
+        # Preserve the actual selection cause and its boundary. This audits the
+        # implemented chooser; it does not claim text resonance understands purpose.
+        ranked_position = {oid: idx + 1 for idx, (_, oid, _) in enumerate(scored)}
+        selected_ids = {oid for _, oid, _ in chain_ops}
+        selection_trace = []
+        for sc, oid, mod in chain_ops:
+            idx = ranked_position[oid] - 1
+            nearest_alternative = next(
+                ({"operator_id": other_id, "modality": other_mod, "resonance": round(other_sc, 4)}
+                 for other_sc, other_id, other_mod in scored[idx + 1:] if other_id not in selected_ids),
+                None,
+            )
+            selection_trace.append({
+                "operator_id": oid,
+                "rank": ranked_position[oid],
+                "modality": mod,
+                "resonance": round(sc, 4),
+                "included_by": "highest_registered_resonance" if idx == 0 else "resonance_threshold_and_new_modality",
+                "nearest_excluded_alternative": nearest_alternative,
+                "criterion_scope": "fixed registered operators; 44D intent-to-description/domain-term resonance",
+                "unknowns": [
+                    "whether the registered description matches the real task",
+                    "whether execution achieves the intended outcome",
+                    "whether an unregistered method would be better",
+                ],
+            })
+
         # Execute chain with live context piping & per-step residual verification
         step_traces: List[Dict[str, Any]] = []
         verified_ok = 0
+        executed_ok = 0
+        unverified_steps = 0
         residuals: List[str] = []
         for step_idx, (sc, oid, mod) in enumerate(chain_ops, 1):
             fn = self._operator_callables[oid]
             ts = time.perf_counter()
             try:
                 out = fn(intent, ctx)
-                st = "ok"
+                st = "executed_unverified"
                 err = None
+                executed_ok += 1
                 # Pipe real discovered state forward into next step's context
                 if isinstance(out, dict):
                     if out.get("image") and "image_name" not in ctx:
@@ -2542,10 +2583,28 @@ class ConceptRotorField:
                     if out.get("status") == "topic_not_found":
                         residuals.append(f"step_{step_idx}:{oid}:topic_not_found")
                         st = "residual_gap"
+                    elif out.get("verification") is not None:
+                        # A claim requires the operator to expose both structures and
+                        # their correspondence; a status word by itself is insufficient.
+                        verification = out["verification"]
+                        has_process_result_map = (
+                            isinstance(verification, dict)
+                            and verification.get("status") == "verified"
+                            and bool(verification.get("process_trace"))
+                            and bool(verification.get("result_structure"))
+                            and isinstance(verification.get("correspondence"), dict)
+                            and bool(verification["correspondence"].get("process_to_result"))
+                            and bool(verification["correspondence"].get("result_to_process"))
+                        )
+                        if has_process_result_map:
+                            verified_ok += 1
+                            st = "verified_by_operator_evidence"
+                        else:
+                            unverified_steps += 1
                     else:
-                        verified_ok += 1
+                        unverified_steps += 1
                 else:
-                    verified_ok += 1
+                    unverified_steps += 1
             except Exception as exc:
                 out = None
                 st = "error"
@@ -2556,6 +2615,7 @@ class ConceptRotorField:
                 "operator_id": oid,
                 "modality": mod,
                 "resonance": round(sc, 4),
+                "selection_cause": selection_trace[step_idx - 1],
                 "status": st,
                 "elapsed_ms": round((time.perf_counter() - ts) * 1000.0, 2),
                 "error": err,
@@ -2566,22 +2626,34 @@ class ConceptRotorField:
                 ),
             })
 
-        # Closed verification & structural self-revision record
-        plan_cid = f"검증실행체인:{intent[:24]}"
-        plan_status = "VERIFIED_ALL_STEPS_OK" if not residuals else "SELF_REVISED_WITH_RESIDUALS"
+        # Persist what happened without converting execution into proof of purpose fulfillment.
+        plan_cid = f"실행관측체인:{intent[:24]}"
+        if residuals:
+            plan_status = "EXECUTION_WITH_RESIDUALS"
+        elif verified_ok == len(step_traces) and step_traces:
+            plan_status = "OPERATOR_EVIDENCE_REPORTED_ALL_STEPS_VERIFIED"
+        else:
+            plan_status = "EXECUTED_WITH_UNVERIFIED_STEPS"
         plan_links = [(plan_cid, f"step_{tr['step']}_{tr['status']}", tr["operator_id"]) for tr in step_traces]
         self.define_concept(
             plan_cid,
             scale=3 if not residuals else 2,
-            kind="verified_cognitive_plan",
+            kind="executed_cognitive_plan",
             components={
                 "intent": intent,
                 "chain": " -> ".join(tr["operator_id"] for tr in step_traces),
-                "verification_status": plan_status,
-                "steps_ok": f"{verified_ok}/{len(step_traces)}",
+                "observation_status": plan_status,
+                "steps_executed": f"{executed_ok}/{len(step_traces)}",
+                "steps_verified_by_operator_evidence": f"{verified_ok}/{len(step_traces)}",
+                "steps_unverified": str(unverified_steps),
                 "residuals": "; ".join(residuals) or "none",
+                "selection_cause": json.dumps(selection_trace, ensure_ascii=False, separators=(",", ":")),
+                "selection_criterion_boundary": "fixed registry and 44D text resonance; does not establish purpose understanding",
             },
-            perspectives={"closed_verification": "true"},
+            perspectives={
+                "execution_observed": "true",
+                "operator_reported_bidirectional_process_result_map": str(verified_ok == len(step_traces) and bool(step_traces)).lower(),
+            },
             causal_links=plan_links,
         )
 
@@ -2589,7 +2661,10 @@ class ConceptRotorField:
             "status": plan_status,
             "intent": intent,
             "chain_length": len(step_traces),
-            "steps_verified_ok": verified_ok,
+            "steps_executed_ok": executed_ok,
+            "steps_verified_by_operator_evidence": verified_ok,
+            "steps_unverified": unverified_steps,
+            "selection_trace": selection_trace,
             "residuals": residuals,
             "total_elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
             "step_traces": step_traces,
@@ -3318,6 +3393,11 @@ class HypersphereRubikVMem:
         s4_scores = self.s4_centers @ q_rot
         k_s4 = min(max(1, top_s4), self.n_s4)
         top_s4_ids = np.argpartition(s4_scores, -k_s4)[-k_s4:]
+        top_s4_ranked = sorted(
+            ((int(idx), float(s4_scores[int(idx)])) for idx in top_s4_ids),
+            key=lambda item: item[1],
+            reverse=True,
+        )
 
         # Tier 2: S3 Meso-Fold (only children of resonant S4 shells)
         cand_s3_ids = np.concatenate([
@@ -3331,6 +3411,19 @@ class HypersphereRubikVMem:
         k_s3 = min(max(1, top_s3), len(cand_s3_ids))
         best_local = np.argpartition(s3_scores, -k_s3)[-k_s3:]
         chosen_s3 = cand_s3_ids[best_local]
+        selected_s3_ranked = sorted(
+            ((int(cand_s3_ids[int(local)]), float(s3_scores[int(local)])) for local in best_local),
+            key=lambda item: item[1],
+            reverse=True,
+        )
+        selection_trace = {
+            "face": str(face),
+            "s4_candidates": [{"shell": idx, "score": score} for idx, score in top_s4_ranked],
+            "s3_candidates_examined": int(len(cand_s3_ids)),
+            "s3_candidates_empty": int(np.count_nonzero(s3_sizes <= 0)),
+            "selected_s3_shells": [{"shell": idx, "score": score} for idx, score in selected_s3_ranked],
+            "candidate_cap": {"top_s4": int(top_s4), "top_s3": int(top_s3), "top_k": int(top_k)},
+        }
 
         # Tier 3: Contiguous CSR `np.memmap` slice read ONLY for chosen S3 shells!
         scanned = 0
@@ -3356,6 +3449,7 @@ class HypersphereRubikVMem:
                 "zero_copy_fold_pct": 100.0,
                 "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 3),
                 "hits": [],
+                "selection_trace": selection_trace,
             }
 
         all_sc = np.concatenate(best_scores)
@@ -3395,6 +3489,7 @@ class HypersphereRubikVMem:
             "zero_copy_fold_pct": fold_pct,
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 3),
             "hits": hits,
+            "selection_trace": selection_trace,
         }
 
     def run_gpu_rotor_frame_cognition(

@@ -287,6 +287,227 @@ def _extract_video_frame_48_at(mp4_path: Path, t_sec: float) -> Optional[Dict[st
         cap.release()
 
 
+def _persist_media_attention_to_concept_rotors(
+    active_trace: Dict[str, Any],
+    *,
+    title: str,
+    source_video: str,
+    source_audio: str,
+    source_subtitles: str = "",
+) -> Dict[str, Any]:
+    """Crystallize one real media process/result trace into the existing shared ConceptRotor DB."""
+    import hashlib
+    import uuid
+
+    from L1_causal_core.cognition_loop.concept_rotor import ConceptRotorField
+
+    db_path = WORKSPACE_ROOT / "data" / "open_sandbox" / "elysia_concept_rotors.db"
+    field = ConceptRotorField(db_path=db_path, lazy_load=True)
+    hashes = dict(active_trace.get("source_hashes_sha256") or {})
+    modality_sources = {
+        "visual": (source_video, hashes.get("video")),
+        "audio": (source_audio, hashes.get("audio")),
+        "language": (source_subtitles, hashes.get("subtitles")),
+    }
+    prior_network = active_trace.get("shared_memory_network") or {}
+    prior_episode_id = (prior_network.get("concept_ids") or {}).get("episode")
+    if isinstance(prior_episode_id, str) and prior_episode_id.endswith("::integrated_episode"):
+        # Re-observing the same persisted episode revises its existing graph nodes in place.
+        run_id = prior_episode_id.removesuffix("::integrated_episode")
+    else:
+        run_id = f"media_experience::{active_trace.get('episode_id', 'unknown')}::{uuid.uuid4().hex[:12]}"
+    ids: Dict[str, str] = {"sources": {}, "processes": {}, "observations": {}, "events": []}
+
+    def _ensure_process(process_id: str, evidence: Dict[str, Any], scale: int) -> None:
+        if field.get_concept_lazy(process_id) is None:
+            field.define_concept(
+                concept_id=process_id,
+                kind="protocol_process",
+                scale=scale,
+                evidence=evidence,
+            )
+
+    for modality, (path, digest) in modality_sources.items():
+        if not digest:
+            continue
+        source_id = f"external_media_source::{modality}::{str(digest)[:24]}"
+        process_id = f"media_decode_process::{modality}::connected_observer_v1"
+        observation_id = f"{run_id}::observation::{modality}"
+        if field.get_concept_lazy(source_id) is None:
+            field.define_concept(
+                concept_id=source_id,
+                kind="external_source",
+                scale=0,
+                evidence={
+                    "source_path": path,
+                    "sha256": digest,
+                    "modality": modality,
+                    "source_title": title,
+                },
+            )
+        _ensure_process(
+            process_id,
+            {
+                "processor": "ConnectedMediaCausalObserver.observe_episode",
+                "modality": modality,
+                "operation": "decode_and_observe_native_stream",
+            },
+            1,
+        )
+        channel_traces = dict((active_trace.get("attention_field") or {}).get("channels") or {})
+        native_channels = {
+            name: values
+            for name, values in channel_traces.items()
+            if name.startswith(modality + ".")
+        }
+        field.define_concept(
+            concept_id=observation_id,
+            kind="tool_observation",
+            scale=2,
+            components={"source": source_id, "process": process_id},
+            causal_links=[(source_id, process_id, observation_id)],
+            derived_from=[source_id, process_id],
+            scale_loci={
+                modality: {
+                    "source_time_s": (active_trace.get("attention_field") or {}).get("times_s", []),
+                    "native_change_channels": native_channels,
+                    "reobserved_windows": [event.get("source_window_s") for event in active_trace.get("reobservations", [])],
+                },
+            },
+            evidence={
+                "source_sha256": digest,
+                "modality": modality,
+                "time_axis_s": (active_trace.get("attention_field") or {}).get("times_s", []),
+                "channel_change_fields": native_channels,
+                "reobserved_windows": [
+                    {
+                        "window_s": event.get("source_window_s"),
+                        "signals": {
+                            key: event.get(key)
+                            for key in {
+                                "visual": ("reobserved_motion_energy",),
+                                "audio": ("reobserved_audio_onset_flux", "reobserved_audio_rms"),
+                                "language": ("reobserved_language_activity",),
+                            }[modality]
+                        },
+                    }
+                    for event in active_trace.get("reobservations", [])
+                ],
+            },
+        )
+        ids["sources"][modality] = source_id
+        ids["processes"][modality] = process_id
+        ids["observations"][modality] = observation_id
+
+    if len(ids["observations"]) < 2:
+        return {"status": "partial_source_provenance", "concept_ids": ids}
+
+    alignment_process_id = "media_alignment_process::shared_source_time_v1"
+    _ensure_process(
+        alignment_process_id,
+        {
+            "operation": "align_native_modalities_on_source_timestamps",
+            "principle": "retain modality-specific evidence while connecting observations from the same source timeline",
+        },
+        2,
+    )
+    episode_id = f"{run_id}::integrated_episode"
+    field.define_concept(
+        concept_id=episode_id,
+        kind="integrated_media_episode",
+        scale=3,
+        components={**ids["observations"], "alignment_process": alignment_process_id},
+        causal_links=[
+            (observation_id, alignment_process_id, episode_id)
+            for observation_id in ids["observations"].values()
+        ],
+        derived_from=list(ids["observations"].values()),
+        scale_loci={
+            modality: {
+                "source_time_s": (active_trace.get("attention_field") or {}).get("times_s", []),
+                "source_extent_s": active_trace.get("broad_duration_s"),
+            }
+            for modality in ids["observations"]
+        },
+        evidence={
+            "title": title,
+            "source_hashes_sha256": hashes,
+            "broad_duration_s": active_trace.get("broad_duration_s"),
+            "media_alignment": active_trace.get("media_alignment"),
+            "broad_cross_modal_links": active_trace.get("broad_cross_modal_links"),
+            "claim_boundary": active_trace.get("claim_boundary"),
+        },
+    )
+
+    attention_process_id = "media_attention_process::separated_temporal_change_peaks_v1"
+    _ensure_process(
+        attention_process_id,
+        {
+            "operation": "select_reobservation_windows_from_channelwise_change_fields",
+            "selection_envelope_is_memory": False,
+            "semantic_value_or_causal_law_inferred": False,
+        },
+        3,
+    )
+    attention_field_id = f"{run_id}::attention_field"
+    field.define_concept(
+        concept_id=attention_field_id,
+        kind="active_attention_field",
+        scale=4,
+        components={"integrated_episode": episode_id, "selection_process": attention_process_id},
+        causal_links=[(episode_id, attention_process_id, attention_field_id)],
+        derived_from=[episode_id],
+        scale_loci={
+            "source_time_s": (active_trace.get("attention_field") or {}).get("times_s", []),
+            "channel_change_fields": (active_trace.get("attention_field") or {}).get("channels", {}),
+            "selected_windows_s": [event.get("source_window_s") for event in active_trace.get("reobservations", [])],
+        },
+        evidence=active_trace.get("attention_field", {}),
+    )
+
+    for event in active_trace.get("reobservations", []):
+        event_id = f"{run_id}::reobservation::{int(event.get('order', 0))}"
+        event_components = {
+            "integrated_episode": episode_id,
+            "attention_field": attention_field_id,
+            **ids["observations"],
+        }
+        field.define_concept(
+            concept_id=event_id,
+            kind="active_reobservation_event",
+            scale=5,
+            components=event_components,
+            causal_links=[(attention_field_id, attention_process_id, event_id)],
+            derived_from=[episode_id, attention_field_id],
+            scale_loci={
+                "source_time_s": event.get("source_window_s"),
+                "selection_evidence_by_channel": event.get("selection_evidence_by_channel", {}),
+                "reobserved_native_signals": {
+                    key: value for key, value in event.items()
+                    if key.startswith("reobserved_") and key != "reobserved_cross_modal_links"
+                },
+            },
+            evidence=event,
+        )
+        ids["events"].append(event_id)
+
+    return {
+        "status": "persisted_to_shared_concept_rotor_field",
+        "db_path": str(db_path),
+        "scale_ladder": {
+            "source": 0,
+            "media_decode_process": 1,
+            "tool_observation": 2,
+            "alignment_process": 2,
+            "aligned_episode": 3,
+            "attention_selection_process": 3,
+            "attention_field": 4,
+            "reobservation_event": 5,
+        },
+        "concept_ids": {**ids, "episode": episode_id, "attention_field": attention_field_id},
+    }
+
+
 def ingest_youtube_into_elysia(url_or_query: str, max_duration_s: int = 75) -> Dict[str, Any]:
     """
     Ingests a real YouTube video (Video + Voice Audio + Time-Aligned Korean Subtitles),
@@ -328,6 +549,27 @@ def ingest_youtube_into_elysia(url_or_query: str, max_duration_s: int = 75) -> D
         max_frames=48,
         absorb_to_sphere=True,
     )
+    active_attention_trace = None
+    if mp4_p and mp4_p.is_file() and wav_p and wav_p.is_file():
+        active_attention_trace = observer.actively_reobserve_episode(
+            episode_id=f"yt_{raw_ep['video_id']}",
+            video_source=mp4_p,
+            audio_source=wav_p,
+            utterances=time_utts,
+            attention_budget=3,
+            focus_window_s=2.4,
+            max_frames=48,
+            reobserve_frames=9,
+            subtitle_source=raw_ep.get("subtitle_path") or None,
+            broad_report=obs_rep,
+        )
+        active_attention_trace["shared_memory_network"] = _persist_media_attention_to_concept_rotors(
+            active_attention_trace,
+            title=str(raw_ep.get("title", "")),
+            source_video=str(mp4_p),
+            source_audio=str(wav_p),
+            source_subtitles=str(raw_ep.get("subtitle_path") or ""),
+        )
 
     # Pair sampled subtitle cues with actual 48-D video chroma vectors at their exact timestamp
     enriched_cues: List[Dict[str, Any]] = []
@@ -364,6 +606,7 @@ def ingest_youtube_into_elysia(url_or_query: str, max_duration_s: int = 75) -> D
         "continuity_bridges_count": len(obs_rep.continuity_bridges or []),
         "cross_modal_causal_links": links_summary,
         "observer_summary_ko": obs_rep.summary_ko,
+        "active_attention_reobservation": active_attention_trace,
         "cues": enriched_cues,
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
     }

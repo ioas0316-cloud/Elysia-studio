@@ -3532,6 +3532,101 @@ class GenerativeScaleRotor:
             carry_events += 1
         return out, carry_events
 
+    def compose_number_with_causal_trace(
+        self,
+        left: str,
+        right: str,
+        *,
+        symbols: Sequence[str] = DIGIT_PHASES,
+    ) -> Dict[str, Any]:
+        """Add two numerals while retaining their place-wise causal structure.
+
+        `symbols` defines the numeral protocol's ordered digit alphabet. The trace
+        preserves source glyphs, place relations, incoming/outgoing carry, result
+        glyphs, and a re-observation witness. It does not claim to discover the
+        alphabet, radix, or arithmetic law; those belong to the observed protocol.
+        """
+        alphabet = tuple(str(symbol) for symbol in symbols)
+        if len(alphabet) < 2 or len(set(alphabet)) != len(alphabet) or any(len(symbol) != 1 for symbol in alphabet):
+            raise ValueError("symbols must contain at least two unique single-character digit labels")
+
+        def parse_numeral(raw: str) -> Tuple[str, List[int]]:
+            numeral = str(raw).strip()
+            if not numeral:
+                raise ValueError("numerals must not be empty")
+            lookup = {symbol: idx for idx, symbol in enumerate(alphabet)}
+            try:
+                digits = [lookup[glyph] for glyph in numeral]
+            except KeyError as exc:
+                raise ValueError(f"glyph {exc.args[0]!r} is outside the supplied numeral protocol") from exc
+            return numeral, list(reversed(digits))
+
+        left_text, left_places = parse_numeral(left)
+        right_text, right_places = parse_numeral(right)
+        radix = len(alphabet)
+        width = max(len(left_places), len(right_places))
+        result_places: List[int] = []
+        place_trace: List[Dict[str, Any]] = []
+        carry = 0
+
+        for place in range(width):
+            left_digit = left_places[place] if place < len(left_places) else 0
+            right_digit = right_places[place] if place < len(right_places) else 0
+            carry_in = carry
+            total = left_digit + right_digit + carry_in
+            carry, result_digit = divmod(total, radix)
+            result_places.append(result_digit)
+            place_trace.append({
+                "place_from_right": place,
+                "source_left": alphabet[left_digit],
+                "source_right": alphabet[right_digit],
+                "left_phase": self._phase_to_so2(left_digit, radix),
+                "right_phase": self._phase_to_so2(right_digit, radix),
+                "carry_in": carry_in,
+                "result_glyph": alphabet[result_digit],
+                "carry_out": carry,
+                "causal_links": [
+                    f"left:{place}->sum:{place}",
+                    f"right:{place}->sum:{place}",
+                    *([f"carry:{place - 1}->sum:{place}"] if carry_in else []),
+                    f"sum:{place}->result:{place}",
+                    *([f"sum:{place}->carry:{place + 1}"] if carry else []),
+                ],
+            })
+
+        if carry:
+            result_places.append(carry)
+            place_trace.append({
+                "place_from_right": width,
+                "source_left": None,
+                "source_right": None,
+                "carry_in": carry,
+                "result_glyph": alphabet[carry],
+                "carry_out": 0,
+                "causal_links": [f"carry:{width - 1}->result:{width}"],
+            })
+
+        result = "".join(alphabet[digit] for digit in reversed(result_places)).lstrip(alphabet[0]) or alphabet[0]
+        # Re-observe the produced numeral through the same alphabet/phase protocol.
+        result_text, result_reobserved_places = parse_numeral(result)
+        reobserved = "".join(alphabet[digit] for digit in reversed(result_reobserved_places)).lstrip(alphabet[0]) or alphabet[0]
+        feedback_witness = {
+            "result_as_next_source": result_text,
+            "reconstructed_result": reobserved,
+            "structural_round_trip": result_text == reobserved,
+            "reobserved_place_phases": [self._phase_to_so2(digit, radix) for digit in result_reobserved_places],
+        }
+        return {
+            "protocol": "positional_numeral_addition",
+            "radix": radix,
+            "alphabet": list(alphabet),
+            "source": {"left": left_text, "right": right_text},
+            "process": {"places_lsb_first": place_trace},
+            "result": result,
+            "feedback": feedback_witness,
+            "claim_boundary": "Observed this supplied numeral protocol; did not infer its alphabet or arithmetic law.",
+        }
+
     # ------------------------------------------------------------------
     # 2. NESTED HANGUL WORD ROTOR (Cho(19) x Jung(21) x Jong(28) -> Syllable -> Word)
     # ------------------------------------------------------------------

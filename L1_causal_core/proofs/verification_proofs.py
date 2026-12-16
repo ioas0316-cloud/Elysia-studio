@@ -1576,10 +1576,11 @@ def run_sovereign_living_human_inquiry_proof() -> Dict[str, Any]:
 
 def run_l0_l1_observation_protocol_proof() -> Dict[str, Any]:
     """
-    Verifies Phase 1 L0 WebGL <-> L1 Python Unified Observation Protocol end-to-end:
-      - Sends two realistic L0 WebGL `ObservationPacket`s (homogeneous folded scene vs
-        high-shear dynamic video scene), verifies ELYVM001 OS mmap update, sub-ms
-        Lightning ignition, SQLite persistence, and real hardware substrate readout.
+    Legacy request-plumbing fixture for ObservationPacket V1 summary telemetry.
+
+    Its hand-authored packets contain no source structures or process/result traces.
+    This fixture is not a visual, cognitive, or structural isomorphism proof. It checks
+    only telemetry handling, mmap acknowledgement, and live host telemetry access.
     """
     bridge = UnifiedObservationProtocolBridge()
     try:
@@ -1595,19 +1596,22 @@ def run_l0_l1_observation_protocol_proof() -> Dict[str, Any]:
             "phase_topology": {"fold_pct": 12.0, "merge_pct": 21.5, "isolate_pct": 24.0, "reexpand_pct": 42.5, "dominant_deg": 78.2},
             "causal_context": {"season_phase": 0.75, "day_phase": 0.85, "layer_couplings": [0.9, 0.85, 0.7, 0.6, 0.5], "friction_events": 3},
         }
-        r1 = bridge.sync_observation_packet(pkt_fold, persist_db=True)
-        r2 = bridge.sync_observation_packet(pkt_reexpand, persist_db=True)
+        r1 = bridge.sync_observation_packet(pkt_fold, persist_db=False)
+        r2 = bridge.sync_observation_packet(pkt_reexpand, persist_db=False)
         return {
+            "status": "legacy_summary_fixture_only",
             "packet_1_fold_scene": r1,
             "packet_2_reexpand_video": r2,
-            "protocol_verified": bool(
+            "telemetry_fixture_checks": bool(
                 r1["dominant_phase_op"] == "Fold"
                 and r2["dominant_phase_op"] == "Re-expand"
                 and r2["vmem_blueprint"]["magic"] == "ELYVM001"
                 and r2["vmem_blueprint"]["ipc_ack_seq"] == 2
                 and r2["hardware_substrate"]["ssd_total_gb"] > 0.0
-                and r2["sovereign_db"]["total_nodes"] >= 1
             ),
+            "native_structures_observed": False,
+            "structural_process_result_verified": False,
+            "verification_boundary": "Hand-authored summary packets check telemetry plumbing only; they are not evidence of real-resource structural cognition.",
         }
     finally:
         bridge.close()
@@ -2431,7 +2435,7 @@ def run_rotors_per_second_reasoning_and_coevolution_proof() -> Dict[str, Any]:
 
 
 def run_unified_self_spectrum_living_proof() -> Dict[str, Any]:
-    """Verifies multi-turn stateful evolution of Elysia's Unified Self-Spectrum across distinct stimuli."""
+    """Observes memory and explicit-image changes; does not claim autonomous interest or agency."""
     field = UnifiedSelfSpectrumField()
     t1 = field.experience_turn("차가운 겨울 항구에서 새로운 길을 찾다", image_hint="harbor_winter.jpg", use_local_llm=False)
     t2 = field.experience_turn("따뜻한 가을 마을과 밝은 빛", image_hint="harbor_autumn.jpg", use_local_llm=False)
@@ -2441,12 +2445,14 @@ def run_unified_self_spectrum_living_proof() -> Dict[str, Any]:
         "turn1_novel_winter": t1,
         "turn2_contrast_autumn": t2,
         "turn3_revisit_winter": t3,
-        "stateful_evolution_verified": bool(
+        "stateful_observation_trace_consistent": bool(
             t1["s1_affective_tension_spectrum"]["zero_toy_emotion_scores"] is True
             and t3["episodic_memory_depth"] > t1["episodic_memory_depth"]
             and t1["s0_sensory"]["warmth"] != t2["s0_sensory"]["warmth"]
-            and t1["s4_self_agency"]["self_goal_자기목표"] != t2["s4_self_agency"]["self_goal_자기목표"]
+            and t1["s4_self_agency"]["orientation_observation"]["evidence"]["unseen_tokens_in_local_episode_history"]
+            != t3["s4_self_agency"]["orientation_observation"]["evidence"]["unseen_tokens_in_local_episode_history"]
         ),
+        "claim_boundary": "repeated input and supplied image history only; no observed voluntary choice, interest, or autonomous goal formation",
     }
 
 

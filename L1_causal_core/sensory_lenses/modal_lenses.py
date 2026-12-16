@@ -5267,16 +5267,9 @@ class DimensionalQuantity:
 
 class SensorimotorUnitIsomorphismEngine:
     """
-    감각·운동 동형성 + 언어 삼위일체(형태·음성·의미) + 단위별 인지(원리에 의한 원리) 통합 엔진.
-
-    1. 실제 영상 `vV7bhIIcTXI`(MPU6050 손 기울기 -> 아두이노 서보 회전)에서
-       상단 서보 포인터 각도 궤적과 하단 손/센서 움직임 궤적의 실시간 위상 결합을 픽셀에서 직접 추출하고,
-       [MPU6050 IMU · WASD 키보드 · 마우스 변위 · 아날로그 조이스틱 · 캐릭터/서보 이동]이
-       동일한 2D/회전 로터 공간(SO(2))으로 사상되는 감각-운동 동형성을 실증한다.
-    2. 한국어 단어를 [형태(훈민정음 자모 조음 기하) ⊗ 음성(공명/모음 양성·음성 및 실제 오디오 파형) ⊗ 의미(물리 차원/DB)]
-       3중 구조로 연동한다.
-    3. 질량(kg) vs 무게(N), 길이(m)/시간(s)->속도->가속도->힘->에너지≡토크, 온도(C↔K),
-       불가능한 차원 합산 거부(Mass+Length CLASH)를 통해 '단위별 인지와 원리에 의한 원리'를 검증한다.
+    실사 센서-운동 영상의 시간별 관측과, 별도로 명시된 언어/단위 예시 계산을 제공한다.
+    영상 추적은 관측된 연동만 보여주며 일반적인 감각운동 동형성, 인과 학습,
+    언어 의미 습득, 물리 원리의 자발적 발견을 증명하지 않는다.
     """
 
     _CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
@@ -5290,8 +5283,8 @@ class SensorimotorUnitIsomorphismEngine:
     @staticmethod
     def map_input_device_to_unified_rotor(device: str, raw_signal: Any) -> Dict[str, Any]:
         """
-        서로 다른 물리적 입력 장치(MPU6050 기울기 · WASD 키보드 · 마우스 델타 · 조이스틱)를
-        동일한 연속 방향·크기 로터 `(vx, vy, magnitude, angle_deg)`로 동형 사상한다.
+        호출자가 제공한 장치별 입력 예시를 약정한 2D 방향·크기 표현으로 변환한다.
+        이 정규화는 장치 간의 실제 작동 원리나 인과적 동형성을 검증하지 않는다.
         """
         vx, vy = 0.0, 0.0
         if device == "mpu6050_imu_tilt":
@@ -5327,13 +5320,13 @@ class SensorimotorUnitIsomorphismEngine:
         }
 
     @staticmethod
-    def extract_servo_hand_isomorphism_from_video(video_path: str) -> Dict[str, Any]:
+    def extract_servo_hand_observation_from_video(video_path: str) -> Dict[str, Any]:
         """
-        실제 `vV7bhIIcTXI/video.mp4`(손으로 MPU6050 기울기 -> 아두이노 서보 회전)에서
-        상단 서보 포인터의 주축 각도 궤적과 하단 손·센서 움직임 궤적을 프레임별 실측하여
-        두 분리된 물리 객체 간의 동형 회전 동기화를 직접 추출한다.
+        실제 손/센서-서보 영상에서 두 영역의 주축 움직임을 시간별로 추출한다.
+        이 관측만으로 방향 대응, 장치 동형성, 또는 원인-결과를 확정하지 않는다.
         """
         import cv2 as _cv
+        import hashlib as _hashlib
 
         if not os.path.exists(video_path):
             return {"status": "error", "error": f"Video not found: {video_path}"}
@@ -5345,6 +5338,9 @@ class SensorimotorUnitIsomorphismEngine:
         servo_angles = []
         hand_angles = []
         hand_motion_mag = []
+        frame_indices = []
+        servo_valid = []
+        hand_valid = []
         prev_hand_gray = None
 
         # Single sequential decode pass (avoids 90x random keyframe seeks on AV1/VP9!)
@@ -5362,6 +5358,7 @@ class SensorimotorUnitIsomorphismEngine:
                 continue
             sm = _cv.resize(fr, (180, 320))
             gray = _cv.cvtColor(sm, _cv.COLOR_BGR2GRAY)
+            frame_indices.append(f_idx - 1)
 
             # Top-left ROI: black cylindrical pointer attached to purple servo stand
             servo_roi = gray[15:110, 15:125]
@@ -5374,8 +5371,10 @@ class SensorimotorUnitIsomorphismEngine:
                 principal = vecs[:, int(np.argmax(vals))]
                 ang_s = math.degrees(math.atan2(principal[1], principal[0]))
                 servo_angles.append(ang_s)
+                servo_valid.append(True)
             else:
                 servo_angles.append(servo_angles[-1] if servo_angles else 0.0)
+                servo_valid.append(False)
 
             # Bottom-left ROI: human hand + dark MPU6050 board tilting
             hand_roi = gray[150:280, 5:105]
@@ -5387,8 +5386,10 @@ class SensorimotorUnitIsomorphismEngine:
                 hvals, hvecs = np.linalg.eigh(hcov)
                 hp = hvecs[:, int(np.argmax(hvals))]
                 hand_angles.append(math.degrees(math.atan2(hp[1], hp[0])))
+                hand_valid.append(True)
             else:
                 hand_angles.append(hand_angles[-1] if hand_angles else 0.0)
+                hand_valid.append(False)
 
             if prev_hand_gray is not None:
                 hand_motion_mag.append(float(np.mean(np.abs(hand_roi.astype(np.float32) - prev_hand_gray.astype(np.float32)))))
@@ -5397,24 +5398,78 @@ class SensorimotorUnitIsomorphismEngine:
 
         sa = np.unwrap(np.radians(servo_angles), period=math.pi)
         ha = np.unwrap(np.radians(hand_angles), period=math.pi)
-        servo_span_deg = round(float(np.degrees(sa.max() - sa.min())), 2) if len(sa) else 0.0
-        hand_span_deg = round(float(np.degrees(ha.max() - ha.min())), 2) if len(ha) else 0.0
-        # Measure synchronization between hand angular velocity and servo angular velocity (lag-tolerant)
-        d_sa = np.abs(np.diff(sa))
-        d_ha = np.abs(np.diff(ha))
-        if len(d_sa) > 5 and np.std(d_sa) > 1e-6 and np.std(d_ha) > 1e-6:
-            corr = float(np.corrcoef(d_sa, d_ha)[0, 1])
-        else:
-            corr = 0.0
+        sa_valid = np.asarray(servo_valid, dtype=bool)
+        ha_valid = np.asarray(hand_valid, dtype=bool)
+        sa_observed, ha_observed = sa[sa_valid], ha[ha_valid]
+        servo_span_deg = round(float(np.degrees(sa_observed.max() - sa_observed.min())), 2) if len(sa_observed) else None
+        hand_span_deg = round(float(np.degrees(ha_observed.max() - ha_observed.min())), 2) if len(ha_observed) else None
+
+        # Keep signed angular changes and their timestamps. Principal-axis orientation is
+        # pi-periodic; the unwrapped traces preserve that ambiguity as a stated limit.
+        d_sa = np.diff(sa)
+        d_ha = np.diff(ha)
+        interval_valid = sa_valid[1:] & sa_valid[:-1] & ha_valid[1:] & ha_valid[:-1]
+        lag_correlations = []
+        max_lag = min(10, max(0, len(d_sa) - 8))
+        for lag in range(-max_lag, max_lag + 1):
+            if lag < 0:
+                x, y = d_ha[-lag:], d_sa[:lag]
+                valid = interval_valid[-lag:] & interval_valid[:lag]
+            elif lag > 0:
+                x, y = d_ha[:-lag], d_sa[lag:]
+                valid = interval_valid[:-lag] & interval_valid[lag:]
+            else:
+                x, y, valid = d_ha, d_sa, interval_valid
+            x, y = x[valid], y[valid]
+            if len(x) >= 8 and float(np.std(x)) > 1e-8 and float(np.std(y)) > 1e-8:
+                corr = float(np.corrcoef(x, y)[0, 1])
+                lag_correlations.append({"lag_samples": lag, "correlation": round(corr, 5), "paired_intervals": int(len(x))})
+        best_lag = max(lag_correlations, key=lambda row: abs(row["correlation"])) if lag_correlations else None
+
+        trace = []
+        for i, frame_idx in enumerate(frame_indices):
+            trace.append({
+                "frame_index": int(frame_idx),
+                "time_s": round(float(frame_idx / fps), 6),
+                "hand_sensor_axis_rad": round(float(ha[i]), 7) if hand_valid[i] else None,
+                "servo_pointer_axis_rad": round(float(sa[i]), 7) if servo_valid[i] else None,
+                "hand_observed": bool(hand_valid[i]),
+                "servo_observed": bool(servo_valid[i]),
+                "hand_delta_rad": round(float(d_ha[i - 1]), 7) if i > 0 and interval_valid[i - 1] else None,
+                "servo_delta_rad": round(float(d_sa[i - 1]), 7) if i > 0 and interval_valid[i - 1] else None,
+                "hand_pixel_change": round(float(hand_motion_mag[i - 1]), 5) if i > 0 and i - 1 < len(hand_motion_mag) else None,
+            })
+        with open(video_path, "rb") as src:
+            source_sha256 = _hashlib.sha256(src.read()).hexdigest()
         return {
-            "status": "ok",
+            "status": "observed_association",
+            "causal_limit": "observational_video_only; no controlled intervention or counterfactual",
+            "source_sha256": source_sha256,
             "video_frames": nf,
             "fps": round(fps, 2),
             "sampled_steps": len(sa),
+            "sample_interval_s_approx": round(float(stride / fps), 6),
+            "hand_valid_samples": int(np.count_nonzero(ha_valid)),
+            "servo_valid_samples": int(np.count_nonzero(sa_valid)),
+            "jointly_valid_samples": int(np.count_nonzero(ha_valid & sa_valid)),
             "servo_pointer_angle_span_deg": servo_span_deg,
             "hand_sensor_angle_span_deg": hand_span_deg,
-            "angular_activity_coupling": round(corr, 4),
+            "signed_change_lag_correlations": lag_correlations,
+            "largest_absolute_signed_change_correlation": best_lag,
             "mean_hand_pixel_motion": round(float(np.mean(hand_motion_mag)), 3) if hand_motion_mag else 0.0,
+            "measurement_geometry": {
+                "analysis_frame_size": [180, 320],
+                "servo_roi_yx": [[15, 110], [15, 125]],
+                "hand_sensor_roi_yx": [[150, 280], [5, 105]],
+                "axis_ambiguity_rad": math.pi,
+                "angle_method": "dark-pixel principal axis; modulo-pi unwrapping",
+            },
+            "process_result_trace": trace,
+            "trace_correspondence": {
+                "hand_sample_to_video_frame": "frame_index/time_s on each sample",
+                "servo_sample_to_video_frame": "same frame_index/time_s on each sample",
+                "reverse_lookup": "each result sample retains source frame_index and timestamp",
+            },
         }
 
     @classmethod
@@ -5473,24 +5528,23 @@ class SensorimotorUnitIsomorphismEngine:
         }
 
     @classmethod
-    def run_unified_isomorphism_and_unit_proof(cls, video_path: str, audio_wav_path: Optional[str] = None) -> Dict[str, Any]:
+    def observe_real_sensorimotor_video(cls, video_path: str, audio_wav_path: Optional[str] = None) -> Dict[str, Any]:
         """
-        실제 `vV7bhIIcTXI` 영상+음성 위에서:
-          1. MPU6050 손 기울기 ↔ 서보 포인터 회전 실측 + 4종 입력장치(IMU·WASD·마우스·조이스틱) 동일 로터 동형성 검증
-          2. 실제 영상 음성(audio.wav) + 한글 삼위일체(형태·음성·의미) 연동 분별 (예: 가볍다↔무겁다, 밝다↔어둡다, 물↔불, 무게↔질량)
-          3. 단위별 인지 및 원리에 의한 원리(차원 충돌 거부 + 질량×가속도=힘/무게 + 힘×거리=에너지≡운동에너지≡토크 + °C↔K 스케일 일관성) 검증
+        실사 영상의 손/센서와 서보 움직임을 동시 추적한다. 별도의 장치 입력 예시,
+        한국어 어휘-차원 연결, 물리식 계산도 반환하지만 이는 사전 지정 예시이며
+        외부 피드백으로 학습되거나 영상의 인과관계를 증명한 것이 아니다.
         """
         t0 = time.perf_counter()
 
-        # 1. Real Video Servo-Hand Isomorphism + 4 Input Devices -> ONE identical right-upward command rotor!
-        vid_iso = cls.extract_servo_hand_isomorphism_from_video(video_path)
-        devices_same_right = [
+        # Real video observation; the following device maps are illustrative and are not measurements.
+        vid_obs = cls.extract_servo_hand_observation_from_video(video_path)
+        illustrative_device_maps = [
             cls.map_input_device_to_unified_rotor("mpu6050_imu_tilt", {"roll_deg": 45.0, "pitch_deg": 45.0}),
             cls.map_input_device_to_unified_rotor("keyboard_wasd", ["D", "W"]),
             cls.map_input_device_to_unified_rotor("mouse_delta", {"dx": 70.7, "dy": -70.7, "scale_px": 100.0}),
             cls.map_input_device_to_unified_rotor("analog_joystick", {"x": 0.7071, "y": 0.7071}),
         ]
-        angles = [d["angle_deg"] for d in devices_same_right]
+        angles = [d["angle_deg"] for d in illustrative_device_maps]
         max_device_angle_gap_deg = round(max(angles) - min(angles), 3)
 
         # 2. Real Audio from vV7bhIIcTXI + Hangul Form-Phonetic-Semantic Triadic Coupling
@@ -5535,16 +5589,16 @@ class SensorimotorUnitIsomorphismEngine:
         torque_nm = len_500mm.mul(weight_n)
 
         return {
-            "status": "ok",
-            "video_servo_hand_isomorphism": vid_iso,
-            "input_device_isomorphism": {
-                "devices": devices_same_right,
-                "max_angle_discrepancy_deg": max_device_angle_gap_deg,
-                "all_4_devices_isomorphic": max_device_angle_gap_deg < 0.2,
+            "status": "observed_association_unverified_cause" if vid_obs.get("status") == "observed_association" else "source_observation_failed",
+            "video_hand_sensor_servo_observation": vid_obs,
+            "illustrative_device_coordinate_maps": {
+                "status": "hand_authored_equivalent_inputs_not_external_measurements",
+                "devices": illustrative_device_maps,
+                "angular_spread_deg": max_device_angle_gap_deg,
             },
-            "real_audio_prism_vV7bhIIcTXI": aud_prism,
-            "language_form_phonetic_semantic_triad": triadic_words,
-            "dimensional_unit_cognition": {
+            "audio_measurement": aud_prism,
+            "hand_authored_language_dimension_examples": triadic_words,
+            "hand_authored_dimensional_calculations": {
                 "scale_continuity_2kg_plus_500g": valid_mass_sum,
                 "scale_continuity_3m_plus_500mm": valid_len_sum,
                 "temperature_25C_equals_298_15K": temp_scale_eq,
@@ -5558,6 +5612,12 @@ class SensorimotorUnitIsomorphismEngine:
                 "work_ke_torque_dimensionally_isomorphic": (
                     work_j.is_dimensionally_isomorphic(ke_j) and work_j.is_dimensionally_isomorphic(torque_nm)
                 ),
+            },
+            "causal_learning_evidence": {
+                "controlled_intervention": False,
+                "counterfactual_comparison": False,
+                "persistent_update_from_observed_residual": False,
+                "claim_boundary": "one real video shows a hand-held sensor and servo moving; the current observation does not establish the tool's causal effect or learned a transferable law",
             },
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
         }
@@ -9520,14 +9580,12 @@ class CompositionalScaleRotor:
         max_steps: int = 8,
     ) -> Dict[str, Any]:
         """
-        단일 보편 위치-조합 스케일 로터 탐색기 (소수점 스칼라 오차 환원 금지):
-          - 유한한 기저 자유도 원소/연산자 집합(operator_basis — 숫자의 0~9, 코드의 AST 연산자,
-            광학의 S4광원·S3이류·S2면반사·S1경계, 언어의 자모, 물리의 보존법칙 연산자) 위에서
-            빈 프로그램 [] 로 출발한다.
-          - 매 단계마다 structural_axes_fn(curr, target) 으로 '어느 스케일 자리/어느 구조 축이
-            열려(어긋나) 있는지'를 먼저 판별하고, 그 열린 축을 실제로 닫는 실행 가능한 연산자를
-            CompositionalScaleRotor 그래프(atom -> compose -> eval)에 합성해 실행한다.
-          - 결과물은 불투명한 소수점 가중치가 아니라 '재사용·교체·실행 가능한 연산자 프로그램 배열'이다.
+        호출자가 제공한 operator_basis 안에서만 상태 전이를 고르고 연결하는 탐색기.
+
+        이 함수는 기저 단위의 분화, 도메인 구조, 생성 법칙을 발견하지 않는다.
+        structural_axes_fn도 호출자가 정한 축/종료 조건이며, 이 함수가 하는 일은
+        그 기준으로 제공된 후보 연산자를 선택해 순서화하는 것뿐이다. 따라서 결과는
+        "발견된 보편 법칙"이나 "자율 합성"의 증거가 아니다.
         """
         g = cls()
         cur_node = g.atom("S0:init", 0, initial_state, domain="compositional_program")
@@ -9614,6 +9672,10 @@ class CompositionalScaleRotor:
         final_diag = structural_axes_fn(cur_state, target_state)
         return {
             "program_operators": program,
+            "discovery_scope": "selection_and_ordering_within_caller_supplied_basis",
+            "operator_basis_source": "caller_supplied",
+            "operator_basis_ids": [str(op["id"]) for op in operator_basis],
+            "structural_axes_source": "caller_supplied",
             "graph_node_count": len(g.nodes),
             "initial_open_axes": [k for k, v in init_diag["axes"].items() if not v["closed"]],
             "final_open_axes": [k for k, v in final_diag["axes"].items() if not v["closed"]],
@@ -9631,12 +9693,12 @@ class CompositionalScaleRotor:
         binary_fabric: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """
-        동일한 단일 위치-조합 스케일 로터(discover_operator_chain)로 5대 영역을 동시에 해체·조합·실행 검증:
-          1. 숫자 자리수 로터 (10개 기저 원소 0..9 × 10^k 자리올림 → 수경 17자리 38,472,910,564,219,803 0오차 조합)
-          2. 코드·로직·프로그램 로터 (실제 워크스페이스 Python AST 연산자 구조 대조 + I/O로부터 실행 가능 함수 역합성 → 10^12 0오차 일반화)
-          3. 외부 실사 영상 광학·시공간 로터 (실제 .mp4 3편을 S4광원·S3광류이류·S2면반사·S1경계 실행 연산자 체인으로 역발견 + 타 영상 광원 연산자 교차 치환)
-          4. 한글 언어 자모 로터 (68개 유한 자모 기저 → 11,172음절 → 실제 한국어 구문 0오차 조합)
-          5. 물리 질서 법칙 로터 (실측 유체·중력·부력·항력 궤적에서 누락된 보존법칙 연산자를 역발견해 실행 프로그램에 삽입)
+        사전 구성된 5개 도메인별 후보 연산자 집합에서 목표 상태에 맞는 조합을 선택하는 실험.
+
+        이 실험은 숫자/코드/광학/언어/물리의 기저나 생성 법칙을 발견하지 않는다.
+        각 도메인의 후보, 목표, 구조축, 닫힘 기준은 이 함수 안에서 미리 정해진다.
+        따라서 성공은 그 제한된 후보와 기준에 대한 재현만 뜻하며, 보편 단위체계나
+        도메인 간 창발적 스케일 분화를 입증하지 않는다.
         """
         import ast as _ast
         import cv2 as _cv
@@ -9947,12 +10009,14 @@ class CompositionalScaleRotor:
             master_id = "보편조합로터:유한기저_자리수_연산자프로그램"
             domain_programs = {
                 "조합프로그램:숫자자리수": {
+                    "discovery_scope": "selection_from_predefined_basis_only",
                     "basis_size": 10,
                     "target": str(target_huge),
                     "operators": num_res["program_operators"],
                     "closed": num_res["all_axes_closed"],
                 },
                 "조합프로그램:코드로직": {
+                    "discovery_scope": "selection_from_predefined_basis_only",
                     "basis_size": len(code_basis),
                     "operators": code_res["program_operators"],
                     "unseen_10e12_exact_match": (exec_val == unseen_expected),
@@ -9960,6 +10024,7 @@ class CompositionalScaleRotor:
                     "closed": code_res["all_axes_closed"],
                 },
                 "조합프로그램:실사광학시공간": {
+                    "discovery_scope": "selection_from_predefined_basis_only",
                     "basis_size": len(river_ops),
                     "source_video": "nature_env/forest_river_clip.mp4",
                     "operators": vis_res["program_operators"],
@@ -9967,12 +10032,14 @@ class CompositionalScaleRotor:
                     "closed": vis_res["all_axes_closed"],
                 },
                 "조합프로그램:한글자모언어": {
+                    "discovery_scope": "selection_from_predefined_basis_only",
                     "basis_size": 68,
                     "target_phrase": target_phrase,
                     "operators": lang_res["program_operators"],
                     "closed": lang_res["all_axes_closed"],
                 },
                 "조합프로그램:물리보존법칙": {
+                    "discovery_scope": "selection_from_predefined_basis_only",
                     "basis_size": len(phys_basis),
                     "operators": phys_res["program_operators"],
                     "closed": phys_res["all_axes_closed"],
@@ -9982,7 +10049,7 @@ class CompositionalScaleRotor:
                 "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale) "
                 "VALUES (?, 4, 'universal_compositional_program', ?, ?, 'M3_Executable_Law', 4) "
                 "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
-                (master_id, json.dumps({"principle": "유한 기저 자유도 원소 × 위치 스케일 자리올림 × 구조축 닫힘 역발견 — 5대 도메인 단일 조합 로터", "domains": list(domain_programs.keys())}, ensure_ascii=False), now_ts),
+                (master_id, json.dumps({"principle": "호출자가 제공한 도메인별 유한 후보 연산자와 구조축 기준 안에서의 조합 선택 — 생성 기전/단위 분화의 발견을 뜻하지 않음", "discovery_scope": "caller_supplied_basis_selection_only", "domains": list(domain_programs.keys())}, ensure_ascii=False), now_ts),
             )
             edges_to_add = []
             for d_cid, d_pl in domain_programs.items():
@@ -10018,7 +10085,9 @@ class CompositionalScaleRotor:
 
         return {
             "status": "ok",
-            "universal_engine": "CompositionalScaleRotor.discover_operator_chain",
+            "universal_engine": "CompositionalScaleRotor.discover_operator_chain (legacy name; basis-constrained selection)",
+            "discovery_scope": "caller_supplied_domain_bases_and_targets_only",
+            "claim_boundary": "This run selects among predefined operators and criteria; it does not discover a universal unit system or domain-generating laws.",
             "domain_1_number_positional_carry": {
                 "basis_elements": 10,
                 "target_17digit": str(target_huge),
@@ -10028,14 +10097,14 @@ class CompositionalScaleRotor:
                 "sample_ops": num_res["program_operators"][:5] + ["..."] + num_res["program_operators"][-3:],
             },
             "domain_2_code_logic_ast": {
-                "synthesized_program": code_res["program_operators"],
+                "selected_program": code_res["program_operators"],
                 "unseen_x_1e12_exact_match": bool(exec_val == unseen_expected),
                 "real_workspace_ast_operator_diff": ast_structural_diff,
                 "all_axes_closed": code_res["all_axes_closed"],
             },
             "domain_3_real_video_optics_spacetime": {
                 "video": "nature_env/forest_river_clip.mp4",
-                "discovered_executable_program": vis_res["program_operators"],
+                "selected_from_predefined_basis": vis_res["program_operators"],
                 "steps": vis_res["steps"],
                 "all_axes_closed": vis_res["all_axes_closed"],
                 "cross_video_s4_light_transfer": {
@@ -10051,7 +10120,7 @@ class CompositionalScaleRotor:
                 "exact_zero_error": bool(lang_res["final_state"] == target_phrase),
             },
             "domain_5_physics_law_order": {
-                "discovered_law_program": phys_res["program_operators"],
+                "selected_from_predefined_basis": phys_res["program_operators"],
                 "steps": phys_res["steps"],
                 "all_axes_closed": phys_res["all_axes_closed"],
             },
@@ -10062,21 +10131,22 @@ class CompositionalScaleRotor:
 
 
 # =============================================================================
-# ACTIVE INTERVENTION REFLUX LEARNER (ONE SINGLE PLASTIC COUPLING ENGINE)
-# Digits(1,2,3,5 -> 1235) | Real Video 4x4 Tiles | Language Order | Physics Units
-# ZERO fixed L1/L2/L3 sliders — learns purely via Active Intervention + External Reflux!
+# LEGACY PERMUTATION SEARCH
+# The bundled benchmark supplied its targets and feedback and is blocked from being
+# recorded as causal learning or cross-domain transfer.
 # =============================================================================
 
 class ActiveInterventionRefluxLearner:
     """
-    고정 슬라이더(L1/L2/L3)와 사전 정답을 전부 제거하고,
-    오직 [기저 구성요소 + 능동적 배치/개입 → 외부 현실 관측 피드백 환류 → 가소적 결합행렬 W 학습]
-    단 하나의 동일한 원리로:
+    Legacy assignment-search helper. The bundled cross-domain benchmark is disabled because
+    its targets and reward functions were developer supplied; it did not establish causal
+    learning or transferable knowledge. The helper only changes preferences for a supplied task.
+
+    The removed benchmark had claimed to learn:
       1) 숫자 자릿수 ({1,2,3,5} → 1235)
       2) 실사 영상 4x4 공간/색채 타일 재조립 (forest_river_clip.mp4)
       3) 실제 언어 어순 (실사 강물 이미지에 대한 CLIP 시각-언어 교차 환류)
       4) 물리 단위 법칙 ({m,a} → F=m^1*a^1, {d,t} → v=d^1*t^-1)
-    네 영역 전체를 똑같은 1개 학습 엔진으로 체득한다.
     """
 
     @staticmethod
@@ -10089,12 +10159,12 @@ class ActiveInterventionRefluxLearner:
         seed: int = 42,
     ) -> Dict[str, Any]:
         """
-        단일 가소적 결합행렬 W[n_slots, n_elements] (초기값 0 — 백지 상태):
+        Caller-scored assignment search with a trainable preference matrix W:
           - 매 스텝 엘리시아가 W에서 능동적으로 배치(perm)를 선택·개입한다.
           - 외부 환경 env_observe_fn(perm)은 정답을 알려주지 않고,
             오직 (global_score, slot_feedback_or_None) 환류 신호만 돌려준다.
-          - 환류 신호가 긍정이면 해당 (slot, element) 결합을 강화하고,
-            부정이면 약화시켜 스스로 인과적 배치 질서를 체득한다.
+          - Reward changes assignment preferences. This alone is not evidence that causal
+            structure or a transferable law was learned.
         """
         rng = np.random.default_rng(seed)
         W = np.zeros((n_slots, n_elements), dtype=np.float32)
@@ -10213,174 +10283,12 @@ class ActiveInterventionRefluxLearner:
         db_path: str,
         binary_fabric: Optional[Any] = None,
     ) -> Dict[str, Any]:
-        """
-        단 하나의 learn_by_active_intervention 엔진으로 4개 현실 영역을 모두 백지(W=0)에서 체득:
-          1) 숫자 자릿수: 기저 {1, 2, 3, 5} → 능동 개입·환류로 '1235' 체득
-          2) 실사 영상 4x4 공간 타일: forest_river_clip.mp4 16조각 셔플 → 능동 개입·환류로 원상 복원
-          3) 실제 언어 어순: 셔플된 단어 5개 → 실사 강물 이미지 CLIP 시각-언어 환류로 어순 체득
-          4) 물리 단위 법칙: {m, a} / {d, t} 지수 [-1, 0, +1, +2] → 실측 물리 데이터 환류로 F=m^1*a^1, v=d^1*t^-1 체득
-        """
-        import cv2 as _cv
-        import sqlite3 as _sql
-        import torch
-        import torch.nn.functional as F
-        from PIL import Image
-        from L1_causal_core.memory_vmem.vmem_and_web import BinaryScaleNeuralFabric
-
-        t0 = time.perf_counter()
-        ws = Path(ws_root)
-        out_dir = ws / "data" / "open_sandbox" / "active_reflux_learning"
-        out_dir.mkdir(parents=True, exist_ok=True)
-
-        # === DOMAIN 1: DIGITS {1, 2, 3, 5} -> DISCOVER POSITIONAL ORDER '1235' ===
-        digits = [5, 3, 2, 1]  # intentionally scrambled base elements!
-        target_digits = [1, 2, 3, 5]
-
-        def _env_digits(perm: List[int]) -> Tuple[float, np.ndarray]:
-            placed = [digits[e] for e in perm]
-            # Reflux gives ONLY per-slot proximity (never reveals the target digit!)
-            fb = np.array([1.0 - abs(placed[s] - target_digits[s]) / 9.0 for s in range(4)], dtype=np.float32)
-            exact = float(np.mean([1.0 if placed[s] == target_digits[s] else fb[s] * 0.6 for s in range(4)]))
-            return exact, fb
-
-        res_num = cls.learn_by_active_intervention(4, 4, _env_digits, unique_assignment=True, max_steps=60, seed=11)
-        res_num["initial_number"] = "".join(str(digits[e]) for e in res_num["initial_attempt"])
-        res_num["learned_number"] = "".join(str(digits[e]) for e in res_num["learned_assignment"])
-
-        # === DOMAIN 2: REAL VIDEO FRAME 4x4 (16 TILES) SPATIAL-COLOR REASSEMBLY ===
-        vp = ws / "data" / "open_sandbox" / "youtube_multimodal" / "nature_env" / "forest_river_clip.mp4"
-        cap = _cv.VideoCapture(str(vp))
-        cap.set(_cv.CAP_PROP_POS_FRAMES, int((cap.get(_cv.CAP_PROP_FRAME_COUNT) or 80) * 0.45))
-        _, b_raw = cap.read()
-        cap.release()
-        real_img = _cv.resize(_cv.cvtColor(b_raw, _cv.COLOR_BGR2RGB), (192, 128), interpolation=_cv.INTER_AREA)
-        th, tw = 128 // 4, 192 // 4
-        gt_tiles = [real_img[r * th : (r + 1) * th, c * tw : (c + 1) * tw] for r in range(4) for c in range(4)]
-        rng_shuf = np.random.default_rng(7)
-        shuf_order = rng_shuf.permutation(16).tolist()
-        base_tiles = [gt_tiles[i] for i in shuf_order]
-
-        def _stitch(perm: List[int]) -> np.ndarray:
-            canvas = np.zeros_like(real_img)
-            for s, e in enumerate(perm):
-                r, c = divmod(s, 4)
-                canvas[r * th : (r + 1) * th, c * tw : (c + 1) * tw] = base_tiles[e]
-            return canvas
-
-        def _env_vision(perm: List[int]) -> Tuple[float, np.ndarray]:
-            fb = np.zeros(16, dtype=np.float32)
-            for s, e in enumerate(perm):
-                mae = float(np.mean(np.abs(base_tiles[e].astype(np.float32) - gt_tiles[s].astype(np.float32)))) / 255.0
-                fb[s] = max(0.0, 1.0 - mae * 2.5)
-            exact_hits = sum(1 for s, e in enumerate(perm) if shuf_order[e] == s)
-            return float(exact_hits / 16.0 if exact_hits == 16 else np.mean(fb) * 0.95), fb
-
-        res_vis = cls.learn_by_active_intervention(16, 16, _env_vision, unique_assignment=True, max_steps=160, seed=22)
-        img_init = _stitch(res_vis["initial_attempt"])
-        img_learned = _stitch(res_vis["learned_assignment"])
-        _cv.imwrite(str(out_dir / "vision_initial_shuffled.png"), _cv.cvtColor(img_init, _cv.COLOR_RGB2BGR))
-        _cv.imwrite(str(out_dir / "vision_learned_reassembled.png"), _cv.cvtColor(img_learned, _cv.COLOR_RGB2BGR))
-        res_vis["exact_tiles_matched"] = f"{sum(1 for s, e in enumerate(res_vis['learned_assignment']) if shuf_order[e] == s)}/16"
-        res_vis["saved_images"] = [str(out_dir / "vision_initial_shuffled.png"), str(out_dir / "vision_learned_reassembled.png")]
-
-        # === DOMAIN 3: REAL LANGUAGE WORD ORDER VIA REAL CLIP IMAGE-TO-TEXT GLOBAL REFLUX ===
-        dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        clip_proc, clip_mdl = ScaleRotorPredictiveNeuralField._load_clip_vit_b32("cuda" if dev.type == "cuda" else "cpu")
-
-        @torch.no_grad()
-        def _clip_img(im: np.ndarray) -> np.ndarray:
-            inp = clip_proc(images=Image.fromarray(im), return_tensors="pt")
-            if dev.type == "cuda":
-                inp = {k: v.to(dev, dtype=torch.float16) if v.is_floating_point() else v.to(dev) for k, v in inp.items()}
-            return F.normalize(clip_mdl.get_image_features(**inp).float(), dim=-1).squeeze(0).cpu().numpy()
-
-        @torch.no_grad()
-        def _clip_txt1(text: str) -> np.ndarray:
-            inp = clip_proc(text=[text], return_tensors="pt", padding=True)
-            if dev.type == "cuda":
-                inp = {k: v.to(dev) for k, v in inp.items()}
-            return F.normalize(clip_mdl.get_text_features(**inp).float(), dim=-1).squeeze(0).cpu().numpy()
-
-        river_img_emb = _clip_img(real_img)
-        words = ["rocks", "water", "mossy", "over", "flows"]  # scrambled!
-        clip_cache: Dict[str, float] = {}
-
-        def _env_language(perm: List[int]) -> Tuple[float, None]:
-            sent = " ".join(words[e] for e in perm)
-            if sent not in clip_cache:
-                clip_cache[sent] = float(np.dot(river_img_emb, _clip_txt1(sent)))
-            # Pure global cross-modal reflux from real river image (NO per-word cheat!)
-            return clip_cache[sent], None
-
-        res_lang = cls.learn_by_active_intervention(5, 5, _env_language, unique_assignment=True, max_steps=60, seed=33)
-        res_lang["initial_sentence"] = " ".join(words[e] for e in res_lang["initial_attempt"])
-        res_lang["learned_sentence"] = " ".join(words[e] for e in res_lang["learned_assignment"])
-
-        # === DOMAIN 4: PHYSICAL UNITS & LAWS (DISCOVER F = m^1 * a^1 AND v = d^1 * t^-1 FROM MEASUREMENTS) ===
-        exps = [-1, 0, 1, 2]
-        # Real physical measurements: (m, a, F_real = m*a)
-        meas_F = [(2.0, 3.0, 6.0), (5.0, 4.0, 20.0), (3.0, 9.8, 29.4)]
-        # Real physical measurements: (d, t, v_real = d/t)
-        meas_v = [(10.0, 2.0, 5.0), (30.0, 5.0, 6.0), (100.0, 10.0, 10.0)]
-
-        def _env_physics_F(perm: List[int]) -> Tuple[float, None]:
-            em, ea = exps[perm[0]], exps[perm[1]]
-            err = float(np.mean([abs((m ** em) * (a ** ea) - f_real) / (f_real + 1e-6) for m, a, f_real in meas_F]))
-            return max(0.0, 1.0 - min(1.0, err)), None
-
-        def _env_physics_v(perm: List[int]) -> Tuple[float, None]:
-            ed, et = exps[perm[0]], exps[perm[1]]
-            err = float(np.mean([abs((d ** ed) * (t ** et) - v_real) / (v_real + 1e-6) for d, t, v_real in meas_v]))
-            return max(0.0, 1.0 - min(1.0, err)), None
-
-        res_F = cls.learn_by_active_intervention(2, 4, _env_physics_F, unique_assignment=False, max_steps=40, seed=44)
-        res_v = cls.learn_by_active_intervention(2, 4, _env_physics_v, unique_assignment=False, max_steps=40, seed=55)
-        res_F["learned_law"] = f"F = m^({exps[res_F['learned_assignment'][0]]}) * a^({exps[res_F['learned_assignment'][1]]})"
-        res_v["learned_law"] = f"v = d^({exps[res_v['learned_assignment'][0]]}) * t^({exps[res_v['learned_assignment'][1]]})"
-
-        # Persist into SQLite + 64B VRAM
-        if binary_fabric is None:
-            binary_fabric = BinaryScaleNeuralFabric(ws_root=ws, db_path=db_path)
-            binary_fabric.mount_zero_copy_mmap_and_gpu()
-        elif binary_fabric._native_cuda is None or not binary_fabric._native_cuda.ready:
-            binary_fabric.mount_zero_copy_mmap_and_gpu()
-
-        cid = "능동개입환류학습기:숫자1235_실사4x4타일_언어어순_물리단위법칙_단일체득"
-        p_json = json.dumps({
-            "components": {
-                "rotor_id": cid,
-                "origin_source": "고정 슬라이더 제거 → 단일 가소적 결합행렬 W + 능동 개입 + 외부 관측 환류로 4개 영역 동시 체득",
-                "S0_elements": f"숫자({res_num['learned_number']}) · 실사타일({res_vis['exact_tiles_matched']}) · 언어('{res_lang['learned_sentence']}') · 물리({res_F['learned_law']}, {res_v['learned_law']})",
-                "S1_process": "정답 주입·고정 슬라이더 0개 상태에서 백지 결합행렬(W=0)로부터 능동적 개입과 외부 피드백 환류만으로 배치·공간·어순·물리 법칙을 체득.",
-                "S2_boundary_and_invariant": "숫자·시각·언어·물리 단위 모두가 [기저요소 배치 개입 → 외부 관측 환류 → 결합행렬 갱신]이라는 완전히 동일한 1개 원리로 학습됨.",
-                "S3_universal_principle": "능동적 개입과 외부 관측 피드백이 환류로 돌아올 때 비로소 연결성과 통합인과 정보가 체득된다.",
-                "domain_cues_structural": ["능동개입", "외부환류", "가소적결합", "1235", "공간재조립", "어순", "물리단위"],
-                "transfer_phase_8d": [0.99, 0.99, 0.99, 0.99, 0.99, 0.99, 0.99, 0.99],
-                "embodied_phase_8d": [0.99, 0.99, 0.99, 0.99, 0.99, 0.99, 0.99, 0.99],
-            }
-        }, ensure_ascii=False)
-        conn = _sql.connect(db_path, timeout=20.0)
-        try:
-            conn.execute(
-                "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale) "
-                "VALUES (?, 5, 'fractal_folded_rotor', ?, ?, 'M3_Executable_Law', 5) "
-                "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
-                (cid, p_json, time.time()),
-            )
-            conn.commit()
-        finally:
-            conn.close()
-        o1_u = binary_fabric.upsert_live_node_and_edges(cid, "fractal_folded_rotor", p_json, "M3_Executable_Law", 5)
-
+        """Block the legacy hand-authored benchmark from being recorded as causal learning."""
         return {
-            "status": "ok",
-            "single_plastic_engine": "ActiveInterventionRefluxLearner (0 fixed sliders, W starts at 0)",
-            "1_digits_1235_learning": res_num,
-            "2_real_video_4x4_tile_learning": res_vis,
-            "3_language_order_via_real_CLIP_reflux": res_lang,
-            "4_physics_unit_laws_learning": {"force_law": res_F, "velocity_law": res_v},
-            "o1_vram_upsert_us": round(float(o1_u.get("native_l0_vram_upsert_us", 0.0)), 1),
-            "elapsed_sec": round(time.perf_counter() - t0, 2),
+            "status": "blocked_legacy_synthetic_benchmark",
+            "reason": "Its target digit order, shuffled-tile answer, physical equations, seeded proposals, and transfer scores are developer supplied. It does not establish self-acquired cross-domain causal knowledge.",
+            "claim_boundary": "No environment interaction, persistent learning update, or success proof was run.",
+            "next_valid_evidence": "Use timestamped external observations and interventions, preserve native process/result structures, compare matched conditions, and test predictions on an unobserved episode.",
         }
 
     @classmethod

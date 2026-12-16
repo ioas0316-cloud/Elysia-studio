@@ -1996,6 +1996,113 @@ class LivingCompanionField:
             )
             edges_added += 1
 
+        # Store each observed action→process→display transition in the canonical rotor DB.
+        # Stable process rotors are reused; timestamped event rotors retain each execution.
+        import hashlib
+        from L1_causal_core.cognition_loop.concept_rotor import ConceptRotorField
+
+        rotor_db = ConceptRotorField(lazy_load=True)
+        rotor_db.begin_batch()
+        session_key = hashlib.sha256(sname.encode("utf-8")).hexdigest()[:20]
+        session_rotor_id = f"desktop_session::{session_key}"
+        if rotor_db.get_concept_lazy(session_rotor_id) is None:
+            rotor_db.define_concept(
+                concept_id=session_rotor_id,
+                kind="external_sensorimotor_session",
+                scale=0,
+                evidence={"session_name": sname, "mode": clean.get("mode"), "event_count": len(events)},
+                scale_loci={"session_time_s": [ev.get("time_s") for ev in events if ev.get("time_s") is not None]},
+            )
+
+        previous_event_id: Optional[str] = None
+        persisted_event_ids: List[str] = []
+        reused_process_ids: Set[str] = set()
+        for ev in events:
+            title = str(ev.get("window_title", "Desktop"))
+            action = str(ev.get("action", "observe"))
+            context_key = hashlib.sha256(title.encode("utf-8")).hexdigest()[:18]
+            action_key = hashlib.sha256(action.encode("utf-8")).hexdigest()[:18]
+            context_id = f"desktop_context::{context_key}"
+            process_id = f"sensorimotor_process::{action_key}"
+            event_stamp = str(ev.get("time_s", ev.get("ts", ev.get("step", 0))))
+            event_key = hashlib.sha256(f"{session_key}:{ev.get('step')}:{event_stamp}".encode("utf-8")).hexdigest()[:20]
+            event_id = f"desktop_experience::{session_key}::{event_key}"
+
+            if rotor_db.get_concept_lazy(context_id) is None:
+                rotor_db.define_concept(
+                    concept_id=context_id,
+                    kind="desktop_context_hub",
+                    scale=1,
+                    components={"session": session_rotor_id},
+                    causal_links=[(session_rotor_id, "observed_within_context", context_id)],
+                    evidence={"window_title": title},
+                    scale_loci={"window_context": {"title": title, "window_id": ev.get("window_id")}},
+                )
+
+            prior_process = rotor_db.get_concept_lazy(process_id)
+            prior_count = int((prior_process.evidence if prior_process else {}).get("observed_instances", 0))
+            process_evidence = dict(prior_process.evidence) if prior_process else {}
+            process_contexts = set(process_evidence.get("observed_contexts", []))
+            process_contexts.add(context_id)
+            process_evidence.update({
+                "action_form": action,
+                "observed_instances": prior_count + 1,
+                "observed_contexts": sorted(process_contexts),
+                "latest_session": session_rotor_id,
+                "latest_context": context_id,
+                "causal_status": "repeated process pattern; action-outcome causality remains unverified",
+            })
+            rotor_db.define_concept(
+                concept_id=process_id,
+                kind="reusable_sensorimotor_process",
+                scale=2,
+                components={f"context::{ctx.rsplit('::', 1)[-1]}": ctx for ctx in sorted(process_contexts)},
+                causal_links=[(ctx, "conditions_process", process_id) for ctx in sorted(process_contexts)],
+                evidence=process_evidence,
+                scale_loci={"action_structure": ev.get("action_relation", action)},
+            )
+
+            event_components = {"session": session_rotor_id, "context": context_id, "process": process_id}
+            if previous_event_id:
+                event_components["preceding_experience"] = previous_event_id
+            event_links = [(context_id, process_id, event_id), (process_id, "produced_observed_transition", event_id)]
+            if previous_event_id:
+                event_links.append((previous_event_id, "preceded_in_session", event_id))
+            scale_loci = {
+                "display": {
+                    "coordinate_frame": ev.get("coordinate_frame"),
+                    "before": ev.get("screen_before"),
+                    "after": ev.get("screen_after"),
+                    "motion_delta": ev.get("motion_delta"),
+                    "edge_density": ev.get("edge_density"),
+                },
+                "pointer": ev.get("pointer"),
+                "keyboard": ev.get("keyboard"),
+                "time": {"session_offset_s": ev.get("time_s"), "wall_clock_s": ev.get("ts")},
+            }
+            rotor_db.define_concept(
+                concept_id=event_id,
+                kind="sensorimotor_process_result_episode",
+                scale=3,
+                components=event_components,
+                perspectives={"observing_context": context_id, "active_process": process_id},
+                causal_links=event_links,
+                derived_from=[session_rotor_id, context_id, process_id] + ([previous_event_id] if previous_event_id else []),
+                evidence={
+                    "step": ev.get("step"),
+                    "action": action,
+                    "outcome_observed": ev.get("outcome"),
+                    "scene_cut_observed": ev.get("scene_cut"),
+                    "causal_boundary": "temporal association is recorded; intervention and causal attribution are not established by passive capture",
+                },
+                scale_loci=scale_loci,
+            )
+            persisted_event_ids.append(event_id)
+            reused_process_ids.add(process_id)
+            previous_event_id = event_id
+
+        persisted_rotor_count = rotor_db.flush_db()
+
         if f"체화:{sname}" not in self.digested_sources:
             self.digested_sources.append(f"체화:{sname}")
 
@@ -2022,6 +2129,16 @@ class LivingCompanionField:
             "traversed_edges": [f"행동 → {w} (행동→화면인과)" for w in sorted(windows_seen)[:4]],
             "learned_updates": [f"+체화세션 '{sname}' ({len(events)}스텝)"],
             "prediction_error": 0.0,
+            "process_result_rotor_graph": {
+                "status": "persisted_native_sensorimotor_trace",
+                "db_path": str(rotor_db.db_path),
+                "session_rotor": session_rotor_id,
+                "reused_process_rotors": sorted(reused_process_ids),
+                "experience_rotors": persisted_event_ids,
+                "rotor_records_written": persisted_rotor_count,
+                "native_scale_loci_preserved": ["display", "pointer", "keyboard", "time"],
+                "causal_boundary": "events are process/result records; observational co-occurrence is not causal proof",
+            },
         }
         self.save_memory()
         return self.get_state(rotor_state=None)

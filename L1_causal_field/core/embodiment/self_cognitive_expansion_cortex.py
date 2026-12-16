@@ -67,7 +67,12 @@ from core.embodiment.self_rewriting_architecture import (  # noqa: E402
     _compile_organ_callable,
     validate_organ_source,
 )
-from game_architecture_structure_observer import analyze_game_data_architecture  # noqa: E402
+try:
+    from game_architecture_structure_observer import analyze_game_data_architecture  # noqa: E402
+except ImportError:
+    # Keep unrelated media/language organs importable; this optional analyzer has no
+    # checked-in implementation, so its absence must remain visible as a boundary.
+    analyze_game_data_architecture = None  # type: ignore[assignment]
 from real_tool_organ import discover_real_tool_organs  # noqa: E402
 
 
@@ -618,11 +623,18 @@ def run_universal_expansion_cycle(
 
     # 4. Observe real world data-array structures (workspace + any extra dirs)
     world_dirs = [WORKSPACE_ROOT / "L1_causal_field" / "core", *(Path(d) for d in (extra_world_dirs or []))]
-    world_results = [
-        analyze_game_data_architecture(d, sample_ext=".py", max_walk=2000)
-        for d in world_dirs
-        if d.exists()
-    ]
+    if analyze_game_data_architecture is None:
+        world_results = [{
+            "status": "blocked_optional_observer_missing",
+            "observer": "game_architecture_structure_observer",
+            "candidate_world_dirs": [str(d) for d in world_dirs if d.exists()],
+        }]
+    else:
+        world_results = [
+            analyze_game_data_architecture(d, sample_ext=".py", max_walk=2000)
+            for d in world_dirs
+            if d.exists()
+        ]
 
     # 5. Synthesize a template-free executable Python cognitive organ from ALL lived sensory bindings
     lived_examples = _collect_lived_sensory_examples(cli_results, py_results, knowledge_results)

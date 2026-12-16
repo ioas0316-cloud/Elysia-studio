@@ -1733,6 +1733,242 @@ class ConnectedMediaCausalObserver:
             absorb_to_sphere=absorb_to_sphere,
         )
 
+    def actively_reobserve_episode(
+        self,
+        episode_id: str,
+        video_source: Path | str,
+        audio_source: Path | str,
+        utterances: Sequence[TimeAlignedUtterance],
+        *,
+        attention_budget: int = 3,
+        focus_window_s: float = 2.4,
+        max_frames: int = 48,
+        reobserve_frames: int = 9,
+        subtitle_source: Optional[Path | str] = None,
+        broad_report: Optional[ConnectedMediaEpisodeReport] = None,
+    ) -> Dict[str, Any]:
+        """Observe a real synchronized episode broadly, then actively resample its change events.
+
+        Per-channel temporal changes remain exposed as an attention field; the maximum is used
+        only to schedule scarce re-observation windows. It is not a semantic value or causal law.
+        """
+        broad = broad_report or self.observe_episode(
+            episode_id=episode_id,
+            description=episode_id,
+            video_source=video_source,
+            audio_source=audio_source,
+            utterances=utterances,
+            max_frames=max_frames,
+            absorb_to_sphere=False,
+        )
+        visual, audio, language = broad.visual_trace, broad.audio_trace, broad.language_trace
+        if visual is None or len(visual.times) < 3:
+            return {
+                "status": "blocked_broad_visual_observation",
+                "episode_id": episode_id,
+                "broad_summary": broad.summary_ko,
+                "claim_boundary": "no active re-observation without a usable full-episode visual timeline",
+            }
+
+        times = np.asarray(visual.times, dtype=np.float64)
+        channel_fields: Dict[str, np.ndarray] = {}
+
+        def _change_field(name: str, values: Optional[np.ndarray]) -> None:
+            if values is None:
+                return
+            arr = np.asarray(values, dtype=np.float64).ravel()
+            if arr.size != times.size:
+                return
+            delta = np.abs(np.diff(arr, prepend=arr[0]))
+            median = float(np.median(delta))
+            upper = float(np.percentile(delta, 90.0))
+            scale = max(upper - median, float(np.max(delta) - median), 1e-8)
+            channel_fields[name] = np.clip((delta - median) / scale, 0.0, 1.0)
+
+        _change_field("visual.motion_energy_change", visual.motion_energy)
+        _change_field("visual.acceleration_change", visual.motion_acceleration)
+        if audio is not None:
+            _change_field("audio.rms_change", audio.rms_energy)
+            _change_field("audio.onset_change", audio.onset_flux)
+            _change_field("audio.spectral_change", audio.spectral_centroid)
+        if language is not None:
+            _change_field("language.utterance_change", language.utterance_activity)
+            _change_field("language.causal_density_change", language.causal_connective_density)
+            _change_field("language.tension_change", language.narrative_tension_arc)
+        if not channel_fields:
+            return {
+                "status": "blocked_no_aligned_change_channels",
+                "episode_id": episode_id,
+                "modalities": broad.present_modalities,
+                "claim_boundary": "the available modalities could not be aligned to one timeline",
+            }
+
+        field_matrix = np.stack(list(channel_fields.values()), axis=0)
+        # Preserve the full modality/channel vector below. This envelope only chooses
+        # when to spend additional decoder work; it does not replace the field as memory.
+        pull_envelope = np.max(field_matrix, axis=0)
+        local_peaks = np.flatnonzero(
+            (pull_envelope >= np.r_[pull_envelope[0], pull_envelope[:-1]])
+            & (pull_envelope >= np.r_[pull_envelope[1:], pull_envelope[-1]])
+            & (pull_envelope > 0.0)
+        )
+        ranked = local_peaks[np.argsort(pull_envelope[local_peaks])[::-1]] if local_peaks.size else np.array([], dtype=int)
+        half_window = max(0.25, float(focus_window_s) * 0.5)
+        selected: List[int] = []
+        for idx in ranked:
+            if all(abs(float(times[idx] - times[prior])) >= focus_window_s for prior in selected):
+                selected.append(int(idx))
+            if len(selected) >= max(0, int(attention_budget)):
+                break
+
+        import cv2
+        import hashlib
+        from scipy.io import wavfile
+
+        video_path, audio_path = Path(video_source), Path(audio_source)
+        if not video_path.is_file() or not audio_path.is_file():
+            return {
+                "status": "blocked_source_reobservation_requires_local_media_files",
+                "episode_id": episode_id,
+                "selected_times_s": [round(float(times[i]), 3) for i in selected],
+                "claim_boundary": "broad traces were observed, but focused replay needs local video and audio sources",
+            }
+
+        def _sha256_file(path: Path) -> str:
+            digest = hashlib.sha256()
+            with path.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            return digest.hexdigest()
+
+        sample_rate, pcm_raw = wavfile.read(str(audio_path))
+        pcm = np.asarray(pcm_raw)
+        if np.issubdtype(pcm.dtype, np.integer):
+            info = np.iinfo(pcm.dtype)
+            pcm = pcm.astype(np.float64) / float(max(abs(info.min), info.max))
+        else:
+            pcm = pcm.astype(np.float64)
+        if pcm.ndim > 1:
+            pcm = pcm.mean(axis=1)
+        cap = cv2.VideoCapture(str(video_path))
+        if not cap.isOpened():
+            return {
+                "status": "blocked_video_reopen_failed",
+                "episode_id": episode_id,
+                "selected_times_s": [round(float(times[i]), 3) for i in selected],
+                "claim_boundary": "the source could not be reopened for focused replay",
+            }
+
+        reobservations: List[Dict[str, Any]] = []
+        try:
+            fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+            total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+            video_duration = total_frames / fps if fps > 0.0 else broad.duration_s
+            audio_duration = len(pcm) / float(sample_rate)
+            source_duration = min(video_duration, audio_duration)
+            duration = min(source_duration, broad.duration_s)
+            for order, idx in enumerate(selected, start=1):
+                center = float(times[idx])
+                start = max(0.0, center - half_window)
+                end = min(duration, center + half_window)
+                if end <= start:
+                    continue
+                sample_times = np.linspace(start, end, max(3, int(reobserve_frames)))
+                frames: List[np.ndarray] = []
+                for sample_t in sample_times:
+                    cap.set(cv2.CAP_PROP_POS_MSEC, float(sample_t * 1000.0))
+                    ok, bgr = cap.read()
+                    if ok and bgr is not None:
+                        frames.append(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+                if len(frames) < 2:
+                    continue
+
+                a0 = max(0, int(start * sample_rate))
+                a1 = min(len(pcm), max(a0 + 1, int(end * sample_rate)))
+                local_audio = pcm[a0:a1]
+                local_utterances = [
+                    TimeAlignedUtterance(
+                        t_start=max(0.0, float(u.t_start) - start),
+                        t_end=min(end - start, float(u.t_end) - start),
+                        speaker=u.speaker,
+                        text=u.text,
+                    )
+                    for u in utterances
+                    if float(u.t_end) >= start and float(u.t_start) <= end
+                ]
+                local_report = self.observe_episode(
+                    episode_id=f"{episode_id}::attention_{order}",
+                    description=episode_id,
+                    video_source=frames,
+                    video_fps=(len(frames) - 1) / max(1e-6, end - start),
+                    audio_source=(local_audio, int(sample_rate)),
+                    utterances=local_utterances,
+                    max_frames=len(frames),
+                    absorb_to_sphere=False,
+                )
+                channel_evidence = {
+                    name: round(float(values[idx]), 4)
+                    for name, values in channel_fields.items()
+                }
+                reobservations.append({
+                    "order": order,
+                    "selected_center_s": round(center, 3),
+                    "source_window_s": [round(start, 3), round(end, 3)],
+                    "selection_evidence_by_channel": channel_evidence,
+                    "aligned_utterances": [u.text for u in local_utterances],
+                    "reobserved_frame_count": len(frames),
+                    "reobserved_audio_duration_s": round(len(local_audio) / float(sample_rate), 3),
+                    "reobserved_modalities": local_report.present_modalities,
+                    "reobserved_motion_energy": [round(float(v), 5) for v in local_report.visual_trace.motion_energy] if local_report.visual_trace else [],
+                    "reobserved_audio_onset_flux": [round(float(v), 5) for v in local_report.audio_trace.onset_flux] if local_report.audio_trace else [],
+                    "reobserved_audio_rms": [round(float(v), 5) for v in local_report.audio_trace.rms_energy] if local_report.audio_trace else [],
+                    "reobserved_language_activity": [round(float(v), 5) for v in local_report.language_trace.utterance_activity] if local_report.language_trace else [],
+                    "reobserved_cross_modal_links": [
+                        {
+                            "source": f"{link.source_modality}.{link.source_channel}",
+                            "target": f"{link.target_modality}.{link.target_channel}",
+                            "lag_s": round(float(link.best_lag_seconds), 4),
+                            "measured_relation": link.relation_kind,
+                        }
+                        for link in local_report.causal_links
+                    ],
+                    "causality_claim": "candidate relation only; local re-observation is not proof of cause",
+                })
+        finally:
+            cap.release()
+
+        return {
+            "status": "active_reobservation_completed" if reobservations else "no_change_event_reobserved",
+            "episode_id": episode_id,
+            "source_video": str(video_path),
+            "source_audio": str(audio_path),
+            "source_hashes_sha256": {
+                "video": _sha256_file(video_path),
+                "audio": _sha256_file(audio_path),
+                "subtitles": _sha256_file(Path(subtitle_source))
+                if subtitle_source is not None and Path(subtitle_source).is_file() else None,
+            },
+            "broad_duration_s": round(broad.duration_s, 3),
+            "broad_modalities": broad.present_modalities,
+            "broad_cross_modal_links": len(broad.causal_links),
+            "broad_summary": broad.summary_ko,
+            "media_alignment": {
+                "video_duration_s": round(video_duration, 3),
+                "audio_duration_s": round(audio_duration, 3),
+                "broad_observation_end_s": round(float(times[-1]), 3),
+                "unobserved_media_tail_s": round(max(0.0, source_duration - broad.duration_s), 3),
+                "subtitle_cues_beyond_media_end": sum(1 for u in utterances if float(u.t_end) > source_duration),
+            },
+            "attention_field": {
+                "times_s": [round(float(t), 3) for t in times],
+                "channels": {name: [round(float(v), 4) for v in values] for name, values in channel_fields.items()},
+                "selection_envelope": [round(float(v), 4) for v in pull_envelope],
+                "selection_rule": "top separated local peaks in channel-wise temporal change field; no value/meaning label imposed",
+            },
+            "reobservations": reobservations,
+            "claim_boundary": "change-driven active sampling is implemented; semantic value, familiarity, and human-like understanding are not inferred by this cycle",
+        }
+
     # ------------------------------------------------------------------
     # CLOSED-LOOP AUTONOMOUS RE-CREATION & SELF-IMPROVEMENT (Cycle 0->1->2)
     # ------------------------------------------------------------------

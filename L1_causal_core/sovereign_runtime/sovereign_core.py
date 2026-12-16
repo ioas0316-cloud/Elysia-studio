@@ -318,11 +318,13 @@ class ElysiaSovereignCore:
           true cross-layer scale-consistency invariants rather than isolated 1-to-1 reports!
         """
         import ast as _ast
+        import hashlib as _hashlib
         import inspect as _inspect
         import textwrap as _tw
 
         self._ensure_living_organs()
         target_src_obj = source_fn if source_fn is not None else exec_fn
+        stages: List[Dict[str, Any]] = []
 
         # Layer 1: Software / Code AST Structure
         code_layer: Dict[str, Any] = {"fn_name": getattr(target_src_obj, "__name__", "anonymous"), "loop_depth": 0, "ast_nodes": 0}
@@ -331,6 +333,7 @@ class ElysiaSovereignCore:
             tree = _ast.parse(src_txt)
             code_layer["lines"] = src_txt.count("\n") + 1
             code_layer["ast_nodes"] = sum(1 for _ in _ast.walk(tree))
+            code_layer["source_sha256"] = _hashlib.sha256(src_txt.encode("utf-8")).hexdigest()
 
             def _max_loop(node: _ast.AST, depth: int = 0) -> int:
                 d = depth + 1 if isinstance(node, (_ast.For, _ast.While)) else depth
@@ -340,8 +343,10 @@ class ElysiaSovereignCore:
                 return best
 
             code_layer["loop_depth"] = _max_loop(tree, 0)
+            stages.append({"stage": "source_to_ast", "status": "observed", "ast_nodes": code_layer["ast_nodes"], "loop_depth": code_layer["loop_depth"]})
         except Exception as exc:
             code_layer["ast_note"] = f"{type(exc).__name__}"
+            stages.append({"stage": "source_to_ast", "status": "failed", "cause_type": type(exc).__name__, "cause": str(exc)})
 
         # Layer 3 (pre): Hardware / CUDA VRAM state
         try:
@@ -357,13 +362,50 @@ class ElysiaSovereignCore:
             vram_before = int(_torch.cuda.memory_allocated())
         else:
             vram_before = 0
+        stages.append({"stage": "execution_environment", "status": "observed", "device": "cuda" if has_cuda else "cpu", "vram_before_bytes": vram_before})
 
         # Execute the real phenomenon and time it
         t0 = time.perf_counter()
-        out_pkg = exec_fn()
-        if has_cuda:
-            _torch.cuda.synchronize()
+        stages.append({"stage": "kernel_execution", "status": "started", "callable": code_layer["fn_name"]})
+        try:
+            out_pkg = exec_fn()
+            if has_cuda:
+                _torch.cuda.synchronize()
+        except Exception as exc:
+            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+            failure = {"stage": "kernel_execution", "cause_type": type(exc).__name__, "cause": str(exc), "elapsed_ms": elapsed_ms}
+            stages.append({"stage": "kernel_execution", "status": "failed", **failure})
+            cid = f"전계층관측실패:{event_label}"
+            self._concept_field.define_concept(
+                cid,
+                scale=3,
+                kind="cross_layer_execution_failure",
+                components={
+                    "L1_source_ast": json.dumps(code_layer, ensure_ascii=False),
+                    "L2_memory": "not_reached",
+                    "L3_hardware": json.dumps({"device": "cuda" if has_cuda else "cpu", "vram_before_bytes": vram_before}, ensure_ascii=False),
+                    "L4_result": "not_produced",
+                    "failure_stage": failure["stage"],
+                    "failure_cause_type": failure["cause_type"],
+                    "failure_cause": failure["cause"],
+                    "stage_trace": json.dumps(stages, ensure_ascii=False),
+                },
+                perspectives={"failure_boundary_observed": "true"},
+                causal_links=[(cid, "source_to_execution_block", f"{failure['cause_type']}:{failure['cause']}")],
+            )
+            return {
+                "status": "failed",
+                "concept_id": cid,
+                "blocked_stage": failure["stage"],
+                "failure": failure,
+                "observation_stages": stages,
+                "L1_code_ast": code_layer,
+                "L2_memory_address": {"status": "not_reached"},
+                "L3_hardware_exec": {"device": "cuda" if has_cuda else "cpu", "elapsed_ms": elapsed_ms},
+                "L4_phenomenon": {"status": "not_produced"},
+            }
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+        stages.append({"stage": "kernel_execution", "status": "completed", "elapsed_ms": elapsed_ms})
 
         vram_peak = int(_torch.cuda.max_memory_allocated()) if has_cuda else 0
         vram_delta_mb = round(max(0, vram_peak - vram_before) / (1024.0 * 1024.0), 3)
@@ -396,6 +438,12 @@ class ElysiaSovereignCore:
 
         # Layer 4: Real Phenomenal Output
         phenomenon = out_pkg.get("phenomenon", {}) if isinstance(out_pkg, dict) else {"value": str(out_pkg)[:120]}
+        process_trace = out_pkg.get("process_trace") if isinstance(out_pkg, dict) else None
+        stages.append({
+            "stage": "result_structure",
+            "status": "observed" if process_trace is not None else "summary_only",
+            "detail": "process_trace supplied by executing kernel" if process_trace is not None else "kernel returned no native intermediate/result structure",
+        })
 
         hw_layer = {
             "device": "cuda" if (mem_layer["storage_tier"] == "VRAM_CUDA") else "cpu",
@@ -421,8 +469,10 @@ class ElysiaSovereignCore:
                 "L3_hw_elapsed_ms": str(hw_layer["elapsed_ms"]),
                 "L3_hw_vram_delta_mb": str(hw_layer["vram_peak_delta_mb"]),
                 "L4_phenomenon": json.dumps(phenomenon, ensure_ascii=False)[:180],
+                "process_trace": json.dumps(process_trace, ensure_ascii=False) if process_trace is not None else "unavailable",
+                "stage_trace": json.dumps(stages, ensure_ascii=False),
             },
-            perspectives={"unified_4layer_trace": "true"},
+            perspectives={"unified_4layer_trace": "true", "native_process_trace": str(process_trace is not None).lower()},
             causal_links=[
                 (cid, "L1_code_to_L2_memory", f"tier:{mem_layer['storage_tier']}"),
                 (cid, "L2_memory_to_L3_hw", f"device:{hw_layer['device']}"),
@@ -431,11 +481,14 @@ class ElysiaSovereignCore:
         )
 
         return {
+            "status": "observed",
             "concept_id": cid,
             "L1_code_ast": code_layer,
             "L2_memory_address": mem_layer,
             "L3_hardware_exec": hw_layer,
             "L4_phenomenon": phenomenon,
+            "process_trace": process_trace,
+            "observation_stages": stages,
         }
 
     def run_cross_layer_scale_consistency_audit(self) -> Dict[str, Any]:
@@ -448,6 +501,8 @@ class ElysiaSovereignCore:
         Directly extracts what stays INVARIANT (Scale-Consistent Phenomenon) vs what transforms!
         """
         import torch as _torch
+        import hashlib as _hashlib
+        import sqlite3 as _sql3
         from PIL import Image as _PILImage
         from L1_causal_core.cognition_loop.concept_rotor import HypersphereRubikVMem
 
@@ -457,7 +512,10 @@ class ElysiaSovereignCore:
         img_cands = list((ROOT_DIR / "data").rglob("dead_tree_trunk_arm_2k.jpg")) or list((ROOT_DIR / "data").rglob("*.jpg"))
         img_p = img_cands[0]
         with _PILImage.open(img_p) as im:
-            rgb_np = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
+            rgb_u8_np = np.asarray(im.convert("RGB"), dtype=np.uint8)
+        rgb_np = rgb_u8_np.astype(np.float32) / 255.0
+        image_sha256 = _hashlib.sha256(img_p.read_bytes()).hexdigest()
+        decoded_rgb_sha256 = _hashlib.sha256(rgb_u8_np.tobytes(order="C")).hexdigest()
 
         def _gfx_cpu_loop() -> Dict[str, Any]:
             # Explicit row-by-row Python loop over real 2K pixels (AST loop_depth = 1)
@@ -471,6 +529,14 @@ class ElysiaSovereignCore:
                 row_edges.append(float(np.abs(np.diff(lum_r)).mean()))
             return {
                 "buffer": rgb_np,
+                "process_trace": {
+                    "source_asset": str(img_p.relative_to(ROOT_DIR)),
+                    "source_sha256": image_sha256,
+                    "observed_scale": "image_rows",
+                    "row_luminance": row_lums,
+                    "row_horizontal_edge": row_edges,
+                    "row_order": "top_to_bottom",
+                },
                 "phenomenon": {
                     "image": img_p.name,
                     "resolution": f"{w}x{h}",
@@ -486,8 +552,18 @@ class ElysiaSovereignCore:
             w_vec = _torch.tensor([0.2126, 0.7152, 0.0722], dtype=_torch.float32, device=dev)
             lum = _torch.tensordot(t_rgb, w_vec, dims=([-1], [0]))
             h_edge = _torch.abs(lum[:, 1:] - lum[:, :-1]).mean()
+            row_lums = lum.mean(dim=1).detach().cpu().tolist()
+            row_edges = _torch.abs(lum[:, 1:] - lum[:, :-1]).mean(dim=1).detach().cpu().tolist()
             return {
                 "buffer": t_rgb,
+                "process_trace": {
+                    "source_asset": str(img_p.relative_to(ROOT_DIR)),
+                    "source_sha256": image_sha256,
+                    "observed_scale": "image_rows",
+                    "row_luminance": row_lums,
+                    "row_horizontal_edge": row_edges,
+                    "row_order": "top_to_bottom",
+                },
                 "phenomenon": {
                     "image": img_p.name,
                     "resolution": f"{rgb_np.shape[1]}x{rgb_np.shape[0]}",
@@ -498,6 +574,13 @@ class ElysiaSovereignCore:
 
         obs_gfx_cpu = self.observe_cross_layer_phenomenon("그래픽2K_CPU루프", _gfx_cpu_loop)
         obs_gfx_gpu = self.observe_cross_layer_phenomenon("그래픽2K_CUDA연속장", _gfx_cuda_field)
+        if obs_gfx_cpu.get("status") != "observed" or obs_gfx_gpu.get("status") != "observed":
+            return {
+                "status": "blocked",
+                "blocked_stage": "graphics_cpu_or_cuda_execution",
+                "failure_traces": {"cpu": obs_gfx_cpu, "cuda": obs_gfx_gpu},
+                "later_stages": "not_started",
+            }
         gfx_lum_residual = abs(
             obs_gfx_cpu["L4_phenomenon"]["mean_luminance"] - obs_gfx_gpu["L4_phenomenon"]["mean_luminance"]
         )
@@ -505,6 +588,204 @@ class ElysiaSovereignCore:
             obs_gfx_cpu["L3_hardware_exec"]["elapsed_ms"] / max(1e-3, obs_gfx_gpu["L3_hardware_exec"]["elapsed_ms"]),
             2,
         )
+        cpu_trace = obs_gfx_cpu.get("process_trace") or {}
+        gpu_trace = obs_gfx_gpu.get("process_trace") or {}
+        cpu_row_lum = np.asarray(cpu_trace.get("row_luminance", []), dtype=np.float64)
+        gpu_row_lum = np.asarray(gpu_trace.get("row_luminance", []), dtype=np.float64)
+        cpu_row_edge = np.asarray(cpu_trace.get("row_horizontal_edge", []), dtype=np.float64)
+        gpu_row_edge = np.asarray(gpu_trace.get("row_horizontal_edge", []), dtype=np.float64)
+        profiles_aligned = (
+            cpu_row_lum.shape == gpu_row_lum.shape
+            and cpu_row_edge.shape == gpu_row_edge.shape
+            and cpu_row_lum.size > 0
+            and np.array_equal(cpu_row_lum, gpu_row_lum)
+            and np.array_equal(cpu_row_edge, gpu_row_edge)
+        )
+        profile_different_rows: List[int] = []
+        max_row_luminance_delta = 0.0
+        max_row_edge_delta = 0.0
+        if cpu_row_lum.shape == gpu_row_lum.shape and cpu_row_edge.shape == gpu_row_edge.shape:
+            for row_idx in range(cpu_row_lum.size):
+                lum_delta = float(cpu_row_lum[row_idx] - gpu_row_lum[row_idx])
+                edge_delta = float(cpu_row_edge[row_idx] - gpu_row_edge[row_idx])
+                max_row_luminance_delta = max(max_row_luminance_delta, abs(lum_delta))
+                max_row_edge_delta = max(max_row_edge_delta, abs(edge_delta))
+                if lum_delta != 0.0 or edge_delta != 0.0:
+                    profile_different_rows.append(row_idx)
+        gfx_profile_comparison = {
+            "scale": "image_rows",
+            "cpu_rows": int(cpu_row_lum.size),
+            "gpu_rows": int(gpu_row_lum.size),
+            "exactly_aligned": profiles_aligned,
+            "different_row_indices": profile_different_rows,
+            "max_abs_luminance_difference": max_row_luminance_delta,
+            "max_abs_horizontal_edge_difference": max_row_edge_delta,
+        }
+
+        # --- Experiment 1B: Actual reversible RGB component modulation/demodulation ---
+        def _rct_cpu_roundtrip() -> Dict[str, Any]:
+            samples = rgb_u8_np.astype(np.int32)
+            i0, i1, i2 = samples[..., 0], samples[..., 1], samples[..., 2]
+            y0 = np.floor_divide(i0 + 2 * i1 + i2, 4)
+            y1 = i2 - i1
+            y2 = i0 - i1
+            restored_i1 = y0 - np.floor_divide(y2 + y1, 4)
+            restored_i0 = y2 + restored_i1
+            restored_i2 = y1 + restored_i1
+            restored = np.stack((restored_i0, restored_i1, restored_i2), axis=-1).astype(np.uint8)
+            different_pixels = np.any(restored != rgb_u8_np, axis=-1)
+            components = {"Y0": y0, "Y1": y1, "Y2": y2}
+            component_trace = {
+                name: {
+                    "shape": list(value.shape),
+                    "dtype": str(value.dtype),
+                    "minimum": int(value.min()),
+                    "maximum": int(value.max()),
+                    "sha256": _hashlib.sha256(np.ascontiguousarray(value).tobytes()).hexdigest(),
+                }
+                for name, value in components.items()
+            }
+            restored_sha = _hashlib.sha256(restored.tobytes(order="C")).hexdigest()
+            return {
+                "buffer": restored,
+                "process_trace": {
+                    "protocol": "ITU-T T.800 Annex G.2 reversible component transform",
+                    "purpose": "separate component relations while preserving decoded source samples",
+                    "source_asset": str(img_p.relative_to(ROOT_DIR)),
+                    "compressed_asset_sha256": image_sha256,
+                    "decoded_rgb_sha256": decoded_rgb_sha256,
+                    "scale": {"shape_hwc": list(rgb_u8_np.shape), "row_order": "top_to_bottom", "pixel_order": "left_to_right", "sample_dtype": "uint8"},
+                    "forward_gate": {
+                        "direction": "RGB -> Y0,Y1,Y2",
+                        "relations": [
+                            "Y0=floor((I0+2*I1+I2)/4)",
+                            "Y1=I2-I1",
+                            "Y2=I0-I1",
+                        ],
+                        "components": component_trace,
+                    },
+                    "inverse_gate": {
+                        "direction": "Y0,Y1,Y2 -> RGB",
+                        "relations": [
+                            "I1=Y0-floor((Y2+Y1)/4)",
+                            "I0=Y2+I1",
+                            "I2=Y1+I1",
+                        ],
+                        "reconstructed_rgb_sha256": restored_sha,
+                    },
+                    "comparison": {
+                        "source_sample_count": int(rgb_u8_np.size),
+                        "changed_pixel_count": int(np.count_nonzero(different_pixels)),
+                        "exact_sample_roundtrip": bool(np.array_equal(restored, rgb_u8_np)),
+                    },
+                },
+                "phenomenon": {
+                    "image": img_p.name,
+                    "resolution": f"{rgb_u8_np.shape[1]}x{rgb_u8_np.shape[0]}",
+                    "decoded_rgb_sample_count": int(rgb_u8_np.size),
+                    "changed_pixel_count": int(np.count_nonzero(different_pixels)),
+                    "exact_sample_roundtrip": bool(np.array_equal(restored, rgb_u8_np)),
+                },
+            }
+
+        def _rct_cuda_roundtrip() -> Dict[str, Any]:
+            dev = "cuda" if _torch.cuda.is_available() else "cpu"
+            samples = _torch.from_numpy(rgb_u8_np.astype(np.int32)).to(dev).contiguous()
+            i0, i1, i2 = samples.unbind(dim=-1)
+            y0 = _torch.div(i0 + 2 * i1 + i2, 4, rounding_mode="floor")
+            y1 = i2 - i1
+            y2 = i0 - i1
+            restored_i1 = y0 - _torch.div(y2 + y1, 4, rounding_mode="floor")
+            restored_i0 = y2 + restored_i1
+            restored_i2 = y1 + restored_i1
+            restored = _torch.stack((restored_i0, restored_i1, restored_i2), dim=-1).to(_torch.uint8).contiguous()
+            changed_pixels = _torch.any(restored.to(_torch.int32) != samples, dim=-1)
+
+            def _tensor_component_trace(value: _torch.Tensor) -> Dict[str, Any]:
+                host = value.detach().cpu().contiguous().numpy()
+                return {
+                    "shape": list(value.shape),
+                    "dtype": str(value.dtype),
+                    "minimum": int(value.min().item()),
+                    "maximum": int(value.max().item()),
+                    "sha256": _hashlib.sha256(host.tobytes()).hexdigest(),
+                }
+
+            component_trace = {
+                "Y0": _tensor_component_trace(y0),
+                "Y1": _tensor_component_trace(y1),
+                "Y2": _tensor_component_trace(y2),
+            }
+            restored_host = restored.detach().cpu().contiguous().numpy()
+            restored_sha = _hashlib.sha256(restored_host.tobytes()).hexdigest()
+            changed_count = int(changed_pixels.sum().item())
+            return {
+                "buffer": restored,
+                "process_trace": {
+                    "protocol": "ITU-T T.800 Annex G.2 reversible component transform",
+                    "purpose": "separate component relations while preserving decoded source samples",
+                    "source_asset": str(img_p.relative_to(ROOT_DIR)),
+                    "compressed_asset_sha256": image_sha256,
+                    "decoded_rgb_sha256": decoded_rgb_sha256,
+                    "scale": {"shape_hwc": list(rgb_u8_np.shape), "row_order": "top_to_bottom", "pixel_order": "left_to_right", "sample_dtype": "uint8"},
+                    "forward_gate": {
+                        "direction": "RGB -> Y0,Y1,Y2",
+                        "relations": [
+                            "Y0=floor((I0+2*I1+I2)/4)",
+                            "Y1=I2-I1",
+                            "Y2=I0-I1",
+                        ],
+                        "components": component_trace,
+                    },
+                    "inverse_gate": {
+                        "direction": "Y0,Y1,Y2 -> RGB",
+                        "relations": [
+                            "I1=Y0-floor((Y2+Y1)/4)",
+                            "I0=Y2+I1",
+                            "I2=Y1+I1",
+                        ],
+                        "reconstructed_rgb_sha256": restored_sha,
+                    },
+                    "comparison": {
+                        "source_sample_count": int(rgb_u8_np.size),
+                        "changed_pixel_count": changed_count,
+                        "exact_sample_roundtrip": changed_count == 0 and restored_sha == decoded_rgb_sha256,
+                    },
+                },
+                "phenomenon": {
+                    "image": img_p.name,
+                    "resolution": f"{rgb_u8_np.shape[1]}x{rgb_u8_np.shape[0]}",
+                    "device": dev,
+                    "decoded_rgb_sample_count": int(rgb_u8_np.size),
+                    "changed_pixel_count": changed_count,
+                    "exact_sample_roundtrip": changed_count == 0 and restored_sha == decoded_rgb_sha256,
+                },
+            }
+
+        obs_rct_cpu = self.observe_cross_layer_phenomenon("그래픽2K_RCT_정방향역방향_CPU", _rct_cpu_roundtrip)
+        obs_rct_gpu = self.observe_cross_layer_phenomenon("그래픽2K_RCT_정방향역방향_GPU", _rct_cuda_roundtrip)
+        if obs_rct_cpu.get("status") != "observed" or obs_rct_gpu.get("status") != "observed":
+            return {
+                "status": "blocked",
+                "blocked_stage": "rct_modulation_or_demodulation",
+                "completed_graphics_experiment": {"cpu_loop": obs_gfx_cpu, "cuda_field": obs_gfx_gpu},
+                "failure_traces": {"rct_cpu": obs_rct_cpu, "rct_gpu": obs_rct_gpu},
+            }
+        rct_cpu_trace = obs_rct_cpu.get("process_trace") or {}
+        rct_gpu_trace = obs_rct_gpu.get("process_trace") or {}
+        rct_cpu_components = (rct_cpu_trace.get("forward_gate") or {}).get("components") or {}
+        rct_gpu_components = (rct_gpu_trace.get("forward_gate") or {}).get("components") or {}
+        rct_comparison = {
+            "protocol": "ITU-T T.800 Annex G.2 RCT",
+            "source_decoded_rgb_matches": rct_cpu_trace.get("decoded_rgb_sha256") == rct_gpu_trace.get("decoded_rgb_sha256"),
+            "cpu_roundtrip_exact": (rct_cpu_trace.get("comparison") or {}).get("exact_sample_roundtrip"),
+            "gpu_roundtrip_exact": (rct_gpu_trace.get("comparison") or {}).get("exact_sample_roundtrip"),
+            "cpu_gpu_forward_components_match": {
+                name: rct_cpu_components.get(name, {}).get("sha256") == rct_gpu_components.get(name, {}).get("sha256")
+                for name in ("Y0", "Y1", "Y2")
+            },
+            "cpu_gpu_reconstructed_rgb_matches": (rct_cpu_trace.get("inverse_gate") or {}).get("reconstructed_rgb_sha256") == (rct_gpu_trace.get("inverse_gate") or {}).get("reconstructed_rgb_sha256"),
+        }
 
         # --- Experiment 2: Real 135,507-Concept Universe (Full Unfolded Scan vs S4->S3 CSR Folded mmap) ---
         cf = self._concept_field
@@ -521,8 +802,28 @@ class ElysiaSovereignCore:
             top_i = np.argpartition(scores, -5)[-5:]
             top_i = top_i[np.argsort(scores[top_i])[::-1]]
             top_slots = [int(cf._vmem.slot_id_mmap[int(i)]) for i in top_i]
+            placeholders = ",".join("?" for _ in top_slots)
+            with _sql3.connect(str(cf._vmem.db_path)) as conn:
+                rows = conn.execute(
+                    f"SELECT slot_id, concept_id, s4_shell, s3_shell FROM vmem_slots WHERE slot_id IN ({placeholders})",
+                    top_slots,
+                ).fetchall()
+            concept_by_slot = {int(slot): {"concept_id": str(cid), "s4_shell": int(s4), "s3_shell": int(s3)} for slot, cid, s4, s3 in rows}
+            ranked_candidates = [
+                {"rank": rank, "slot_id": slot, **concept_by_slot.get(slot, {"concept_id": None}), "resonance": float(scores[int(idx)])}
+                for rank, (idx, slot) in enumerate(zip(top_i, top_slots), start=1)
+            ]
             return {
                 "buffer": full_mat,
+                "process_trace": {
+                    "query_concept": chem_obj.concept_id,
+                    "query_rotor": q_chem.tolist(),
+                    "retrieval_path": "unfolded_full_scan",
+                    "rows_visited": int(full_mat.shape[0]),
+                    "ranked_candidates": ranked_candidates,
+                    "candidate_shells": [{"concept_id": c["concept_id"], "s4_shell": c.get("s4_shell"), "s3_shell": c.get("s3_shell")} for c in ranked_candidates],
+                    "candidate_identity_source": "vmem_slots.slot_id -> concept_id",
+                },
                 "phenomenon": {
                     "rows_touched": int(full_mat.shape[0]),
                     "top_score": round(float(scores[top_i[0]]), 4),
@@ -535,6 +836,17 @@ class ElysiaSovereignCore:
             res = cf._vmem.query_face(q_chem, face="all", top_s4=2, top_s3=4, top_k=5)
             return {
                 "buffer": cf._vmem.leaf_mmap,
+                "process_trace": {
+                    "query_concept": chem_obj.concept_id,
+                    "query_rotor": q_chem.tolist(),
+                    "retrieval_path": "s4_s3_folded_mmap",
+                    "selected_face": res.get("face"),
+                    "total_rows": res.get("total_items"),
+                    "rows_visited": res.get("scanned_leaves"),
+                    "selection_trace": res.get("selection_trace"),
+                    "ranked_candidates": res.get("hits", []),
+                    "candidate_identity_source": "query_face lazy concept hydration",
+                },
                 "phenomenon": {
                     "rows_touched": int(res.get("scanned_leaves", 0)),
                     "zero_copy_fold_pct": res.get("zero_copy_fold_pct"),
@@ -545,6 +857,17 @@ class ElysiaSovereignCore:
 
         obs_mem_full = self.observe_cross_layer_phenomenon("개념장135K_전체스캔", _vmem_unfolded_full_scan)
         obs_mem_fold = self.observe_cross_layer_phenomenon("개념장135K_S4S3폴딩", _vmem_s4_s3_folded)
+        if obs_mem_full.get("status") != "observed" or obs_mem_fold.get("status") != "observed":
+            return {
+                "status": "blocked",
+                "blocked_stage": "memory_scan_or_folded_query",
+                "completed_graphics_experiment": {
+                    "cpu_loop": obs_gfx_cpu,
+                    "cuda_field": obs_gfx_gpu,
+                    "row_process_result_comparison": gfx_profile_comparison,
+                },
+                "failure_traces": {"unfolded": obs_mem_full, "folded": obs_mem_fold},
+            }
         mem_speedup = round(
             obs_mem_full["L3_hardware_exec"]["elapsed_ms"] / max(1e-3, obs_mem_fold["L3_hardware_exec"]["elapsed_ms"]),
             2,
@@ -553,19 +876,86 @@ class ElysiaSovereignCore:
         # Structural contrast of the 4-layer ConceptRotors themselves!
         ct_gfx = cf.contrast(obs_gfx_cpu["concept_id"], obs_gfx_gpu["concept_id"], register=False)
         ct_mem = cf.contrast(obs_mem_full["concept_id"], obs_mem_fold["concept_id"], register=False)
+        full_candidates = (obs_mem_full.get("process_trace") or {}).get("ranked_candidates", [])
+        folded_candidates = (obs_mem_fold.get("process_trace") or {}).get("ranked_candidates", [])
+        full_candidate_ids = [row.get("concept_id") for row in full_candidates if row.get("concept_id")]
+        folded_candidate_ids = [row.get("concept_id") for row in folded_candidates if row.get("concept_id")]
+        full_candidate_set = set(full_candidate_ids)
+        folded_candidate_set = set(folded_candidate_ids)
+        selected_s3 = {
+            int(row["shell"])
+            for row in (((obs_mem_fold.get("process_trace") or {}).get("selection_trace") or {}).get("selected_s3_shells") or [])
+        }
+        full_candidate_shells = (obs_mem_full.get("process_trace") or {}).get("candidate_shells", [])
+        vmem_candidate_comparison = {
+            "query_concept": (obs_mem_full.get("process_trace") or {}).get("query_concept"),
+            "full_scan_ranked_ids": full_candidate_ids,
+            "folded_ranked_ids": folded_candidate_ids,
+            "shared_candidates": sorted(full_candidate_set & folded_candidate_set),
+            "full_scan_only": [cid for cid in full_candidate_ids if cid not in folded_candidate_set],
+            "folded_only": [cid for cid in folded_candidate_ids if cid not in full_candidate_set],
+            "same_ranked_candidates": full_candidate_ids == folded_candidate_ids,
+            "full_candidate_shell_coverage": [
+                {**row, "s3_selected_by_fold": row.get("s3_shell") in selected_s3 if row.get("s3_shell") is not None else None}
+                for row in full_candidate_shells
+            ],
+            "fold_selection_trace": (obs_mem_fold.get("process_trace") or {}).get("selection_trace"),
+        }
+        comparison_cid = "구조과정결과대조:실사그래픽2K_개념장135K"
+        cf.define_concept(
+            comparison_cid,
+            scale=4,
+            kind="cross_layer_process_result_comparison",
+            components={
+                "graphics_cpu_observation": obs_gfx_cpu["concept_id"],
+                "graphics_gpu_observation": obs_gfx_gpu["concept_id"],
+                "graphics_row_profile_comparison": json.dumps(gfx_profile_comparison, ensure_ascii=False),
+                "rct_cpu_observation": obs_rct_cpu["concept_id"],
+                "rct_gpu_observation": obs_rct_gpu["concept_id"],
+                "rct_bidirectional_process_comparison": json.dumps(rct_comparison, ensure_ascii=False),
+                "memory_full_scan_observation": obs_mem_full["concept_id"],
+                "memory_folded_observation": obs_mem_fold["concept_id"],
+                "memory_candidate_process_result_comparison": json.dumps(vmem_candidate_comparison, ensure_ascii=False),
+                "comparison_boundary": "Observed these source assets, kernels, index state, and query only; no general equivalence claim.",
+            },
+            perspectives={
+                "graphics_row_profiles_exactly_equal": str(profiles_aligned).lower(),
+                "rct_cpu_and_gpu_roundtrip_exact": str(bool(rct_comparison["cpu_roundtrip_exact"] and rct_comparison["gpu_roundtrip_exact"])).lower(),
+                "rct_forward_components_equal_across_devices": str(all(rct_comparison["cpu_gpu_forward_components_match"].values())).lower(),
+                "vmem_ranked_candidate_sets_equal": str(full_candidate_ids == folded_candidate_ids).lower(),
+            },
+            causal_links=[
+                (obs_gfx_cpu["concept_id"], "process_result_compared_with", obs_gfx_gpu["concept_id"]),
+                (obs_rct_cpu["concept_id"], "forward_modulates_and_inverse_demodulates_against", obs_rct_gpu["concept_id"]),
+                (obs_rct_cpu["concept_id"], "restores_source_samples", rct_cpu_trace.get("decoded_rgb_sha256", "unknown")),
+                (obs_rct_gpu["concept_id"], "restores_source_samples", rct_gpu_trace.get("decoded_rgb_sha256", "unknown")),
+                (obs_mem_full["concept_id"], "candidate_process_compared_with", obs_mem_fold["concept_id"]),
+                (comparison_cid, "graphics_row_profile_difference", obs_gfx_cpu["concept_id"]),
+                (comparison_cid, "graphics_row_profile_difference", obs_gfx_gpu["concept_id"]),
+                (comparison_cid, "memory_candidate_pruning_trace", obs_mem_fold["concept_id"]),
+            ],
+        )
 
         return {
+            "comparison_concept_id": comparison_cid,
             "experiment_1_2k_graphics": {
                 "cpu_loop": obs_gfx_cpu,
                 "cuda_field": obs_gfx_gpu,
                 "phenomenal_luminance_residual": round(gfx_lum_residual, 7),
                 "scale_consistent_phenomenon": gfx_lum_residual < 1e-4,
+                "row_process_result_comparison": gfx_profile_comparison,
                 "hardware_speedup_x": gfx_speedup,
                 "rotor_contrast_diff_axes": list(ct_gfx.get("difference_concept", {}).get("components", {}).keys()),
+            },
+            "experiment_1b_bidirectional_rct": {
+                "cpu_roundtrip": obs_rct_cpu,
+                "gpu_roundtrip": obs_rct_gpu,
+                "process_comparison": rct_comparison,
             },
             "experiment_2_135k_vmem": {
                 "unfolded_full_scan": obs_mem_full,
                 "s4_s3_folded_mmap": obs_mem_fold,
+                "candidate_process_result_comparison": vmem_candidate_comparison,
                 "hardware_speedup_x": mem_speedup,
                 "rotor_contrast_diff_axes": list(ct_mem.get("difference_concept", {}).get("components", {}).keys()),
             },
@@ -5053,80 +5443,19 @@ for j in jobs:
         }
 
     def weave_existing_pipeline(self, packet: Dict[str, Any]) -> Dict[str, Any]:
+        """Reject summary-only packets as evidence for causal structure weaving.
+
+        The former body fabricated voxel tensors, beam strengths, and rotor inputs
+        from summary percentages. Until a packet carries traceable native
+        source/process/result structures, accepting it here would claim an
+        observation that did not occur.
         """
-        Connects ALREADY EXISTING core engines into ONE continuous scale-consistent chain:
-          1. Point (점)  : InformationVoxel inside existing `CausalField`
-          2. Line  (선)  : ConnectivityBeam (`link_voxels` + `CausalField.step`)
-          3. Plane -> Spacetime Cube -> Sphere Rotor (면·시공간·로터):
-             existing `UnifiedScaleRotorEngine.step_t1_to_t4` + `CausalRotor` coupling
-        """
-        from core.physics.causal_field import InformationVoxel
-
-        self._ensure_living_organs()
-        self.organism_heartbeat += 1
-        vid = f"vox_{self.organism_heartbeat}"
-
-        vp = packet.get("viewport_scale") or {}
-        pt = packet.get("phase_topology") or {}
-        focus = vp.get("focus_uv") or [float(packet.get("x", 0.5)), float(packet.get("y", 0.5))]
-        scale_depth = float(vp.get("scale_depth", packet.get("scale", 1.0)))
-        pos = np.array([float(focus[0]), float(focus[1]), scale_depth], dtype=np.float32)
-
-        fold_p = float(pt.get("fold_pct", 0.33))
-        merge_p = float(pt.get("merge_pct", 0.33))
-        iso_p = float(pt.get("isolate_pct", 0.17))
-        reexp_p = float(pt.get("reexpand_pct", 0.17))
-        sig_vec = np.array([fold_p, merge_p, iso_p, reexp_p, scale_depth, float(self.organism_heartbeat % 64) / 64.0], dtype=np.float32)
-
-        # 1. Point (점): InformationVoxel in existing CausalField
-        vox = InformationVoxel(
-            id=vid,
-            content=str(packet.get("utterance") or packet.get("label") or (packet.get("media_source") or {}).get("label") or vid),
-            tensor=sig_vec,
-            position=pos,
-            scale_level=scale_depth,
-        )
-        self._causal_field.add_voxel(vox)
-
-        # 2. Line (선): Physical ConnectivityBeam weaving consecutive points in CausalField
-        beam_linked = None
-        if self._last_voxel_id is not None and self._last_voxel_id in self._causal_field.voxels:
-            self._causal_field.link_voxels(self._last_voxel_id, vid, strength=max(0.2, 1.0 - iso_p))
-            beam_linked = (self._last_voxel_id, vid)
-        self._last_voxel_id = vid
-        self._causal_field.step(dt=0.1)
-        topo = self._causal_field.get_topology()
-
-        # 3. Plane -> Cube -> Sphere Rotor: existing UnifiedScaleRotorEngine + CausalRotor
-        rotor_payload = {
-            "vision": {
-                "label": str((packet.get("media_source") or {}).get("label") or vox.content),
-                "contrast": min(1.0, iso_p + reexp_p),
-                "motion": min(1.0, reexp_p),
-                "structure": min(1.0, merge_p + fold_p),
-                "coherence": min(1.0, merge_p),
-            },
-            "language": {"text": str(packet.get("utterance") or vox.content)},
-            "noise_ratio": min(0.95, iso_p),
-        }
-        sr_state = self._scale_rotor_engine.step_t1_to_t4(rotor_payload)
-
-        # Couple resulting sphere/rotor phase back into ElysiaSovereignCore's SO(N) CausalRotor
-        self.internal_rotor.couple(0, 1, float(reexp_p - fold_p) * 0.15)
-        self.internal_rotor.couple(1, 2, float(merge_p - iso_p) * 0.15)
-
+        del packet
         return {
-            "status": "ok",
-            "heartbeat": self.organism_heartbeat,
-            "point_voxel_id": vid,
-            "line_beam_linked": beam_linked,
-            "causal_field_topology": {
-                "voxels": len(topo.get("voxels", [])),
-                "beams": len(topo.get("beams", [])),
-            },
-            "woven_frames": list((sr_state.get("frames") or {}).keys()),
-            "active_frame": sr_state.get("active_frame"),
-            "scale_rotor_cycle": sr_state.get("cycle"),
+            "status": "skipped_without_native_structure",
+            "native_structures_observed": False,
+            "structural_process_result_verified": False,
+            "reason": "summary telemetry cannot establish source-to-process-to-result structure",
         }
 
     def overlay_and_expand_prism(
@@ -5298,13 +5627,10 @@ for j in jobs:
     def introspect_own_codebase_via_existing_ast(self, target_dir: Optional[Path] = None, max_files: int = 500) -> Dict[str, Any]:
         """
         Whole-Project Persistent Self-Body Introspection:
-          Scans Elysia's ENTIRE real body (L0_substrate, L1_causal_core, L1_causal_field,
-          L3_interface_web, server.js, docs), compares against her own persistent previous
-          snapshot (`elysia_self_body_snapshot.json`), and diagnoses:
-            1. What CHANGED vs UNCHANGED (added / modified / removed / invariant files)
-            2. What is ACTUALLY CONNECTED (imported/spawned by runtime)
-            3. What is DISCONNECTED (e.g. L0 native C++/CUDA with 0 compiled DLL/PYD, orphan .py)
-            4. What is FRAGMENTED / DUPLICATED (competing engines, overlapping folder names)
+          Scans source/assets under the project roots, compares file hashes against the
+          previous snapshot, and records syntax-level structure plus static name-reference
+          candidates. Import basenames and server.js filenames do NOT prove runtime reachability,
+          duplicated behavior, or working capability; those require execution evidence.
         """
         import ast as _ast
         import hashlib as _hl
@@ -5367,14 +5693,17 @@ for j in jobs:
         modified = sorted(k for k in cur_hashes if k in prev_snap and cur_hashes[k] != prev_snap[k])
         unchanged_count = sum(1 for k in cur_hashes if k in prev_snap and cur_hashes[k] == prev_snap[k])
 
-        # 3. Real Connectivity & Fragmentation Audit across Python + server.js
+        # 3. Static reference scan across Python + server.js. Matching a module stem
+        # is only a candidate reference: it does not prove runtime reachability.
         server_spawned_py: List[str] = []
         if (ROOT_DIR / "server.js").exists():
             srv_txt = (ROOT_DIR / "server.js").read_text(encoding="utf-8", errors="ignore")
             server_spawned_py = sorted(set(_re.findall(r"[A-Za-z0-9_]+\.py", srv_txt)))
 
         imported_stems: set = set()
-        for fp in py_files[:max_files]:
+        parsed_py_files = py_files[:max_files]
+        ast_parse_failures: List[str] = []
+        for fp in parsed_py_files:
             try:
                 tree = _ast.parse(fp.read_text(encoding="utf-8", errors="ignore"))
                 for n in _ast.walk(tree):
@@ -5383,7 +5712,8 @@ for j in jobs:
                     elif isinstance(n, _ast.Import):
                         for a in n.names:
                             imported_stems.add(a.name.split(".")[-1])
-            except Exception:
+            except Exception as exc:
+                ast_parse_failures.append(f"{str(fp.relative_to(ROOT_DIR)).replace(chr(92), '/')}: {type(exc).__name__}")
                 continue
 
         connected_py = [
@@ -5397,24 +5727,72 @@ for j in jobs:
             if fp.stem not in imported_stems and fp.name not in server_spawned_py and fp.stem != "__init__"
         ]
 
-        # Detect structural fragmentation (overlapping folders & competing parallel engines)
+        # Record structural signals for human review; these are not proof of fragmentation.
         l1_core_dirs = sorted(
             d.name for d in (ROOT_DIR / "L1_causal_field" / "core").iterdir() if d.is_dir() and d.name != "__pycache__"
         ) if (ROOT_DIR / "L1_causal_field" / "core").exists() else []
-        fragmented_signals: List[str] = []
+        structural_signals: List[str] = []
         if "embodied" in l1_core_dirs and "embodiment" in l1_core_dirs:
-            fragmented_signals.append("중복폴더: embodied <-> embodiment")
+            structural_signals.append("유사 폴더명 관측: embodied <-> embodiment; 내용 중복은 미검증")
         layer_dirs = [d for d in l1_core_dirs if d.startswith("layer_")]
         if layer_dirs:
-            fragmented_signals.append(f"중첩계층폴더: {layer_dirs}")
+            structural_signals.append(f"계층 명명 폴더 관측: {layer_dirs}; 역할 중복은 미검증")
         if len(server_spawned_py) > 1:
-            fragmented_signals.append(f"병렬Python엔진_분열({len(server_spawned_py)}개_server.js스폰)")
+            structural_signals.append(f"server.js에서 Python 파일명 {len(server_spawned_py)}개 참조; 실행 중복 여부 미검증")
         if l0_native_sources > 0 and l0_compiled_bins == 0:
-            fragmented_signals.append(f"L0네이티브_단절(소스{l0_native_sources}개_컴파일바이너리0개)")
+            structural_signals.append(f"L0 네이티브 소스 {l0_native_sources}개, 로컬 컴파일 산출물 0개; 외부 빌드/로드 여부 미검증")
 
         # 4. Existing CompositionalCodeCortex learns AST structure from L1_causal_core
         core_py = [fp for fp in py_files if "L1_causal_core" in str(fp)]
         cortex_report = self._code_cortex.learn_python_structure_from_files(core_py[:20])
+
+        growth_inquiries: List[Dict[str, Any]] = []
+        if disconnected_py:
+            growth_inquiries.append({
+                "observation": "python files with no matched static module basename or server filename",
+                "evidence_count": len(disconnected_py),
+                "interpretation": "candidate gap only; dynamic imports, entrypoints, plugins, and external dispatch may explain the absence",
+                "next_discriminating_observation": "runtime import/dispatch trace linked to the actual invoking process",
+            })
+        if l0_native_sources and not l0_compiled_bins:
+            growth_inquiries.append({
+                "observation": "native source files exist without a compiled artifact under L0_substrate",
+                "evidence_count": l0_native_sources,
+                "interpretation": "local build/loader gap is plausible; external build and alternate artifact locations were not checked",
+                "next_discriminating_observation": "build configuration and runtime loader trace for those native sources",
+            })
+        if ast_parse_failures:
+            growth_inquiries.append({
+                "observation": "source files not represented in the import-name scan because AST parsing failed",
+                "evidence_count": len(ast_parse_failures),
+                "interpretation": "unknown structure, not disconnected capability",
+                "next_discriminating_observation": "inspect parser failures with the source encoding and language mode preserved",
+            })
+
+        self_analysis_trace = {
+            "target": "project source and file structure",
+            "process": {
+                "files_scanned": len(cur_hashes),
+                "python_files_in_scope": len(py_files),
+                "python_files_parsed_for_import_names": len(parsed_py_files),
+                "ast_parse_failures": len(ast_parse_failures),
+                "change_comparison": {"added": len(added), "modified": len(modified), "removed": len(removed), "unchanged": unchanged_count},
+                "static_name_match_candidates": len(connected_py),
+                "no_static_name_match_candidates": len(disconnected_py),
+            },
+            "result": {
+                "structural_signals": structural_signals,
+                "growth_inquiries": growth_inquiries,
+            },
+            "process_to_result": "AST/file-hash scan -> static name-reference and structural candidates",
+            "result_to_process": "each candidate retains its scan basis and the runtime observation needed to distinguish explanations",
+            "boundary": [
+                "static name matches do not prove runtime reachability",
+                "unmatched files do not prove dead or useless code",
+                "syntax inventory does not prove the advertised capability works",
+                "this audit proposes questions; it does not autonomously rewrite code",
+            ],
+        }
 
         # 5. Persist Elysia's real self-body snapshot & record her self-diagnosis as a ConceptRotor!
         snap_path.parent.mkdir(parents=True, exist_ok=True)
@@ -5431,12 +5809,19 @@ for j in jobs:
                 "연결된Python": f"{len(connected_py)}개",
                 "단절된Python": f"{len(disconnected_py)}개",
                 "L0네이티브상태": f"소스{l0_native_sources}_바이너리{l0_compiled_bins}",
-                "분열징후": " | ".join(fragmented_signals) if fragmented_signals else "없음",
+                "구조신호_해석경계": " | ".join(structural_signals) if structural_signals else "현재 스캔에서 신호 없음; 부재가 정상 증명은 아님",
+                "정적참조_이름일치": f"{len(connected_py)}개",
+                "정적미참조_후보": f"{len(disconnected_py)}개",
+                "자기분석_흔적": json.dumps(self_analysis_trace, ensure_ascii=False, separators=(",", ":")),
                 "변화감지": f"추가{len(added)}_수정{len(modified)}_삭제{len(removed)}_불변{unchanged_count}",
             },
-            perspectives={"관측대상": "전체프로젝트_자기신체", "판별기준": "연결_단절_분열_변화"},
+            perspectives={
+                "관측대상": "프로젝트_소스와_파일해시",
+                "판별기준": "정적모듈이름일치_폴더명_변화",
+                "미관측경계": "동적도달성_실행결과_중복행동_미검증",
+            },
             causal_links=[
-                ("엘리시아_전체자기구조_진단", "전수_AST_스캔", f"단절_{len(disconnected_py)}개"),
+                ("엘리시아_전체자기구조_진단", "정적이름참조_후보분류", f"미참조후보_{len(disconnected_py)}개"),
                 ("엘리시아_전체자기구조_진단", "스냅샷_대조", f"변화_{len(added)+len(modified)+len(removed)}개"),
             ],
         )
@@ -5453,6 +5838,17 @@ for j in jobs:
                 "sample_modified": modified[:8],
             },
             "connectivity": {
+                "interpretation": "static module-basename and server filename references; not runtime reachability",
+                "python_files_parsed_for_import_names": len(parsed_py_files),
+                "python_files_with_ast_parse_errors": len(ast_parse_failures),
+                "sample_ast_parse_errors": ast_parse_failures[:8],
+                "static_name_match_count": len(connected_py),
+                "no_static_name_match_candidate_count": len(disconnected_py),
+                "sample_no_static_name_match_candidates": disconnected_py[:8],
+                "runtime_reachability_verified": False,
+                "dynamic_imports_and_plugin_loading_accounted_for": False,
+                # Retain prior field names for existing clients; their meanings are
+                # now explicitly bounded by the static scan described above.
                 "connected_python_count": len(connected_py),
                 "disconnected_python_count": len(disconnected_py),
                 "sample_disconnected": disconnected_py[:8],
@@ -5460,7 +5856,8 @@ for j in jobs:
                 "l0_native_sources": l0_native_sources,
                 "l0_compiled_binaries": l0_compiled_bins,
             },
-            "fragmentation_detected": fragmented_signals,
+            "structural_signals_for_review": structural_signals,
+            "self_analysis_trace": self_analysis_trace,
             "existing_code_cortex_report": cortex_report,
             "self_diagnosis_concept": self_diag_concept.to_dict(),
             "snapshot_path": str(snap_path),
@@ -5468,24 +5865,18 @@ for j in jobs:
 
     def run_closed_intervention_reobservation_loop(
         self,
-        env_step_fn: Optional[Callable[[np.ndarray], np.ndarray]] = None,
+        env_step_fn: Optional[Callable[[np.ndarray], Any]] = None,
         n_controls: int = 2,
         n_senses: int = 3,
         explore_steps: int = 18,
         target_sense: Optional[List[float]] = None,
     ) -> Dict[str, Any]:
         """
-        Real Closed-Loop Self-Intervention -> Sensory Re-Observation -> Causal Law & Control:
+        Real External-Environment Intervention -> Multi-Scale Re-Observation:
           Elysia receives ONLY an opaque external environment callable `env_step_fn(u) -> s`
-          (ZERO formulas, ZERO labels, ZERO prior knowledge of what any control does!).
-          1. She actively perturbs each control u_k by Δu, re-observes Δs = s_after - s_before,
-             and estimates the continuous causal coupling matrix J[i, k] = ∂s_i / ∂u_k online!
-          2. From her own lived Δs/Δu observations, she distinguishes real causal controls from
-             irrelevant distractors and maps her own sensory equilibrium/overload boundary.
-          3. Given an unseen target sensory state `s_target`, she uses ONLY her self-discovered
-             causal Jacobian J to actively adjust her controls, re-observe, and self-correct
-             until reality matches the target — then crystallizes the verified law into
-             `ConceptRotorField` + `CausalField`!
+          and records each intervention, before/after observations, and any supplied scale spectra.
+          A target-directed controller runs only when the caller supplies a target; one
+          trajectory is an observation, not a verified causal law or autonomous goal.
         """
         self._ensure_living_organs()
 
@@ -5498,34 +5889,79 @@ for j in jobs:
         #     s[1] = actual crop spatial edge detail
         #     s[2] = actual highlight saturation/clipping overload (>0.95 pixels)
         if env_step_fn is None:
+            import hashlib as _hashlib
             from PIL import Image
             img_p = ROOT_DIR / "L3_interface_web" / "assets" / "elysia" / "aaa_world" / "harbor_day.jpg"
             with Image.open(img_p) as im:
                 real_rgb = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
             H_img, W_img, _ = real_rgb.shape
+            source_sha256 = _hashlib.sha256(img_p.read_bytes()).hexdigest()
 
-            def _real_hd_viewport_world(u_vec: np.ndarray) -> np.ndarray:
+            def _real_hd_viewport_world(u_vec: np.ndarray) -> Dict[str, Any]:
                 exp_gain = float(np.clip(0.35 + u_vec[0] * 0.85, 0.25, 2.2))
                 cy_norm = float(np.clip(0.18 + u_vec[1] * 0.34, 0.12, 0.88))
                 cx = W_img // 2
                 cy = int(np.clip(cy_norm * H_img, 64, H_img - 65))
-                crop = np.clip(real_rgb[cy - 64 : cy + 64, cx - 64 : cx + 64] * exp_gain, 0.0, 1.0)
-                luma = 0.299 * crop[:, :, 0] + 0.587 * crop[:, :, 1] + 0.114 * crop[:, :, 2]
-                mean_luma = float(np.mean(luma))
-                gx = np.abs(np.diff(luma, axis=1))
-                gy = np.abs(np.diff(luma, axis=0))
-                edge_detail = float(np.mean(gx) + np.mean(gy)) * 4.0
-                clip_overload = float(np.mean(luma > 0.95))
-                return np.array([mean_luma, edge_detail, clip_overload], dtype=np.float64)
+                raw_crop = real_rgb[cy - 64 : cy + 64, cx - 64 : cx + 64]
+                native_crop = np.clip(raw_crop * exp_gain, 0.0, 1.0)
+                scales: Dict[str, List[float]] = {}
+                current = native_crop
+                for scale_id, size in (("S0_native_128", 128), ("S1_detail_64", 64), ("S2_context_32", 32), ("S3_macro_16", 16)):
+                    if current.shape[0] != size:
+                        from PIL import Image as _Image
+                        current = np.asarray(
+                            _Image.fromarray(np.uint8(np.clip(current, 0.0, 1.0) * 255.0)).resize(
+                                (size, size), resample=_Image.Resampling.BOX
+                            ),
+                            dtype=np.float32,
+                        ) / 255.0
+                    luma = 0.299 * current[:, :, 0] + 0.587 * current[:, :, 1] + 0.114 * current[:, :, 2]
+                    edge_detail = float(np.abs(np.diff(luma, axis=1)).mean() + np.abs(np.diff(luma, axis=0)).mean()) * 4.0
+                    scales[scale_id] = [float(np.mean(luma)), edge_detail, float(np.mean(luma > 0.95))]
+                base = np.asarray(scales["S0_native_128"], dtype=np.float64)
+                return {
+                    "senses": base,
+                    "scale_spectra": scales,
+                    "provenance": {
+                        "source_asset": str(img_p.relative_to(ROOT_DIR)).replace("\\", "/"),
+                        "source_sha256": source_sha256,
+                        "controls": {"exposure_gain": exp_gain, "crop_center_y_normalized": cy_norm},
+                    },
+                }
 
             env_step_fn = _real_hd_viewport_world
 
         u = np.zeros((n_controls,), dtype=np.float64)
-        s_cur = np.asarray(env_step_fn(u), dtype=np.float64)
+        def _observe(u_vec: np.ndarray) -> Tuple[np.ndarray, Dict[str, List[float]], Dict[str, Any]]:
+            raw = env_step_fn(u_vec.copy())
+            if isinstance(raw, dict):
+                senses = np.asarray(raw.get("senses"), dtype=np.float64)
+                scale_spectra = {
+                    str(scale): [float(v) for v in vals]
+                    for scale, vals in (raw.get("scale_spectra") or {}).items()
+                }
+                provenance = dict(raw.get("provenance") or {})
+            else:
+                senses = np.asarray(raw, dtype=np.float64)
+                scale_spectra = {}
+                provenance = {"source": "caller_supplied_opaque_environment", "scale_spectra": "not supplied"}
+            return senses, scale_spectra, provenance
+
+        s_cur, scales_cur, provenance = _observe(u)
+        if s_cur.ndim != 1 or s_cur.size != n_senses:
+            return {
+                "status": "blocked_initial_sense_dimension_mismatch",
+                "expected_senses": n_senses,
+                "observed_senses": int(s_cur.size),
+                "provenance": provenance,
+                "partial_intervention_trace": [],
+            }
 
         # Online causal Jacobian J[sense, control] = ∂s / ∂u learned PURELY by self-intervention!
         J_sum = np.zeros((n_senses, n_controls), dtype=np.float64)
         J_cnt = np.zeros((n_controls,), dtype=np.float64)
+        J_scale_sum: Dict[str, np.ndarray] = {}
+        J_scale_cnt: Dict[str, np.ndarray] = {}
         exploration_log: List[Dict[str, Any]] = []
 
         # 1. Active Self-Intervention & Re-Observation Phase
@@ -5537,84 +5973,147 @@ for j in jobs:
             actual_du = u_next[k] - u[k]
             if abs(actual_du) < 1e-5:
                 continue
-            s_next = np.asarray(env_step_fn(u_next), dtype=np.float64)
+            u_before = u.copy()
+            s_before = s_cur.copy()
+            scales_before = dict(scales_cur)
+            s_next, scales_next, provenance_next = _observe(u_next)
+            if s_next.shape != s_before.shape or s_next.size != n_senses:
+                return {
+                    "status": "blocked_inconsistent_sense_dimension",
+                    "expected_senses": n_senses,
+                    "observed_senses": int(s_next.size),
+                    "step": step + 1,
+                    "provenance": provenance_next,
+                    "partial_intervention_trace": exploration_log,
+                }
             ds = s_next - s_cur
             slope = ds / actual_du
             J_sum[:, k] += slope
             J_cnt[k] += 1.0
+            scale_deltas: Dict[str, List[float]] = {}
+            for scale_id in sorted(scales_before.keys() & scales_next.keys()):
+                before_vec = np.asarray(scales_before[scale_id], dtype=np.float64)
+                after_vec = np.asarray(scales_next[scale_id], dtype=np.float64)
+                if before_vec.shape != after_vec.shape:
+                    continue
+                scale_ds = after_vec - before_vec
+                scale_deltas[scale_id] = [float(v) for v in scale_ds]
+                if scale_id not in J_scale_sum:
+                    J_scale_sum[scale_id] = np.zeros((scale_ds.size, n_controls), dtype=np.float64)
+                    J_scale_cnt[scale_id] = np.zeros((n_controls,), dtype=np.float64)
+                J_scale_sum[scale_id][:, k] += scale_ds / actual_du
+                J_scale_cnt[scale_id][k] += 1.0
             exploration_log.append({
                 "step": step + 1,
                 "control_idx": k,
-                "du": round(actual_du, 4),
-                "ds": [round(float(x), 4) for x in ds],
-                "u_now": [round(float(x), 3) for x in u_next],
-                "s_now": [round(float(x), 4) for x in s_next],
+                "action_before": [float(x) for x in u_before],
+                "action_after": [float(x) for x in u_next],
+                "actual_control_delta": float(actual_du),
+                "observation_before": [float(x) for x in s_before],
+                "observation_after": [float(x) for x in s_next],
+                "observation_delta": [float(x) for x in ds],
+                "scale_spectra_before": scales_before,
+                "scale_spectra_after": scales_next,
+                "scale_delta_by_scale": scale_deltas,
+                "provenance": provenance_next,
             })
-            u, s_cur = u_next, s_next
+            u, s_cur, scales_cur = u_next, s_next, scales_next
 
         J_est = J_sum / np.maximum(1.0, J_cnt[None, :])  # [n_senses, n_controls]
+        J_by_scale = {
+            scale_id: (mat / np.maximum(1.0, J_scale_cnt[scale_id][None, :])).tolist()
+            for scale_id, mat in J_scale_sum.items()
+        }
 
-        # Identify which controls actually cause sensory change vs irrelevant controls
+        # These are local response sensitivities for this trajectory, not causal
+        # discovery or evidence that any control is irrelevant.
         control_impact = [float(np.linalg.norm(J_est[:, k])) for k in range(n_controls)]
-        causal_controls = [k for k, imp in enumerate(control_impact) if imp > 0.05]
-        irrelevant_controls = [k for k, imp in enumerate(control_impact) if imp <= 0.05]
 
-        # 2. Closed-Loop Autonomous Goal Control using ONLY self-discovered J_est!
-        s_target = np.array(target_sense if target_sense is not None else [0.58, 0.68, 0.0], dtype=np.float64)
-        u_ctrl = np.zeros((n_controls,), dtype=np.float64)
-        s_ctrl = np.asarray(env_step_fn(u_ctrl), dtype=np.float64)
-        init_err = float(np.linalg.norm(s_target - s_ctrl))
+        # 2. Target-directed control is conditional on an explicitly supplied target.
+        # Exploration alone must not invent a destination and call it self-motivation.
         control_trace: List[Dict[str, Any]] = []
+        s_target = np.asarray(target_sense, dtype=np.float64) if target_sense is not None else None
+        u_ctrl: Optional[np.ndarray] = None
+        s_ctrl: Optional[np.ndarray] = None
+        init_err: Optional[float] = None
+        final_err: Optional[float] = None
+        if s_target is not None:
+            if s_target.shape != s_cur.shape:
+                return {
+                    "status": "blocked_target_sense_dimension_mismatch",
+                    "target_dimensions": int(s_target.size),
+                    "observed_dimensions": int(s_cur.size),
+                    "exploration_trace": exploration_log,
+                    "discovered_jacobian": J_est.tolist(),
+                    "discovered_jacobian_by_scale": J_by_scale,
+                }
+            u_ctrl = np.zeros((n_controls,), dtype=np.float64)
+            s_ctrl, control_scales, _ = _observe(u_ctrl)
+            init_err = float(np.linalg.norm(s_target - s_ctrl))
+            J_pinv = np.linalg.pinv(J_est, rcond=1e-2)
+            for cstep in range(8):
+                err_vec = s_target - s_ctrl
+                err_norm = float(np.linalg.norm(err_vec))
+                if err_norm < 0.015:
+                    break
+                action_before = u_ctrl.copy()
+                observation_before = s_ctrl.copy()
+                scales_before = dict(control_scales)
+                du_cmd = 0.65 * (J_pinv @ err_vec)
+                u_ctrl = np.clip(u_ctrl + du_cmd, 0.0, 2.0)
+                s_ctrl, control_scales_after, ctrl_provenance = _observe(u_ctrl)
+                control_trace.append({
+                    "iteration": cstep,
+                    "action_before": action_before.tolist(),
+                    "action_delta_commanded": du_cmd.tolist(),
+                    "action_after": u_ctrl.tolist(),
+                    "observation_before": observation_before.tolist(),
+                    "observation_after": s_ctrl.tolist(),
+                    "scale_spectra_before": scales_before,
+                    "scale_spectra_after": control_scales_after,
+                    "provenance": ctrl_provenance,
+                })
+                control_scales = control_scales_after
+            final_err = float(np.linalg.norm(s_target - s_ctrl))
 
-        # Damped pseudoinverse of Elysia's OWN discovered causal Jacobian
-        J_pinv = np.linalg.pinv(J_est, rcond=1e-2)
-        for cstep in range(8):
-            err_vec = s_target - s_ctrl
-            err_norm = float(np.linalg.norm(err_vec))
-            control_trace.append({
-                "iter": cstep,
-                "u": [round(float(x), 4) for x in u_ctrl],
-                "s": [round(float(x), 4) for x in s_ctrl],
-                "error_norm": round(err_norm, 5),
-            })
-            if err_norm < 0.015:
-                break
-            du_cmd = 0.65 * (J_pinv @ err_vec)
-            u_ctrl = np.clip(u_ctrl + du_cmd, 0.0, 2.0)
-            s_ctrl = np.asarray(env_step_fn(u_ctrl), dtype=np.float64)
-
-        final_err = float(np.linalg.norm(s_target - s_ctrl))
-
-        # 3. Crystallize the self-discovered causal law into ConceptRotorField + CausalField!
+        # 3. Crystallize an observed intervention trace, never a single-run law claim.
+        observation_id = f"개입관측:{Path(str(provenance.get('source_asset') or 'opaque_environment')).stem}:{time.time_ns()}"
+        intervention_status = "target_control_attempted" if s_target is not None else "exploration_observed_target_not_supplied"
         law_concept = self._concept_field.define_concept(
-            concept_id="자율개입_인과법칙",
-            kind="grounded_interventional_law",
+            concept_id=observation_id,
+            kind="intervention_observation_trace",
             components={
-                "유효_개입축": ",".join(f"u_{k}" for k in causal_controls) or "없음",
-                "무관_개입축": ",".join(f"u_{k}" for k in irrelevant_controls) or "없음",
-                "발견_감도행렬": str([[round(float(v), 3) for v in row] for row in J_est]),
-                "목표제어_오차수렴": f"{init_err:.4f} -> {final_err:.4f}",
+                "관측상태": intervention_status,
+                "원천및조건": json.dumps(provenance, ensure_ascii=False, separators=(",", ":")),
+                "개입전후흔적": json.dumps(exploration_log, ensure_ascii=False, separators=(",", ":")),
+                "스케일별응답": json.dumps(J_by_scale, ensure_ascii=False, separators=(",", ":")),
+                "관측감도행렬": json.dumps(J_est.tolist(), ensure_ascii=False, separators=(",", ":")),
+                "목표": json.dumps(s_target.tolist(), ensure_ascii=False) if s_target is not None else "caller_not_supplied",
+                "제어흔적": json.dumps(control_trace, ensure_ascii=False, separators=(",", ":")),
             },
-            perspectives={"획득방식": "직접개입_재관측_폐루프", "목표달성": str(final_err < 0.05)},
-            causal_links=[
-                (f"개입(u_{k})", "실제_환경_변화", f"감각_재관측(영향도={control_impact[k]:.3f})")
-                for k in causal_controls
-            ],
+            perspectives={"획득방식": "직접개입_재관측", "단일궤적은법칙증거가아님": "true", "명시적목표제공": str(s_target is not None).lower()},
+            causal_links=[(observation_id, "개입축응답기록", f"u_{k}") for k in range(n_controls)]
+            + [(observation_id, "스케일응답관측", scale_id) for scale_id in sorted(J_by_scale)],
         )
 
         return {
-            "status": "ok",
+            "status": intervention_status,
             "explore_steps": len(exploration_log),
             "discovered_jacobian": [[round(float(v), 4) for v in row] for row in J_est],
-            "causal_controls_discovered": causal_controls,
-            "irrelevant_controls_pruned": irrelevant_controls,
-            "control_goal_target": [round(float(v), 4) for v in s_target],
-            "control_error_before": round(init_err, 5),
-            "control_error_after": round(final_err, 5),
-            "goal_achieved": bool(final_err < 0.05),
-            "final_control_u": [round(float(v), 4) for v in u_ctrl],
-            "final_sensed_s": [round(float(v), 4) for v in s_ctrl],
+            "discovered_jacobian_by_scale": J_by_scale,
+            "observed_sensitivity_by_control": control_impact,
+            "causal_controls_discovered": None,
+            "irrelevant_controls_pruned": [],
+            "control_goal_target": s_target.tolist() if s_target is not None else None,
+            "control_error_before": round(init_err, 5) if init_err is not None else None,
+            "control_error_after": round(final_err, 5) if final_err is not None else None,
+            "target_error_reduced": bool(final_err < init_err) if final_err is not None and init_err is not None else None,
+            "final_control_u": u_ctrl.tolist() if u_ctrl is not None else None,
+            "final_sensed_s": s_ctrl.tolist() if s_ctrl is not None else None,
             "control_trace": control_trace,
+            "exploration_trace": exploration_log,
+            "provenance": provenance,
+            "claim_boundary": "one real intervention trajectory; no held-out validation or autonomous goal selection",
             "crystallized_concept": law_concept.to_dict(),
         }
 
@@ -5747,52 +6246,107 @@ for j in jobs:
 
     def live_experience(self, signal: Dict[str, Any], speak_via_llm: bool = False) -> Dict[str, Any]:
         """
-        THE SINGLE WHOLE-PROJECT BLOODSTREAM:
-          Every stimulus from ANY route in the project (/hd-rpg, /vr-rotor-world, dialogue, CLI)
-          passes through THIS ONE living organism:
-            1. Sensory + Self-Taxonomy (`where_same / where_different` + C1/C2 + Active Fovea)
-            2. Fractal Unified Neural Field (`4 differentiated lenses <-> ONE psi_whole`)
-            3. Unified Self-Spectrum (ONE shared episodic memory + motivation + optional EXAONE 3.5)
-            4. Reverse World Staging feedback (optical aura + acoustic filter + temporal Hz)
-          Because all organs live on THIS single core, what Elysia experiences in the game
-          IMMEDIATELY lives inside her conversation memory, and vice versa!
+        Shared partial-observation path:
+          - Uses only explicitly supplied native inputs; absent modalities remain unknown.
+          - Co-observed inputs may update the integrated field; top-down projections are
+            returned as expectations and are never relabeled as direct sensory evidence.
+          - The legacy joint taxonomy runs only for a complete, time-aligned event.
+          - Language and available sensory channels can still be processed when that
+            full event is absent. This is an introspection aid, not a free-growing agent.
         """
         self._ensure_living_organs()
         self.organism_heartbeat += 1
         source = str(signal.get("source") or "world_stream")
         phrase = str(signal.get("phrase") or signal.get("utterance") or signal.get("text") or "").strip()
 
-        # 1. Sensory Observation & Self-Taxonomy (Opponent Color + C1/C2 + Active Fovea + Reverse Staging)
-        tax_event = {
-            "image": signal.get("image") or "harbor_day.jpg",
-            "x": float(signal.get("x", self.gaze_x)),
-            "y": float(signal.get("y", self.gaze_y)),
-            "audio_hz": float(signal.get("audio_hz", 440.0)),
-            "audio_energy": float(signal.get("audio_energy", 0.25)),
-            "speed_ms": float(signal.get("speed_ms", 1.2)),
-            "impact_g": float(signal.get("impact_g", 0.1)),
-            "phrase": phrase,
-        }
-        tax_rep = self._organism_taxonomy.observe_and_classify(tax_event)
+        # Resolve only explicitly supplied real media. Text must not silently become
+        # a harbor image, and missing audio/motor channels must remain unobserved.
+        asset_root = ROOT_DIR / "L3_interface_web" / "assets" / "elysia" / "aaa_world"
+        image_value = signal.get("image")
+        img_p: Optional[Path] = None
+        if image_value:
+            candidate = Path(str(image_value))
+            if not candidate.is_absolute():
+                candidate = asset_root / candidate.name
+            if candidate.is_file():
+                img_p = candidate
 
-        # 2. Update shared Fractal Unified Neural Field (`Part <-> Whole` across all 4 lenses!)
-        img_p = Path(tax_rep["spectra"]["image_path"])
-        lenses = {
-            "eye": FractalUnifiedNeuralField.encode_eye_lens(img_p),
-            "ear": FractalUnifiedNeuralField.encode_ear_lens(
-                tax_event["audio_hz"], min(1.0, tax_event["audio_hz"] / 3000.0), 0.5, tax_event["audio_energy"]
-            ),
-            "motor": FractalUnifiedNeuralField.encode_motor_lens(
-                tax_event["speed_ms"], tax_event["impact_g"], 0.5, float(tax_rep.get("world_staging_recombination", {}).get("temporal_hint_hz", 60))
-            ),
-        }
+        observed_modalities = []
+        if img_p is not None:
+            observed_modalities.append("eye")
+        ear_fields = ("audio_hz", "audio_energy", "audio_hardness", "audio_hf_ratio")
+        if any(signal.get(k) is not None for k in ear_fields):
+            observed_modalities.append("ear")
+        motor_fields = ("speed_ms", "impact_g", "walkable_ratio", "temporal_hz")
+        if any(signal.get(k) is not None for k in motor_fields):
+            observed_modalities.append("motor")
+        if phrase:
+            observed_modalities.append("language")
+
+        # The legacy joint taxonomy assumes co-located, time-aligned eye/ear/motor
+        # measurements. Run it only when the caller supplied those measurements and
+        # their shared coordinates/times; otherwise preserve a partial observation.
+        joint_fields = (*ear_fields[:2], *motor_fields[:2], "x", "y", "audio_x", "audio_y", "t_vis", "t_aud")
+        tax_rep = None
+        taxonomy_image_is_local = img_p is not None and img_p.resolve().parent == asset_root.resolve()
+        if taxonomy_image_is_local and all(signal.get(k) is not None for k in joint_fields):
+            tax_event = {
+                "image": str(img_p),
+                "x": float(signal.get("x", self.gaze_x)),
+                "y": float(signal.get("y", self.gaze_y)),
+                "audio_hz": float(signal["audio_hz"]),
+                "audio_energy": float(signal["audio_energy"]),
+                "speed_ms": float(signal["speed_ms"]),
+                "impact_g": float(signal["impact_g"]),
+                "audio_x": float(signal["audio_x"]),
+                "audio_y": float(signal["audio_y"]),
+                "t_vis": float(signal["t_vis"]),
+                "t_aud": float(signal["t_aud"]),
+                "phrase": phrase,
+            }
+            tax_rep = self._organism_taxonomy.observe_and_classify(tax_event)
+            img_p = Path(tax_rep["spectra"]["image_path"])
+
+        # Update only lenses with native input. A top-down prediction for an absent
+        # lens is not written back as if it had been sensed from the world.
+        lenses = {}
+        if img_p is not None:
+            lenses["eye"] = FractalUnifiedNeuralField.encode_eye_lens(img_p)
+        if "ear" in observed_modalities:
+            ear_values = np.zeros((4,), dtype=np.float32)
+            ear_mask = np.zeros((4,), dtype=bool)
+            ear_sources = (
+                ("audio_hz", 0, lambda v: np.clip(float(v) / 3000.0 * 2.0 - 1.0, -1.5, 1.5)),
+                ("audio_hardness", 1, lambda v: float(v) * 2.0 - 1.0),
+                ("audio_hf_ratio", 2, lambda v: float(v) * 2.0 - 1.0),
+                ("audio_energy", 3, lambda v: float(v) * 2.0 - 1.0),
+            )
+            for key, index, transform in ear_sources:
+                if signal.get(key) is not None:
+                    ear_values[index] = transform(signal[key])
+                    ear_mask[index] = True
+            lenses["ear"] = {"values": ear_values, "observed_mask": ear_mask}
+        if "motor" in observed_modalities:
+            motor_values = np.zeros((4,), dtype=np.float32)
+            motor_mask = np.zeros((4,), dtype=bool)
+            motor_sources = (
+                ("speed_ms", 0, lambda v: np.clip(float(v) / 10.0 * 2.0 - 1.0, -1.5, 1.5)),
+                ("impact_g", 1, lambda v: np.clip(float(v) / 10.0 * 2.0 - 1.0, -1.5, 1.5)),
+                ("walkable_ratio", 2, lambda v: float(v) * 2.0 - 1.0),
+                ("temporal_hz", 3, lambda v: np.clip(float(v) / 240.0 * 2.0 - 1.0, -1.0, 1.0)),
+            )
+            for key, index, transform in motor_sources:
+                if signal.get(key) is not None:
+                    motor_values[index] = transform(signal[key])
+                    motor_mask[index] = True
+            lenses["motor"] = {"values": motor_values, "observed_mask": motor_mask}
         if phrase:
             lenses["language"] = FractalUnifiedNeuralField.encode_language_lens(phrase)
-        neural_rep = self._organism_neural_field.co_experience(lenses, learn_rate=0.06)
+        neural_rep = self._organism_neural_field.co_experience(lenses, learn_rate=0.06) if lenses else None
 
         # 3. Unified Closed-Loop Coupling: Real Visual S0->S2 Meaning Extension + Live Dialogue Concept Learning!
         visual_ext_rep = None
-        if img_p.exists():
+        if img_p is not None:
             visual_ext_rep = self.observe_real_scene_to_meaning_extension(img_p, absorb=True)
 
         spec_rep = None
@@ -5835,12 +6389,30 @@ for j in jobs:
                             self._concept_field._persist(lc)
                             self._concept_field._sync_to_causal_field(lc)
 
-        if speak_via_llm or phrase or tax_rep["action"] == "DIFFERENTIATED_NEW_CLASS":
+        if phrase or (tax_rep and tax_rep["action"] == "DIFFERENTIATED_NEW_CLASS"):
             utter = phrase or f"{tax_rep['assigned_class']} ({tax_rep['spectra']['image_name']})"
+            measured_fields = (*ear_fields, *motor_fields, "x", "y", "audio_x", "audio_y", "t_vis", "t_aud")
+            observation_context = {
+                "source": source,
+                "observed_modalities": observed_modalities,
+                "unobserved_modalities": [m for m in ("eye", "ear", "motor", "language") if m not in observed_modalities],
+                "visual_source": img_p.name if img_p else None,
+                "native_sensor_values": {key: float(signal[key]) for key in measured_fields if signal.get(key) is not None},
+                "sensory_integration_trace": neural_rep,
+                "language_relation_trace": {
+                    "learned_concepts": (concept_dialogue_rep or {}).get("learned_concepts", []),
+                    "recalled_concepts": (concept_dialogue_rep or {}).get("recalled_concepts", []),
+                    "unknown_concepts": (concept_dialogue_rep or {}).get("unknown_concepts", []),
+                    "active_inquiries": (delib_rep or {}).get("active_inquiries", []),
+                },
+                "joint_taxonomy_updated": tax_rep is not None,
+                "topdown_expectations_are_observations": False,
+            }
             spec_rep = self._organism_self_spectrum.experience_turn(
                 utterance=utter,
-                image_hint=tax_rep["spectra"]["image_name"],
+                image_hint=str(img_p) if img_p else "",
                 use_local_llm=bool(speak_via_llm),
+                observation_context=observation_context,
             )
             # Default unmasked voice: grounded ConceptRotor + S0->S2 Unit Lineage + Associative Deliberation!
             if (not speak_via_llm) and concept_dialogue_rep is not None and isinstance(spec_rep, dict):
@@ -5868,22 +6440,26 @@ for j in jobs:
                 spec_rep["cognitive_deliberation"] = delib_rep
                 spec_rep["visual_meaning_extension"] = visual_ext_rep
 
-        # Keep gaze synchronized with the shared world coordinate
-        self.gaze_x = float(tax_rep["spectra"]["xy"][0])
-        self.gaze_y = float(tax_rep["spectra"]["xy"][1])
+        # Keep gaze synchronized only when a complete shared event was actually observed.
+        if tax_rep:
+            self.gaze_x = float(tax_rep["spectra"]["xy"][0])
+            self.gaze_y = float(tax_rep["spectra"]["xy"][1])
 
         snap = {
-            "status": "ok",
+            "status": "ok" if tax_rep else "partial_observation",
             "organism_heartbeat": self.organism_heartbeat,
             "source": source,
-            "assigned_class": tax_rep["assigned_class"],
-            "total_self_classes": tax_rep["total_self_classes"],
-            "action": tax_rep["action"],
-            "where_same": tax_rep["where_same"],
-            "where_different": tax_rep["where_different"],
-            "causal_binding": tax_rep["causal_binding"],
-            "whole_field_shift": neural_rep["whole_field_shift"],
-            "world_staging_recombination": tax_rep.get("world_staging_recombination"),
+            "observed_modalities": observed_modalities,
+            "unobserved_modalities": [m for m in ("eye", "ear", "motor", "language") if m not in observed_modalities],
+            "assigned_class": tax_rep["assigned_class"] if tax_rep else None,
+            "total_self_classes": tax_rep["total_self_classes"] if tax_rep else len(self._organism_taxonomy.classes),
+            "action": tax_rep["action"] if tax_rep else "NO_JOINT_TAXONOMY_UPDATE",
+            "where_same": tax_rep["where_same"] if tax_rep else [],
+            "where_different": tax_rep["where_different"] if tax_rep else [],
+            "causal_binding": tax_rep["causal_binding"] if tax_rep else None,
+            "whole_field_shift": neural_rep["whole_field_shift"] if neural_rep else None,
+            "sensory_integration_trace": neural_rep,
+            "world_staging_recombination": tax_rep.get("world_staging_recombination") if tax_rep else None,
             "episodic_memory_depth": len(self._organism_self_spectrum.episodic_trace),
             "elysia_voice": spec_rep["elysia_grounded_voice"] if spec_rep else None,
             "voice_engine": spec_rep["voice_engine"] if spec_rep else None,
@@ -6953,12 +7529,16 @@ for j in jobs:
                 self._obs_bridge = bridge
             pkt = cmd.get("packet") if isinstance(cmd.get("packet"), dict) else cmd
             synced = bridge.sync_observation_packet(pkt, persist_db=bool(cmd.get("persist_db", True)))
-            woven = self.weave_existing_pipeline(pkt)
-            synced["woven_causal_chain"] = woven
+            synced["woven_causal_chain"] = {
+                "status": "skipped_without_native_structure",
+                "reason": "V1 carries summary telemetry only; it does not contain the native structures or execution trace required for causal weaving.",
+            }
             return synced
         if op == "weave_field":
-            pkt = cmd.get("packet") if isinstance(cmd.get("packet"), dict) else cmd
-            return self.weave_existing_pipeline(pkt)
+            return {
+                "status": "skipped_without_native_structure",
+                "reason": "The legacy weave_field packet contains summaries only; no domain-native process/result graph is available to weave.",
+            }
         if op == "experience_prism":
             vp = Path(str(cmd.get("video_path") or ""))
             return self.overlay_and_expand_prism(
@@ -7253,6 +7833,14 @@ for j in jobs:
         if cmd.get("op") == "universal_rotor_discern":
             self._ensure_living_organs()
             return self.universal_rotor.discern_and_reconstruct(str(cmd.get("input") or ""))
+        if cmd.get("op") == "number_process_trace":
+            self._ensure_living_organs()
+            symbols = cmd.get("symbols") or list(GenerativeScaleRotor.DIGIT_PHASES)
+            return self.universal_rotor.compose_number_with_causal_trace(
+                str(cmd.get("left") or ""),
+                str(cmd.get("right") or ""),
+                symbols=symbols,
+            )
         if cmd.get("op") == "universal_rotor_register":
             self._ensure_living_organs()
             pid = str(cmd.get("principle_id") or "")
@@ -7530,13 +8118,14 @@ for j in jobs:
                 "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
             }
 
-        if s.startswith("동형단위:"):
-            vid_arg = s[len("동형단위:"):].strip() or "vV7bhIIcTXI"
-            iso_res = self.run_sensorimotor_unit_isomorphism_live(video_id=vid_arg, cf=cf, gsr=ur)
+        if s.startswith(("도구관측:", "동형단위:")):
+            prefix = "도구관측:" if s.startswith("도구관측:") else "동형단위:"
+            vid_arg = s[len(prefix):].strip() or "vV7bhIIcTXI"
+            iso_res = self.observe_sensorimotor_video_live(video_id=vid_arg, cf=cf)
             return {
-                "mode": "sovereign_sensorimotor_unit_isomorphism",
+                "mode": "sovereign_sensorimotor_video_observation",
                 "input": s,
-                "sensorimotor_unit_isomorphism": iso_res,
+                "sensorimotor_observation": iso_res,
                 "elysia_thought_ko": iso_res.get("summary_ko", ""),
                 "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
             }
@@ -10892,49 +11481,69 @@ rl.on('line', l => {
             ),
         }
 
-    def run_sensorimotor_unit_isomorphism_live(self, video_id: str = "vV7bhIIcTXI", cf: Any = None, gsr: Any = None) -> Dict[str, Any]:
+    @staticmethod
+    def observe_sensorimotor_video_live(video_id: str = "vV7bhIIcTXI", cf: Any = None) -> Dict[str, Any]:
         """
-        실제 영상(vV7bhIIcTXI: MPU6050 손 기울기 -> 서보 회전) + 실제 음성(audio.wav) +
-        4종 입력장치(IMU·WASD·마우스·조이스틱) 동형 로터 + 한글 형태·음성·의미 삼위일체 +
-        5차원 물리 단위 인지(질량/무게/온도/에너지≡토크/차원충돌 거부)를 실행하고
-        상시 신경계통 거울 척추로 DB에 자동 환류한다.
+        실사 영상의 손/센서 움직임과 서보 출력을 시간별로 관측하고 원천 해시,
+        같은 프레임 대응, 시간 순서를 보존한다. 이 영상만으로 개입 인과나 전이
+        학습을 주장하지 않는다.
         """
-        import sqlite3 as _sql
-
         ws_root = Path(__file__).resolve().parents[2]
         vdir = ws_root / "data" / "open_sandbox" / "youtube_multimodal" / video_id
         vid_path = str(vdir / "video.mp4")
         wav_path = str(vdir / "audio.wav")
-        res = SensorimotorUnitIsomorphismEngine.run_unified_isomorphism_and_unit_proof(vid_path, wav_path)
+        res = SensorimotorUnitIsomorphismEngine.observe_real_sensorimotor_video(vid_path, wav_path)
 
-        # Persist unit-cognition + sensorimotor isomorphism crystal into DB
-        now_ts = time.time()
-        cid = f"동형단위인지:{video_id}"
-        conn = _sql.connect(str(cf.db_path), timeout=20.0)
-        try:
-            conn.execute(
-                "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale) "
-                "VALUES (?, 4, 'sensorimotor_unit_isomorphism', ?, ?, 'M3_Executable_Law', 4) "
-                "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
-                (cid, json.dumps({"components": res}, ensure_ascii=False), now_ts),
-            )
-            conn.commit()
-        finally:
-            conn.close()
+        # Preserve the time-indexed source/process/result structure in the canonical concept field.
+        cid = f"도구인과관측:{video_id}"
+        vid_obs = res["video_hand_sensor_servo_observation"]
+        trace = vid_obs.get("process_result_trace") or []
+        sample_ids = [f"{cid}:frame:{row['frame_index']}" for row in trace]
+        causal_links = [(cid, "observed_source_video", video_id)]
+        causal_links.extend((cid, "contains_time_sample", sample_id) for sample_id in sample_ids)
+        for i, row in enumerate(trace):
+            sample_id = sample_ids[i]
+            frame_key = f"{row['frame_index']}@{row['time_s']}s"
+            causal_links.extend((sample_id, relation, frame_key) for relation in (
+                "reobserved_from_source_frame",
+                "hand_sensor_measurement_at",
+                "servo_output_measurement_at",
+            ))
+            if i + 1 < len(sample_ids):
+                causal_links.append((sample_id, "precedes_in_observed_process", sample_ids[i + 1]))
 
-        # Also ingest this real video straight into the living nervous web if active!
-        if getattr(self, "_nervous_web", None) is None:
-            self._nervous_web = NervousSystemScaleMirrorWeb(db_path=str(cf.db_path))
-            self._nervous_web.hydrate_from_db()
-        self._nervous_web.ingest_video(video_id, vid_path)
+        cf.define_concept(
+            cid,
+            scale=4,
+            kind="sensorimotor_observation_trace",
+            components={
+                "source_path": vid_path,
+                "source_sha256": str(vid_obs.get("source_sha256", "")),
+                "observation_status": str(res.get("status", "unknown")),
+                "causal_learning_evidence": json.dumps(res.get("causal_learning_evidence", {}), ensure_ascii=False),
+                "measurement_geometry": json.dumps(vid_obs.get("measurement_geometry", {}), ensure_ascii=False),
+                "time_series_process_result_trace": json.dumps(trace, ensure_ascii=False),
+                "trace_correspondence": json.dumps(vid_obs.get("trace_correspondence", {}), ensure_ascii=False),
+                "hand_authored_examples_boundary": "returned separately; not treated as learned from video",
+            },
+            perspectives={
+                "real_external_video_observed": "true",
+                "controlled_causal_intervention": "false",
+                "process_result_same_frame_mapping": "true" if trace else "false",
+            },
+            causal_links=causal_links,
+        )
+        cf.flush_db()
 
-        du = res["dimensional_unit_cognition"]
+        best_lag = vid_obs.get("largest_absolute_signed_change_correlation")
+        lag_text = (
+            f"최대 부호변화 상관 {best_lag['correlation']} (지연 {best_lag['lag_samples']}샘플)"
+            if best_lag else "부호변화 상관 산출 불가"
+        )
         res["summary_ko"] = (
-            f"실영상 '{video_id}'(서보 회전폭 {res['video_servo_hand_isomorphism']['servo_pointer_angle_span_deg']}° ↔ 손 기울기폭 "
-            f"{res['video_servo_hand_isomorphism']['hand_sensor_angle_span_deg']}°) + 4종 입력장치(IMU·WASD·마우스·조이스틱) 동일 로터 동형성="
-            f"{res['input_device_isomorphism']['all_4_devices_isomorphic']} + 한글 형태·음성·의미 8어 연동 + "
-            f"5차원 단위 인지(질량≠무게={du['mass_vs_weight_dimensionally_distinct']}, 일≡운동에너지≡토크={du['work_ke_torque_dimensionally_isomorphic']}, "
-            f"불가능 합산 차원충돌 거부 완료)."
+            f"실사 영상 '{video_id}'에서 손/센서와 서보를 {vid_obs['sampled_steps']}개 시점에 동시 추적했고 "
+            f"{lag_text}를 관측했습니다. 이는 관측적 연동이며 통제 개입·반사실 대조·전이 학습은 수행되지 않았습니다. "
+            "입력장치 좌표 예시와 언어/단위 계산은 사전 작성 예시로 분리됩니다."
         )
         return res
 
@@ -12010,7 +12619,7 @@ rl.on('line', l => {
         db_path: Optional[str] = None,
         binary_fabric: Optional[Any] = None,
     ) -> Dict[str, Any]:
-        """단일 능동개입-외부환류 학습기(ActiveInterventionRefluxLearner): 숫자 1235 · 실사 4x4 타일 · 언어 어순 · 물리 단위 법칙 체득."""
+        """Legacy hand-authored reflux benchmark; returns its evidence boundary without running it as learning."""
         from L1_causal_core.sensory_lenses.modal_lenses import ActiveInterventionRefluxLearner
         ws_root = Path(__file__).resolve().parents[2]
         resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))

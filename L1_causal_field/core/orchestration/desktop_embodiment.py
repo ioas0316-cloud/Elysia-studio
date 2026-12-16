@@ -22,7 +22,7 @@ browsers, games, IDEs) through Action -> Visual Delta -> Prediction Error:
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 
 def _clamp(v: float, lo: float, hi: float) -> float:
@@ -103,11 +103,10 @@ def normalize_sensorimotor_log(raw: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("기록된 화면·행동 관측 이벤트가 비어 있습니다.")
 
     clean_events: List[Dict[str, Any]] = []
-    for ev in events_in[:200]:
+    for ev in events_in:
         if not isinstance(ev, dict):
             continue
-        clean_events.append(
-            {
+        clean = {
                 "step": int(ev.get("step", len(clean_events) + 1)),
                 "window_title": str(ev.get("window_title", "Desktop"))[:80],
                 "action": str(ev.get("action", "observe"))[:60],
@@ -116,13 +115,22 @@ def normalize_sensorimotor_log(raw: Dict[str, Any]) -> Dict[str, Any]:
                 "scene_cut": bool(ev.get("scene_cut", False)),
                 "outcome": str(ev.get("outcome", ""))[:100],
             }
-        )
+        # Preserve native event/process structures when present; older logs remain valid.
+        for field_name in (
+            "time_s", "coordinate_frame", "pointer", "keyboard",
+            "screen_before", "screen_after", "action_relation", "window_id",
+        ):
+            if field_name in ev:
+                clean[field_name] = ev[field_name]
+        clean_events.append(clean)
 
     if not clean_events:
         raise ValueError("파싱 가능한 관측 이벤트가 없습니다.")
 
+    clean_events.sort(key=lambda item: float(item.get("time_s", item.get("ts", item.get("step", 0)))))
+
     return {
-        "schema_version": 1,
+        "schema_version": max(1, int(raw.get("schema_version", 1))),
         "session_name": str(raw.get("session_name") or "PC 체화 관측 세션")[:80],
         "mode": str(raw.get("mode") or "observe")[:24],
         "event_count": len(clean_events),
@@ -170,6 +178,7 @@ import ctypes
 import json
 import math
 import platform
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -203,6 +212,17 @@ def get_cursor_pos() -> Tuple[int, int]:
         except Exception:
             pass
     return (100, 100)
+
+
+def get_display_extent() -> Tuple[int, int]:
+    """Read the native primary-display coordinate frame without capturing its pixels."""
+    if platform.system() == "Windows":
+        try:
+            user32 = ctypes.windll.user32
+            return int(user32.GetSystemMetrics(0)), int(user32.GetSystemMetrics(1))
+        except Exception:
+            pass
+    return (0, 0)
 
 
 def sample_screen_metrics(prev_gray: Optional[List[float]] = None) -> Tuple[Dict[str, float], Optional[List[float]]]:
@@ -256,23 +276,72 @@ def main() -> int:
     parser.add_argument("--seconds", type=int, default=45, help="Observation duration in observe mode")
     parser.add_argument("--interval", type=float, default=1.5, help="Seconds between sensory samples")
     parser.add_argument("--steps", type=int, default=5, help="Max approved steps in assisted mode")
+    parser.add_argument("--capture-keys", action="store_true", help="Opt in to sampled virtual-key codes only; never records typed text")
     parser.add_argument("-o", "--output", default="elysia_sensorimotor_log.json", help="Output causal log JSON")
     args = parser.parse_args()
 
     events: List[Dict[str, Any]] = []
+    input_events: List[Dict[str, Any]] = []
     prev_gray: Optional[List[float]] = None
     prev_title = ""
+    prev_pointer: Optional[Tuple[int, int]] = None
+    prev_metrics: Optional[Dict[str, Any]] = None
+    prev_keys: Set[int] = set()
+    display_w, display_h = get_display_extent()
+
+    def track_input_path(stop_signal: threading.Event) -> None:
+        """Sample pointer motion and, only by opt-in, virtual-key transitions as native events."""
+        if platform.system() != "Windows":
+            return
+        user32 = ctypes.windll.user32
+        prior_pointer = get_cursor_pos()
+        prior_keys: Set[int] = set()
+        while not stop_signal.is_set():
+            pointer_now = get_cursor_pos()
+            keys_now: Set[int] = set()
+            if args.capture_keys:
+                keys_now = {vk for vk in range(1, 256) if user32.GetAsyncKeyState(vk) & 0x8000}
+            pointer_changed = pointer_now != prior_pointer
+            key_changed = keys_now != prior_keys
+            if pointer_changed or key_changed:
+                input_events.append({
+                    "step": 0,
+                    "ts": round(time.time(), 3),
+                    "time_s": round(time.monotonic() - t_start, 5),
+                    "window_title": get_active_window_title(),
+                    "action": "pointer_and_key_transition" if pointer_changed and key_changed else ("pointer_transition" if pointer_changed else "key_transition"),
+                    "motion_delta": 0.0,
+                    "edge_density": 0.0,
+                    "scene_cut": False,
+                    "outcome": "입력 상태 전이 관측; 화면 대상 및 인과 귀속은 별도 관측 필요",
+                    "coordinate_frame": {"kind": "primary_display_pixels", "width_px": display_w, "height_px": display_h, "origin": "top_left"},
+                    "pointer": {"before_px": list(prior_pointer), "after_px": list(pointer_now), "delta_px": [pointer_now[0] - prior_pointer[0], pointer_now[1] - prior_pointer[1]]} if pointer_changed else None,
+                    "keyboard": {"capture_enabled": bool(args.capture_keys), "pressed_virtual_keys": sorted(keys_now), "changed_virtual_keys": sorted(prior_keys ^ keys_now)} if key_changed else None,
+                    "action_relation": "sampled_input_transition; no target identity inferred",
+                })
+            prior_pointer, prior_keys = pointer_now, keys_now
+            stop_signal.wait(0.016)
     t_start = time.time()
 
     print(f"[Elysia Embodiment] Starting mode={args.mode} (Zero-API, local only)")
     if args.mode == "observe":
         print(f"Passively observing active window & visual deltas for {args.seconds}s... (Ctrl+C to finish early)")
+        input_stop = threading.Event()
+        input_worker = threading.Thread(target=track_input_path, args=(input_stop,), daemon=True)
+        input_worker.start()
         step = 0
         try:
             while time.time() - t_start < args.seconds:
                 step += 1
                 title = get_active_window_title()
                 metrics, prev_gray = sample_screen_metrics(prev_gray)
+                pointer = get_cursor_pos()
+                pointer_delta = [0, 0] if prev_pointer is None else [pointer[0] - prev_pointer[0], pointer[1] - prev_pointer[1]]
+                pressed_keys: Set[int] = set()
+                if args.capture_keys and platform.system() == "Windows":
+                    user32 = ctypes.windll.user32
+                    pressed_keys = {vk for vk in range(1, 256) if user32.GetAsyncKeyState(vk) & 0x8000}
+                key_changes = sorted(prev_keys ^ pressed_keys) if args.capture_keys else []
                 action = "window_switch" if (prev_title and title != prev_title) else "watch_stream"
                 outcome = (
                     f"창 전환({prev_title[:20]} -> {title[:24]})"
@@ -284,18 +353,33 @@ def main() -> int:
                     {
                         "step": step,
                         "ts": round(time.time(), 2),
+                        "time_s": round(time.monotonic() - t_start, 4),
                         "window_title": title,
                         "action": action,
                         "motion_delta": metrics["motion_delta"],
                         "edge_density": metrics["edge_density"],
                         "scene_cut": bool(metrics["scene_cut"]),
                         "outcome": outcome,
+                        "coordinate_frame": {"kind": "primary_display_pixels", "width_px": display_w, "height_px": display_h, "origin": "top_left"},
+                        "pointer": {"position_px": list(pointer), "delta_px": pointer_delta},
+                        "keyboard": {"capture_enabled": bool(args.capture_keys), "pressed_virtual_keys": sorted(pressed_keys), "changed_virtual_keys": key_changes},
+                        "screen_before": prev_metrics,
+                        "screen_after": dict(metrics),
+                        "action_relation": "observed_input_and_display_transition; causal attribution remains unverified",
                     }
                 )
+                prev_pointer, prev_keys, prev_metrics = pointer, pressed_keys, dict(metrics)
                 print(f"  [{step:02d}] {title[:34]:<34} | Δ={metrics['motion_delta']:.3f} | edge={metrics['edge_density']:.2f}")
                 time.sleep(max(0.5, args.interval))
         except KeyboardInterrupt:
             print("\n[Elysia Embodiment] Stopped cleanly by user.")
+        finally:
+            input_stop.set()
+            input_worker.join(timeout=2.0)
+        events.extend(input_events)
+        events.sort(key=lambda item: float(item.get("time_s", item.get("ts", 0.0))))
+        for event_index, event in enumerate(events, start=1):
+            event["step"] = event_index
     else:
         print("Assisted mode: every step requires explicit Y approval. Move cursor to (0,0) to abort immediately.")
         for step in range(1, args.steps + 1):
@@ -305,6 +389,7 @@ def main() -> int:
                 break
             title = get_active_window_title()
             pre, prev_gray = sample_screen_metrics(prev_gray)
+            pointer_before = get_cursor_pos()
             proposal = input(f"[Step {step}] Active='{title}'. Describe an action YOU will perform now (or Enter to skip, q to quit): ").strip()
             if proposal.lower() == "q":
                 break
@@ -312,22 +397,29 @@ def main() -> int:
                 continue
             input("Perform the action now, then press Enter to measure the real visual-causal delta...")
             post, prev_gray = sample_screen_metrics(prev_gray)
+            pointer_after = get_cursor_pos()
             post_title = get_active_window_title()
             events.append(
                 {
                     "step": step,
                     "ts": round(time.time(), 2),
+                    "time_s": round(time.monotonic() - t_start, 4),
                     "window_title": post_title,
                     "action": proposal[:60],
                     "motion_delta": post["motion_delta"],
                     "edge_density": post["edge_density"],
                     "scene_cut": bool(post["scene_cut"]),
                     "outcome": f"{title[:22]} -> {post_title[:22]} (Δ={post['motion_delta']:.3f})",
+                    "coordinate_frame": {"kind": "primary_display_pixels", "width_px": display_w, "height_px": display_h, "origin": "top_left"},
+                    "pointer": {"before_px": list(pointer_before), "after_px": list(pointer_after), "delta_px": [pointer_after[0] - pointer_before[0], pointer_after[1] - pointer_before[1]]},
+                    "screen_before": dict(pre),
+                    "screen_after": dict(post),
+                    "action_relation": "human_described_action_then_observed_display_transition; causal attribution remains unverified",
                 }
             )
 
     payload = {
-        "schema_version": 1,
+        "schema_version": 2,
         "session_name": f"PC_Embodiment_{platform.system()}_{time.strftime('%H%M%S')}",
         "mode": args.mode,
         "event_count": len(events),

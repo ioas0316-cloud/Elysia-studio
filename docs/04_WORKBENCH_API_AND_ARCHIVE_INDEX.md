@@ -38,6 +38,8 @@
 | `/api/elysia/sovereign-state`, `/sovereign-turn`, `/world-craft` | `GET` / `POST` | `ElysiaSovereignCore` 상태·자율 턴·세계 창조 원리 SQLite 영속 처리 |
 | `/api/vr-rotor-world/*` | `GET` / `POST` | FOV 재투영, 스펙트럼 스트립, 파동 로터, 월드 맵 실증 |
 
+데몬 명령 `op: number_process_trace`는 `left`, `right`, 선택적 `symbols`를 받아 위치값 덧셈의 자리별 원천·올림 과정·결과·재관측 흔적을 반환합니다. 이는 숫자 프로토콜의 제한된 첫 추적 경로이며, 전체 관측 프로토콜의 완성을 뜻하지 않습니다.
+
 ### B. 레거시 / 병렬 실험 API (2단계 계층화 시 통합·아카이브 대상)
 현재 `server.js`에서 `causal_fractal_rotor.py` 외 **23개의 별도 Python 스크립트**를 개별 스폰하는 경로들입니다:
 - `/api/scale-rotor/*` (`scale_rotor_core.py`)

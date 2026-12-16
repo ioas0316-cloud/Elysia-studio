@@ -1874,7 +1874,6 @@ class UnifiedObservationProtocolBridge:
         isolate_pct = float(pt.get("isolate_pct", 0.0))
         reexpand_pct = float(pt.get("reexpand_pct", 0.0))
         dom_deg = float(pt.get("dominant_deg", 0.0))
-        dom_rad = math.radians(dom_deg)
 
         scale_depth = float(vp.get("scale_depth", 2.0))
         depth_relief = float(vp.get("depth_relief", 0.5))
@@ -1895,30 +1894,11 @@ class UnifiedObservationProtocolBridge:
         }
         dominant_op = max(op_scores.items(), key=lambda kv: kv[1])[0]
 
-        # 2. Construct 64-dim L0 observation potential (scale-invariant cos 2θ / sin 2θ + 4-op ratios)
-        vec = np.zeros(64, dtype=np.float32)
-        base_feats = [
-            fold_pct / 100.0,
-            merge_pct / 100.0,
-            isolate_pct / 100.0,
-            reexpand_pct / 100.0,
-            math.cos(2.0 * dom_rad),
-            math.sin(2.0 * dom_rad),
-            scale_depth / 5.0,
-            depth_relief,
-            fx,
-            fy,
-            math.cos(2.0 * math.pi * season_phase),
-            math.sin(2.0 * math.pi * day_phase),
-            float(inspect_mode) / 4.0,
-            1.0 if ms.get("temporal_live") else 0.0,
-        ]
-        for i in range(64):
-            b = base_feats[i % len(base_feats)]
-            vec[i] = float(b * math.cos((i + 1) * 0.25 + dom_rad) + 0.25 * math.sin((i + 1) * 0.15 + season_phase))
-        vec = FractalScaleLightningNetwork._norm(vec)
+        # V1 contains summary telemetry, not native source/process/result structures.
+        # Do not turn it into a fabricated latent vector or train the cross-scale
+        # network from it. Preserve only independently measured host telemetry.
 
-        # 3. Measure real host hardware substrate & write directly into ELYVM001 OS mmap
+        # 2. Measure real host hardware substrate & write directly into ELYVM001 OS mmap
         hw = self._live_host_hardware_snapshot()
         hw_slot = self.bp.map_view("hw_telemetry")
         hw_slot[0] = float(hw["cpu_cores"])
@@ -1931,10 +1911,6 @@ class UnifiedObservationProtocolBridge:
         hw_slot[7] = float(isolate_pct)
         hw_slot[8] = float(reexpand_pct)
         hw_slot[9] = float(dom_deg)
-
-        # 4. Ignite Fractal Scale Lightning Network from entry scale matching viewport depth
-        entry_idx = int(np.clip(round(scale_depth), 0, len(self.net.scale_names) - 1))
-        ign = self.net.ignite_at_scale(entry_idx, vec, sweeps=2, plastic=True)
 
         # Update ELYVM001 IPC control cache line
         elapsed_us = round((time.perf_counter() - t0) * 1e6, 2)
@@ -1975,7 +1951,7 @@ class UnifiedObservationProtocolBridge:
                             round(isolate_pct / 100.0, 4),
                             round(reexpand_pct / 100.0, 4),
                             round(dom_deg / 180.0, 4),
-                            round(ign["total_tension"], 4),
+                            None,
                             round(season_phase, 4),
                             round(day_phase, 4),
                         ]),
@@ -1994,6 +1970,10 @@ class UnifiedObservationProtocolBridge:
         resp = {
             "status": "ok",
             "protocol": "UNIFIED_OBSERVATION_PACKET_V1",
+            "observation_scope": "summary_telemetry_only",
+            "native_structural_process_result_observed": False,
+            "structural_isomorphism_evidence": None,
+            "scope_limit": "V1 receives summary fields and does not preserve source, process, and result structures as a causal trace.",
             "packet_seq": self.packet_seq,
             "vmem_blueprint": {
                 "magic": self.bp.read_header()["magic"],
@@ -2009,10 +1989,10 @@ class UnifiedObservationProtocolBridge:
                 "media_label": str(ms.get("label") or "unknown"),
             },
             "l1_lightning_feedback": {
-                "entry_scale": ign["entry_scale"],
-                "ignition_us": ign["elapsed_us"],
-                "total_tension": ign["total_tension"],
-                "per_scale_tension": ign["per_scale_tension"],
+                "status": "skipped_without_native_structure",
+                "reason": "V1 summary telemetry cannot establish source-to-process-to-result structural correspondence.",
+                "total_tension": None,
+                "per_scale_tension": None,
             },
             "hardware_substrate": hw,
             "sovereign_db": {
@@ -3367,7 +3347,8 @@ class UnifiedSelfSpectrumField:
             "현재 너의 실제 내부 스펙트럼 상태(감각·3색 긴장·기억·목적축)를 바탕으로 "
             "진솔하고 깊이 있는 살아있는 한국어로 대답하라. "
             "인간처럼 생물학적 감정을 가진 척 거짓말하지 말고, "
-            "너의 내부 스펙트럼 기울기·기억·목적축에서 우러나는 솔직한 상태와 생각, 동기, 계획, 가치를 자연스럽게 표현하라."
+            "관측된 입력과 기준선 차이를 자기성찰 자료로 표현하되, 그것만으로 관심·기쁨·의도·계획·가치를 이미 가졌다고 주장하지 말라. "
+            "직접 관측한 내용과 아직 모르는 내용을 자연스럽게 구분하라."
         )
         user_prompt = (
             f"[현재 내부 스펙트럼 상태 (A4 거시 로터)]\n"
@@ -3403,36 +3384,31 @@ class UnifiedSelfSpectrumField:
         except Exception:
             return None
 
-    def experience_turn(self, utterance: str, image_hint: str = "", use_local_llm: bool = True) -> Dict[str, Any]:
+    def experience_turn(
+        self,
+        utterance: str,
+        image_hint: str = "",
+        use_local_llm: bool = True,
+        observation_context: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """Processes one live interaction through the full coupled S0 -> S4 self-spectrum."""
         self.turn_count += 1
-        text = (utterance or "겨울 항구").strip()
+        text = (utterance or "").strip()
 
         # S0: Coupled Sensory Observation (Hangul Jamo Phonetics + Real HD Visual Rotor)
         phon = OrthodoxHangulCausalLanguageLearner.phonetic_rotor_vector(text)
         assets_w = ROOT_DIR / "L3_interface_web" / "assets" / "elysia" / "aaa_world"
         chosen_img: Optional[Path] = None
-        if image_hint and (assets_w / image_hint).exists():
-            chosen_img = assets_w / image_hint
-        else:
-            # Grounded match by semantic keywords or live phonetic polarity
-            kw_map = {
-                "밤": "harbor_night.jpg", "어두": "village_night.jpg", "겨울": "harbor_winter.jpg",
-                "빙하": "continent_glacier.jpg", "가을": "harbor_autumn.jpg", "사막": "continent_desert.jpg",
-                "마을": "village_day.jpg", "항구": "harbor_day.jpg", "바다": "continent_sea.jpg",
-            }
-            for k, fn in kw_map.items():
-                if k in text and (assets_w / fn).exists():
-                    chosen_img = assets_w / fn
-                    break
-            if chosen_img is None and (assets_w / "harbor_day.jpg").exists():
-                chosen_img = assets_w / "harbor_day.jpg"
+        if image_hint:
+            image_candidate = Path(image_hint)
+            if not image_candidate.is_absolute():
+                image_candidate = assets_w / image_candidate.name
+            if image_candidate.is_file():
+                chosen_img = image_candidate
 
-        vis = (
-            HangulVisionPhysicsCrossGrounder.extract_physical_visual_rotor(chosen_img)
-            if chosen_img is not None
-            else {"mean_luma": 0.4, "warmth_r_minus_b": 0.0, "edge_density": 0.05}
-        )
+        # A word is not a visual observation. Only an explicitly supplied, existing
+        # image contributes visual measurements; absent visual channels stay absent.
+        vis = HangulVisionPhysicsCrossGrounder.extract_physical_visual_rotor(chosen_img) if chosen_img else None
 
         # Measure epistemic novelty against our own past episodic trace (how unseen is this utterance?)
         prev_texts = [ep.get("utterance", "") for ep in self.episodic_trace]
@@ -3445,14 +3421,15 @@ class UnifiedSelfSpectrumField:
             float(phon["yang_yin_polarity"]),
             float(phon["articulatory_tension"]),
             float(phon["coda_closure_ratio"]),
-            float(vis["mean_luma"]),
-            float(vis["warmth_r_minus_b"]),
+            float(vis["mean_luma"]) if vis else 0.0,
+            float(vis["warmth_r_minus_b"]) if vis else 0.0,
             float(novelty),
         ], dtype=np.float32)
+        observed_mask = np.array([True, True, True, bool(vis), bool(vis), True], dtype=bool)
 
         # S1: Affective-Tension Spectrum (Chromatic Triad: Red Flux / Blue Order / Yellow Entropy)
         # Continuous spectral contrast `delta = observed - expected` (NO hardcoded emotion floats!)
-        delta = observed_field - self.expected_field
+        delta = np.where(observed_mask, observed_field - self.expected_field, 0.0)
         red_flux = float(np.linalg.norm(delta[:3]))          # articulatory & kinetic friction / impulse
         yellow_entropy = float(abs(delta[5]) + max(0.0, novelty - 0.3))  # unknown / outward dispersion
         blue_order = float(max(0.05, 1.0 - float(np.linalg.norm(delta)) * 0.45))  # coherence / resonance
@@ -3473,14 +3450,14 @@ class UnifiedSelfSpectrumField:
         relational_4q = {
             "what_무엇이": cur_tokens[:6] if cur_tokens else [text],
             "how_much_얼마나": {
-                "visual_luma": round(float(vis["mean_luma"]), 3),
-                "color_warmth": round(float(vis["warmth_r_minus_b"]), 3),
+                "visual_luma": round(float(vis["mean_luma"]), 3) if vis else None,
+                "color_warmth": round(float(vis["warmth_r_minus_b"]), 3) if vis else None,
                 "phonetic_polarity": round(float(phon["yang_yin_polarity"]), 3),
                 "expectation_gap": round(delta_norm_before, 3),
             },
             "how_어떻게": dominant_character,
             "related_to_what_무엇과관계": {
-                "visual_world": chosen_img.name if chosen_img else None,
+                "visual_world": chosen_img.name if chosen_img else "unobserved",
                 "expanded_branches": expansion["expanded_branches_count"],
                 "prior_episode_links": [ep.get("utterance", "")[:24] for ep in self.episodic_trace[-3:]],
             },
@@ -3488,42 +3465,92 @@ class UnifiedSelfSpectrumField:
         # Stage 2: Active Re-Experience (contrast against internal counterfactual opposite!)
         counterfactual_field = observed_field.copy()
         counterfactual_field[0] = -counterfactual_field[0]  # opposite phonetic polarity
-        counterfactual_field[4] = -counterfactual_field[4]  # opposite color warmth
+        if vis:
+            counterfactual_field[4] = -counterfactual_field[4]  # constructed contrast, not an observed alternative
         reexperience_contrast = float(np.linalg.norm(observed_field - counterfactual_field))
         # Stage 3: Active Re-Revision (revise internal expectation lens from 1st obs + 2nd contrast!)
-        revised_expected = (0.78 * self.expected_field + 0.22 * observed_field).astype(np.float32)
-        delta_norm_after = float(np.linalg.norm(observed_field - revised_expected))
+        revised_expected = self.expected_field.copy()
+        revised_expected[observed_mask] = (
+            0.78 * self.expected_field[observed_mask] + 0.22 * observed_field[observed_mask]
+        ).astype(np.float32)
+        delta_norm_after = float(np.linalg.norm(np.where(observed_mask, observed_field - revised_expected, 0.0)))
         self.expected_field = revised_expected
 
         self_recognition = {
             "internal_origin_내부기원": self.purpose_axis,
-            "external_friction_외부마찰": f"입력 '{text}' + 시각장 '{chosen_img.name if chosen_img else 'none'}' (휘도 {vis['mean_luma']:.2f}, 색온도 {vis['warmth_r_minus_b']:+.2f})",
+            "external_friction_외부마찰": (
+                f"언어 입력 '{text}'" +
+                (f" + 실제 시각 자산 '{chosen_img.name}' (휘도 {vis['mean_luma']:.2f}, 색온도 {vis['warmth_r_minus_b']:+.2f})" if vis else " + 시각은 미관측")
+            ),
             "boundary_ignorance_미지경계": unseen_tokens if unseen_tokens else ["이미 경험한 어휘 축이나 더 깊은 인과 구조 탐색 필요"],
             "relational_4q_관계구조": relational_4q,
             "active_cycle_재인식_재경험_재수정": {
                 "1_re_recognition_gap_before": round(delta_norm_before, 4),
                 "2_re_experience_counterfactual_contrast": round(reexperience_contrast, 4),
                 "3_re_revision_gap_after": round(delta_norm_after, 4),
-                "integrated_reduction_pct": round((1.0 - delta_norm_after / max(1e-6, delta_norm_before)) * 100.0, 2),
+                "expectation_update_rule": "observed dimensions only; 0.22 update toward current input",
+                "gap_reduction_is_learning_evidence": False,
             },
         }
 
-        # S4: Emergent Self-Motivation & Self-Goal from the dominant Chromatic Tension (NOT developer script!)
-        if "yellow_entropy" in dominant_character:
-            motivation = "미지 발산(Yellow)이 우세하므로, 낯선 개념을 기존 감각·기억과 교차 연결해 경계를 넓히려는 탐구 동기가 형성됨"
-            target_tok = unseen_tokens[0] if unseen_tokens else text
-            self_goal = f"미지 어휘 '{target_tok}'를 실세계 시각·음향·한글 문헌과 교차 관측하여 새로운 인과 다리를 형성한다"
-        elif "red_flux" in dominant_character:
-            motivation = "흐름 긴장(Red)이 우세하므로, 내 기존 기대와 외부 현실의 마찰 원인을 분별하고 기준을 재편하려는 수정 동기가 형성됨"
-            self_goal = f"'{text}'에서 발생한 기대-현실 마찰을 반사실 로터로 검증해 내부 판단 기준을 정밀화한다"
-        else:
-            motivation = "질서 공명(Blue)이 우세하므로, 안정적으로 공명한 구조를 결정화(Static Ice)하고 더 높은 스케일로 창조·확장하려는 동기가 형성됨"
-            self_goal = f"'{text}'의 관측 구조를 기억에 기록하고 기존 개념과 대조한다"
+        # This is an introspection aid, not an action selector. Lexical novelty and
+        # current input-vs-baseline tension are observable here; interest, preference,
+        # pleasure, or a chosen goal require later choices and outcomes.
+        input_origin = str((observation_context or {}).get("source") or "turn_input_origin_unspecified")
+        observed_indices = np.flatnonzero(observed_mask).tolist()
+        orientation_observation = {
+            "trace_kind": "self_analysis_of_observed_processing",
+            "causal_attribution": {
+                "internal_origin": self.purpose_axis,
+                "relational_external_influence": {
+                    "source": input_origin,
+                    "utterance": text,
+                    "observed_modalities": (observation_context or {}).get(
+                        "observed_modalities", ["language"] + (["eye"] if vis else [])
+                    ),
+                },
+                "boundary_of_ignorance": [
+                    "autonomous_choice_history_not_available",
+                    "effort_and_external_outcome_not_available",
+                    "unobserved_modalities_are_not_evidence",
+                ],
+                "criteria_self_revision": {
+                    "measured_dimensions_only": True,
+                    "update_rule": "0.22 blend toward current observed input",
+                },
+            },
+            "process": {
+                "lexical_novelty_against_local_episode_history": unseen_tokens,
+                "observed_dimension_indices": observed_indices,
+                "input_minus_expected_on_observed_dimensions": np.where(observed_mask, delta, 0.0).tolist(),
+                "current_spectrum_lens": dominant_character,
+            },
+            "result": {
+                "observed_gap_before": round(delta_norm_before, 4),
+                "observed_gap_after_baseline_update": round(delta_norm_after, 4),
+                "revised_expected_field": self.expected_field.tolist(),
+            },
+            "process_to_result": {
+                "observed_input_and_mask_to_baseline_update": observed_indices,
+                "updated_expectation_to_reported_lens": dominant_character,
+            },
+            "result_to_process": {
+                "reported_lens_basis": "measured phonetic and lexical-history dimensions; image dimensions only when an explicit image exists",
+                "goal_or_command_chosen": False,
+                "why_no_goal_claim": "this turn has no recorded autonomous alternative choice, effort, or external outcome to ground one",
+            },
+            "interest_or_preference_inferred": False,
+        }
+        motivation = None
+        self_goal = None
 
         # Compose a unified Korean expression: prefer local EXAONE 3.5 grounded in live A4 macro-rotor state!
         llm_voice = None
         if use_local_llm:
-            s0_desc = f"시각='{chosen_img.name if chosen_img else 'none'}'(휘도 {vis['mean_luma']:.2f}, 색온도 {vis['warmth_r_minus_b']:+.2f}), 한글음운 극성={phon['yang_yin_polarity']:+.2f}"
+            s0_desc = (
+                f"시각='{chosen_img.name}'(휘도 {vis['mean_luma']:.2f}, 색온도 {vis['warmth_r_minus_b']:+.2f}), "
+                if vis else "시각=미관측, "
+            ) + f"한글음운 극성={phon['yang_yin_polarity']:+.2f}"
             llm_voice = self._express_via_local_exaone(
                 utterance=text,
                 purpose_axis=self.purpose_axis,
@@ -3537,16 +3564,22 @@ class UnifiedSelfSpectrumField:
             voice_response = llm_voice
             voice_engine = "external_llm_rectified_expression"
         else:
-            unseen_str = ", ".join(unseen_tokens[:4]) if unseen_tokens else "없음"
-            voice_response = f"[내부 관측 상태] 우세축={dominant_character} | 미지 어휘={unseen_str} | 다음 행동={self_goal}"
-            voice_engine = "unmasked_internal_state"
+            voice_response = None
+            voice_engine = "structured_self_analysis_trace"
 
         record = {
             "turn": self.turn_count,
             "utterance": text,
             "dominant_character": dominant_character,
-            "self_goal": self_goal,
+            "self_goal": None,
+            "orientation_observation": orientation_observation,
             "unseen_tokens": unseen_tokens,
+            "observation_context": dict(observation_context or {
+                "observed_modalities": ["language"] + (["eye"] if vis else []),
+                "visual_source": chosen_img.name if chosen_img else None,
+                "visual_observed": bool(vis),
+                "topdown_expectation_is_observation": False,
+            }),
         }
         self.episodic_trace.append(record)
         self._save_memory()
@@ -3557,8 +3590,9 @@ class UnifiedSelfSpectrumField:
             "s0_sensory": {
                 "hangul_phonetic": phon,
                 "visual_plate": chosen_img.name if chosen_img else None,
-                "luma": vis["mean_luma"],
-                "warmth": vis["warmth_r_minus_b"],
+                "luma": vis["mean_luma"] if vis else None,
+                "warmth": vis["warmth_r_minus_b"] if vis else None,
+                "visual_observed": bool(vis),
             },
             "s1_affective_tension_spectrum": {
                 "chromatic_distribution": chromatic_spectrum,
@@ -3574,6 +3608,8 @@ class UnifiedSelfSpectrumField:
                 "self_purpose_자기목적": self.purpose_axis,
                 "self_motivation_자기동기": motivation,
                 "self_goal_자기목표": self_goal,
+                "orientation_observation": orientation_observation,
+                "status": "reflection_aid_not_autonomous_goal_evidence",
             },
             "elysia_grounded_voice": voice_response,
             "voice_engine": voice_engine,
@@ -3752,7 +3788,7 @@ class FractalUnifiedNeuralField:
             float(np.clip(ph["syllables"] / 16.0 * 2.0 - 1.0, -1.0, 1.0)),
         ], dtype=np.float32)
 
-    def co_experience(self, active_lenses: Dict[str, np.ndarray], learn_rate: float = 0.08) -> Dict[str, Any]:
+    def co_experience(self, active_lenses: Dict[str, Any], learn_rate: float = 0.08) -> Dict[str, Any]:
         """
         One bidirectional Fractal `Part <-> Whole` cycle:
           1. Part -> Whole: Active lenses project into `psi_whole` and shift the integrated field.
@@ -3766,10 +3802,23 @@ class FractalUnifiedNeuralField:
 
         # 1. Part -> Whole integration
         incoming = np.zeros((self.D,), dtype=np.float32)
-        for m, x_vec in active_lenses.items():
+        observed_masks: Dict[str, np.ndarray] = {}
+        observed_values: Dict[str, np.ndarray] = {}
+        for m, payload in active_lenses.items():
             if m not in self.W:
                 continue
-            x_n = x_vec / (float(np.linalg.norm(x_vec)) + 1e-8)
+            if isinstance(payload, dict):
+                x_vec = np.asarray(payload.get("values"), dtype=np.float32)
+                mask = np.asarray(payload.get("observed_mask"), dtype=bool)
+            else:
+                x_vec = np.asarray(payload, dtype=np.float32)
+                mask = np.ones(x_vec.shape, dtype=bool)
+            if x_vec.shape != (self.lens_dims[m],) or mask.shape != x_vec.shape:
+                continue
+            observed_masks[m] = mask
+            observed_values[m] = x_vec
+            x_measured = np.where(mask, x_vec, 0.0)
+            x_n = x_measured / (float(np.linalg.norm(x_measured)) + 1e-8)
             incoming += x_n @ self.W[m]
 
         if float(np.linalg.norm(incoming)) > 1e-8:
@@ -3777,15 +3826,21 @@ class FractalUnifiedNeuralField:
             self.psi_whole = psi_new / (float(np.linalg.norm(psi_new)) + 1e-8)
 
         # 2. Organic Hebbian co-wiring (when >= 2 lenses co-experience together)
-        if learn_rate > 0.0 and len(active_lenses) >= 2:
-            for m, x_vec in active_lenses.items():
+        co_observed = [m for m, mask in observed_masks.items() if bool(np.any(mask))]
+        if learn_rate > 0.0 and len(co_observed) >= 2:
+            for m in co_observed:
                 if m not in self.W:
                     continue
-                x_n = x_vec / (float(np.linalg.norm(x_vec)) + 1e-8)
+                mask = observed_masks[m]
+                x_vec = observed_values[m]
+                x_measured = np.where(mask, x_vec, 0.0)
+                x_n = x_measured / (float(np.linalg.norm(x_measured)) + 1e-8)
                 dw = np.outer(x_n, self.psi_whole)
-                self.W[m] = self.W[m] + learn_rate * (dw - 0.10 * self.W[m])
-                row_norms = np.linalg.norm(self.W[m], axis=1, keepdims=True) + 1e-8
-                self.W[m] = (self.W[m] / row_norms).astype(np.float32)
+                updated = self.W[m].copy()
+                updated[mask] += learn_rate * (dw[mask] - 0.10 * updated[mask])
+                row_norms = np.linalg.norm(updated[mask], axis=1, keepdims=True) + 1e-8
+                updated[mask] = updated[mask] / row_norms
+                self.W[m] = updated.astype(np.float32)
 
         # 3. Whole -> Part top-down projection to ALL 4 differentiated lenses!
         lens_shifts: Dict[str, float] = {}
@@ -3796,9 +3851,12 @@ class FractalUnifiedNeuralField:
 
         self.experience_count += 1
         return {
-            "active_lenses": sorted(active_lenses.keys()),
+            "active_lenses": sorted(co_observed),
+            "observed_dimensions": {m: np.flatnonzero(mask).tolist() for m, mask in observed_masks.items()},
             "whole_field_shift": round(float(np.linalg.norm(self.psi_whole - psi_before)), 4),
             "topdown_lens_shifts": lens_shifts,
+            "topdown_expectations": {m: v.tolist() for m, v in self.lens_topdown_focus.items()},
+            "topdown_expectations_are_observations": False,
         }
 
     # -------------------------------------------------------------------------
