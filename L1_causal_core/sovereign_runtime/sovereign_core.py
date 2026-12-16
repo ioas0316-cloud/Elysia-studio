@@ -11969,6 +11969,42 @@ rl.on('line', l => {
             binary_fabric=binary_fabric,
         )
 
+    def run_persistent_external_reality_learning_cycle(
+        self,
+        db_path: Optional[str] = None,
+        n_rounds: int = 3,
+        steps_per_round: int = 45,
+        reset_checkpoint: bool = False,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """미래 훔쳐보기 0% · 에이전트 결과 제작 0% · 실사 영상 영속 모방·재현·어긋남 환류 학습 순환."""
+        from L1_causal_core.sensory_lenses.modal_lenses import ScaleRotorPredictiveNeuralField
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return ScaleRotorPredictiveNeuralField.run_persistent_external_reality_learning_cycle(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            n_rounds=n_rounds,
+            steps_per_round=steps_per_round,
+            reset_checkpoint=reset_checkpoint,
+            binary_fabric=binary_fabric,
+        )
+
+    def run_universal_positional_compositional_rotor_cycle(
+        self,
+        db_path: Optional[str] = None,
+        binary_fabric: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """유한 기저 자유도 원소 × 위치 스케일 자리올림 × 구조축 역발견 (숫자·실제AST코드·실사광학시공간·한글자모·물리법칙 단일 엔진)."""
+        from L1_causal_core.sensory_lenses.modal_lenses import CompositionalScaleRotor
+        ws_root = Path(__file__).resolve().parents[2]
+        resolved_db = str(db_path or (ws_root / "data" / "open_sandbox" / "elysia_concept_rotors.db"))
+        return CompositionalScaleRotor.run_universal_positional_compositional_rotor_cycle(
+            ws_root=ws_root,
+            db_path=resolved_db,
+            binary_fabric=binary_fabric,
+        )
+
     def run_active_intervention_reflux_learning_cycle(
         self,
         db_path: Optional[str] = None,
