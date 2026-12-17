@@ -855,8 +855,34 @@ class ElysiaSovereignCore:
                 },
             }
 
+        def _vmem_s4_s3_boundary_exact() -> Dict[str, Any]:
+            # Microcosm boundary-tension exact division/detachment search (no fixed top_s4/top_s3 pruning)
+            res = cf._vmem.query_face_bound_exact(q_chem, face="all", top_k=5)
+            return {
+                "buffer": cf._vmem.leaf_mmap,
+                "process_trace": {
+                    "query_concept": chem_obj.concept_id,
+                    "query_rotor": q_chem.tolist(),
+                    "retrieval_path": "s4_s3_boundary_tension_exact",
+                    "selected_face": res.get("face"),
+                    "total_rows": res.get("total_items"),
+                    "rows_visited": res.get("scanned_leaves"),
+                    "equilibrium_threshold_tau_k": res.get("equilibrium_threshold_tau_k"),
+                    "cell_division_trace": res.get("cell_division_trace"),
+                    "ranked_candidates": res.get("hits", []),
+                    "candidate_identity_source": "query_face_bound_exact lazy concept hydration",
+                },
+                "phenomenon": {
+                    "rows_touched": int(res.get("scanned_leaves", 0)),
+                    "zero_copy_fold_pct": res.get("zero_copy_fold_pct"),
+                    "top_hit": res["hits"][0]["concept_id"] if res.get("hits") else "none",
+                    "top_score": res["hits"][0]["resonance"] if res.get("hits") else 0.0,
+                },
+            }
+
         obs_mem_full = self.observe_cross_layer_phenomenon("개념장135K_전체스캔", _vmem_unfolded_full_scan)
         obs_mem_fold = self.observe_cross_layer_phenomenon("개념장135K_S4S3폴딩", _vmem_s4_s3_folded)
+        obs_mem_exact = self.observe_cross_layer_phenomenon("개념장135K_경계장력분열", _vmem_s4_s3_boundary_exact)
         if obs_mem_full.get("status") != "observed" or obs_mem_fold.get("status") != "observed":
             return {
                 "status": "blocked",
@@ -887,14 +913,23 @@ class ElysiaSovereignCore:
             for row in (((obs_mem_fold.get("process_trace") or {}).get("selection_trace") or {}).get("selected_s3_shells") or [])
         }
         full_candidate_shells = (obs_mem_full.get("process_trace") or {}).get("candidate_shells", [])
+        exact_candidates = (obs_mem_exact.get("process_trace") or {}).get("ranked_candidates", []) if obs_mem_exact.get("status") == "observed" else []
+        exact_candidate_ids = [row.get("concept_id") for row in exact_candidates if row.get("concept_id")]
+        exact_candidate_set = set(exact_candidate_ids)
         vmem_candidate_comparison = {
             "query_concept": (obs_mem_full.get("process_trace") or {}).get("query_concept"),
             "full_scan_ranked_ids": full_candidate_ids,
             "folded_ranked_ids": folded_candidate_ids,
+            "boundary_exact_ranked_ids": exact_candidate_ids,
             "shared_candidates": sorted(full_candidate_set & folded_candidate_set),
+            "boundary_exact_shared_candidates": sorted(full_candidate_set & exact_candidate_set),
             "full_scan_only": [cid for cid in full_candidate_ids if cid not in folded_candidate_set],
             "folded_only": [cid for cid in folded_candidate_ids if cid not in full_candidate_set],
             "same_ranked_candidates": full_candidate_ids == folded_candidate_ids,
+            "boundary_exact_preserves_all_candidates": full_candidate_ids == exact_candidate_ids,
+            "boundary_exact_rows_visited": (obs_mem_exact.get("process_trace") or {}).get("rows_visited"),
+            "boundary_exact_fold_pct": (obs_mem_exact.get("phenomenon") or {}).get("zero_copy_fold_pct"),
+            "boundary_exact_division_trace": (obs_mem_exact.get("process_trace") or {}).get("cell_division_trace"),
             "full_candidate_shell_coverage": [
                 {**row, "s3_selected_by_fold": row.get("s3_shell") in selected_s3 if row.get("s3_shell") is not None else None}
                 for row in full_candidate_shells
@@ -955,6 +990,7 @@ class ElysiaSovereignCore:
             "experiment_2_135k_vmem": {
                 "unfolded_full_scan": obs_mem_full,
                 "s4_s3_folded_mmap": obs_mem_fold,
+                "s4_s3_boundary_exact": obs_mem_exact,
                 "candidate_process_result_comparison": vmem_candidate_comparison,
                 "hardware_speedup_x": mem_speedup,
                 "rotor_contrast_diff_axes": list(ct_mem.get("difference_concept", {}).get("components", {}).keys()),
@@ -12647,6 +12683,384 @@ rl.on('line', l => {
             n_cycles=n_cycles,
             reset_state=reset_state,
         )
+
+    def run_internal_neural_cell_differentiation_from_optics(
+        self,
+        division_tension_l2: float = 0.28,
+        bind_threshold_cos: float = 0.72,
+        detach_threshold_cos: float = 0.30,
+        max_internal_cells: int = 16,
+    ) -> Dict[str, Any]:
+        """
+        외부 픽셀을 네모 셀로 자르지 않고, 외부는 광학 구성요소(광원·색온도·반사/그림자·광류운동·공간곡률)로 두고
+        엘리시아 '내부 신경·개념 셀(단위 1)' 자체가 분열·가역 시냅스 결합/이탈·역할 분화하는 소세계 구조 실증:
+          1) 외부 하늘(실제 영상·이미지 원천 4종, SHA-256 보존)에서 픽셀 분할이 아닌 고유 광학 구성요소
+             [S4 광원 휘도·색온도(L*, a*, b*), S2 반사 하이라이트·그림자·대비, S3 광류 운동·응집도, S1 공간 경계 곡률]
+             12차원 연속 광학 상태 스트림을 추출.
+          2) 엘리시아 내부는 미분화된 단일 신경 셀(`내부신경셀:근원_단위1`) 1개에서 출발.
+          3) 외부 광학 자극이 유입될 때 한 내부 셀의 내부 분산 장력이 임계를 넘으면,
+             **내부 신경 셀 자체가** 주 분산 광학 축을 따라 두 딸 셀로 분열(Division)하고 계보(`derived_from`)를 보존.
+          4) 연속 시간축에서 함께 활성화되거나 광학 축이 공명하는 내부 셀들은 시냅스로 결합(Binding -> 기능 조직)하고,
+             모순·저상관 링크는 가역적으로 이탈(Detachment).
+          5) 분열·결합된 내부 셀들이 어떤 광학 구성요소에 가장 민감하게 특화됐는지(광원 감응/반사·대비 감응/운동 감응/경계곡률 감응)
+             스스로 분화(Differentiation)하고 중앙 DB(`ConceptRotor` + `scale_loci` + `synapse_edges`)에 영속 기록.
+        """
+        from contextlib import closing as _closing
+        import hashlib as _hashlib
+        import sqlite3 as _sql
+        import cv2 as _cv
+        from PIL import Image as _Image
+
+        t0 = time.perf_counter()
+        self._ensure_living_organs()
+
+        media_specs = [
+            ("video", "data/open_sandbox/youtube_multimodal/nature_env/forest_river_clip.mp4", [40, 120, 220, 320, 420]),
+            ("video", "data/open_sandbox/youtube_multimodal/game_custom/inzoi_studio_36s.mp4", [60, 200, 380, 560, 740]),
+            ("video", "data/open_sandbox/youtube_multimodal/azeria/azeria_clip.mp4", [100, 350, 650, 950, 1250]),
+            ("image", "L3_interface_web/assets/elysia/aaa_world/harbor_day.jpg", [0]),
+            ("image", "L3_interface_web/assets/elysia/aaa_world/harbor_night.jpg", [0]),
+            ("image", "L3_interface_web/assets/elysia/aaa_world/harbor_sunset.jpg", [0]),
+        ]
+
+        CONSTITUENT_NAMES = [
+            "S4_illuminant_luma",
+            "S4_chroma_warmth_a",
+            "S4_chroma_sky_b",
+            "S4_illuminant_spread",
+            "S2_specular_highlight",
+            "S2_shadow_depth",
+            "S2_dynamic_contrast",
+            "S3_optical_flow_speed",
+            "S3_flow_directional_coherence",
+            "S3_flow_div_curl",
+            "S1_boundary_grad_energy",
+            "S1_orientation_anisotropy",
+        ]
+        CONSTITUENT_GROUPS = {
+            "illuminant_chroma_receptors": (0, 1, 2, 3),
+            "surface_reflectance_contrast_receptors": (4, 5, 6),
+            "optical_motion_flow_receptors": (7, 8, 9),
+            "spatial_boundary_curvature_receptors": (10, 11),
+        }
+
+        def _extract_optical_constituents(rgb0: np.ndarray, rgb1: Optional[np.ndarray] = None) -> np.ndarray:
+            """Extract 12 native optical constituents (NO pixel-to-cell chopping!)."""
+            f0 = _cv.resize(np.clip(rgb0, 0.0, 1.0).astype(np.float32), (256, 144), interpolation=_cv.INTER_AREA)
+            lab = _cv.cvtColor(f0, _cv.COLOR_RGB2LAB)
+            L_norm = lab[:, :, 0] / 100.0
+            a_norm = (lab[:, :, 1] + 128.0) / 255.0
+            b_norm = (lab[:, :, 2] + 128.0) / 255.0
+            # S4 Illuminant & chromatic temperature
+            s4_luma = float(np.mean(L_norm))
+            s4_a = float(np.mean(a_norm))
+            s4_b = float(np.mean(b_norm))
+            s4_spread = float(np.std(_cv.GaussianBlur(L_norm, (0, 0), sigmaX=12.0)))
+            # S2 Reflectance / specular / shadow / contrast
+            s2_spec = float(np.mean(L_norm > 0.85))
+            s2_shad = float(np.mean(L_norm < 0.22))
+            s2_cont = float(np.percentile(L_norm, 95) - np.percentile(L_norm, 5))
+            # S3 Optical flow / kinematic field
+            if rgb1 is not None:
+                f1 = _cv.resize(np.clip(rgb1, 0.0, 1.0).astype(np.float32), (256, 144), interpolation=_cv.INTER_AREA)
+                g0 = _cv.cvtColor((f0 * 255).astype(np.uint8), _cv.COLOR_RGB2GRAY)
+                g1 = _cv.cvtColor((f1 * 255).astype(np.uint8), _cv.COLOR_RGB2GRAY)
+                flow = _cv.calcOpticalFlowFarneback(g0, g1, None, 0.5, 3, 13, 3, 5, 1.2, 0)
+                u, v = flow[..., 0], flow[..., 1]
+                mag = np.hypot(u, v)
+                s3_speed = float(np.tanh(np.mean(mag) / 4.0))
+                mean_vec = float(np.hypot(np.mean(u), np.mean(v)))
+                s3_coher = float(mean_vec / (float(np.mean(mag)) + 1e-4))
+                div_curl = float(np.mean(np.abs(np.gradient(u, axis=1) + np.gradient(v, axis=0)) + np.abs(np.gradient(v, axis=1) - np.gradient(u, axis=0))))
+                s3_dc = float(np.tanh(div_curl / 2.0))
+            else:
+                s3_speed, s3_coher, s3_dc = 0.0, 0.0, 0.0
+            # S1 Spatial boundary & orientation anisotropy
+            gx = _cv.Sobel(L_norm, _cv.CV_32F, 1, 0, ksize=3)
+            gy = _cv.Sobel(L_norm, _cv.CV_32F, 0, 1, ksize=3)
+            gmag = np.hypot(gx, gy)
+            s1_grad = float(np.tanh(np.mean(gmag) * 2.5))
+            jxx = float(np.mean(gx * gx))
+            jyy = float(np.mean(gy * gy))
+            jxy = float(np.mean(gx * gy))
+            aniso = float(math.hypot(jxx - jyy, 2.0 * jxy) / (jxx + jyy + 1e-6))
+            return np.array(
+                [s4_luma, s4_a, s4_b, s4_spread, s2_spec, s2_shad, s2_cont, s3_speed, s3_coher, s3_dc, s1_grad, aniso],
+                dtype=np.float32,
+            )
+
+        # 1. Harvest real external optical constituent stream with SHA-256 provenance
+        stimuli: List[Dict[str, Any]] = []
+        source_hashes: Dict[str, str] = {}
+        for kind, rel_p, frame_idxs in media_specs:
+            fp = ROOT_DIR / rel_p
+            if not fp.exists():
+                continue
+            source_hashes[rel_p] = _hashlib.sha256(fp.read_bytes()).hexdigest()
+            if kind == "video":
+                cap = _cv.VideoCapture(str(fp))
+                nf = int(cap.get(_cv.CAP_PROP_FRAME_COUNT))
+                for fi in frame_idxs:
+                    if fi + 3 >= nf:
+                        continue
+                    cap.set(_cv.CAP_PROP_POS_FRAMES, fi)
+                    ok0, b0 = cap.read()
+                    cap.set(_cv.CAP_PROP_POS_FRAMES, fi + 2)
+                    ok1, b1 = cap.read()
+                    if ok0 and ok1:
+                        r0 = _cv.cvtColor(b0, _cv.COLOR_BGR2RGB).astype(np.float32) / 255.0
+                        r1 = _cv.cvtColor(b1, _cv.COLOR_BGR2RGB).astype(np.float32) / 255.0
+                        stimuli.append({"source": rel_p, "frame": fi, "vec": _extract_optical_constituents(r0, r1)})
+                cap.release()
+            else:
+                with _Image.open(fp) as im:
+                    r0 = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
+                stimuli.append({"source": rel_p, "frame": 0, "vec": _extract_optical_constituents(r0, None)})
+
+        if len(stimuli) < 6:
+            return {"status": "blocked_insufficient_real_optical_sources", "count": len(stimuli)}
+
+        # Standardize optical constituent axes across experienced reality so no single unit dominates
+        raw_mat = np.stack([s["vec"] for s in stimuli], axis=0)
+        col_mean = raw_mat.mean(axis=0)
+        col_std = np.maximum(raw_mat.std(axis=0), 1e-4)
+        norm_mat = (raw_mat - col_mean[None, :]) / col_std[None, :]
+        # Unit-normalize each standardized optical state onto S^11
+        norm_mat = norm_mat / np.maximum(np.linalg.norm(norm_mat, axis=1, keepdims=True), 1e-8)
+
+        # 2. Internal Microcosm Neural Cells: start from 1 single undifferentiated root cell (Unit '1')
+        internal_cells: List[Dict[str, Any]] = [{
+            "cell_id": "내부신경셀:근원_단위1",
+            "parent_id": None,
+            "generation": 0,
+            "members": [],
+            "center": norm_mat[0].copy(),
+            "division_axis_constituent": "undifferentiated_root",
+        }]
+        division_log: List[Dict[str, Any]] = []
+        synapses: Dict[Tuple[str, str], float] = {}
+        detached_synapses: List[Dict[str, Any]] = []
+        prev_active_cell: Optional[str] = None
+        next_cell_seq = 1
+
+        def _recompute_cell(cell: Dict[str, Any]) -> float:
+            if not cell["members"]:
+                return 0.0
+            sub = norm_mat[cell["members"]]
+            c = sub.mean(axis=0)
+            cn = float(np.linalg.norm(c))
+            cell["center"] = c / cn if cn > 1e-8 else sub[0].copy()
+            return float(np.max(np.linalg.norm(sub - cell["center"][None, :], axis=1)))
+
+        # Stream external optical reality through Elysia's internal neural cells (2 full passes for reversible binding/detachment)
+        for pass_i in range(2):
+            for c in internal_cells:
+                c["members"] = []
+            prev_active_cell = None
+            for s_idx, stim in enumerate(stimuli):
+                x = norm_mat[s_idx]
+                # Gravitational attraction to existing internal neural cells
+                best_ci = int(np.argmax([float(c["center"] @ x) for c in internal_cells]))
+                cell = internal_cells[best_ci]
+                cell["members"].append(s_idx)
+                internal_radius = _recompute_cell(cell)
+
+                # Synaptic Binding & Detachment with temporally preceding active internal cell
+                cur_cid = cell["cell_id"]
+                if prev_active_cell is not None and prev_active_cell != cur_cid:
+                    key = (prev_active_cell, cur_cid) if prev_active_cell < cur_cid else (cur_cid, prev_active_cell)
+                    prev_obj = next((cc for cc in internal_cells if cc["cell_id"] == prev_active_cell), None)
+                    if prev_obj is not None:
+                        cos_link = float(prev_obj["center"] @ cell["center"])
+                        if cos_link >= bind_threshold_cos:
+                            synapses[key] = round(min(3.0, synapses.get(key, 0.0) + 0.45 * cos_link), 4)
+                        elif key in synapses and cos_link < detach_threshold_cos:
+                            old_w = synapses.pop(key)
+                            detached_synapses.append({"edge": list(key), "cos_at_detach": round(cos_link, 4), "prior_weight": old_w, "pass": pass_i + 1})
+                prev_active_cell = cur_cid
+
+                # Internal Cell Division (1 -> 2) ONLY when internal optical dispersion exceeds equilibrium!
+                if internal_radius > division_tension_l2 and len(cell["members"]) >= 2 and len(internal_cells) < max_internal_cells:
+                    m_idxs = list(cell["members"])
+                    sub = norm_mat[m_idxs]
+                    # Principal internal tension axis = diametral optical poles inside THIS internal cell
+                    dots_c = sub @ cell["center"]
+                    pole_a = sub[int(np.argmin(dots_c))]
+                    pole_b = sub[int(np.argmin(sub @ pole_a))]
+                    axis_diff = np.abs(pole_a - pole_b)
+                    dom_axis_idx = int(np.argmax(axis_diff))
+                    dom_axis_name = CONSTITUENT_NAMES[dom_axis_idx]
+
+                    left_m = [m_idxs[i] for i in range(len(m_idxs)) if float(sub[i] @ pole_a) >= float(sub[i] @ pole_b)]
+                    right_m = [m_idxs[i] for i in range(len(m_idxs)) if float(sub[i] @ pole_a) < float(sub[i] @ pole_b)]
+                    if left_m and right_m:
+                        parent_cid = cell["cell_id"]
+                        gen_next = cell["generation"] + 1
+                        c_a_id = f"내부신경셀:G{gen_next}_{next_cell_seq}_{dom_axis_name[:12]}_A"
+                        next_cell_seq += 1
+                        c_b_id = f"내부신경셀:G{gen_next}_{next_cell_seq}_{dom_axis_name[:12]}_B"
+                        next_cell_seq += 1
+                        cell_a = {"cell_id": c_a_id, "parent_id": parent_cid, "generation": gen_next, "members": left_m, "center": pole_a.copy(), "division_axis_constituent": dom_axis_name}
+                        cell_b = {"cell_id": c_b_id, "parent_id": parent_cid, "generation": gen_next, "members": right_m, "center": pole_b.copy(), "division_axis_constituent": dom_axis_name}
+                        rad_a = _recompute_cell(cell_a)
+                        rad_b = _recompute_cell(cell_b)
+                        internal_cells.pop(best_ci)
+                        internal_cells.append(cell_a)
+                        internal_cells.append(cell_b)
+                        division_log.append({
+                            "pass": pass_i + 1,
+                            "parent_cell": parent_cid,
+                            "daughters": [c_a_id, c_b_id],
+                            "trigger_optical_constituent": dom_axis_name,
+                            "parent_radius_before": round(internal_radius, 4),
+                            "daughter_radii_after": [round(rad_a, 4), round(rad_b, 4)],
+                        })
+
+        # 3. Emergent Synaptic Binding & Detachment across mature differentiated internal cells
+        #    Bind pairs whose internal receptive centers resonate above bind_threshold_cos; detach below detach_threshold_cos
+        for i in range(len(internal_cells)):
+            for j in range(i + 1, len(internal_cells)):
+                ca, cb = internal_cells[i], internal_cells[j]
+                key = (ca["cell_id"], cb["cell_id"]) if ca["cell_id"] < cb["cell_id"] else (cb["cell_id"], ca["cell_id"])
+                cos_ij = float(ca["center"] @ cb["center"])
+                if cos_ij >= bind_threshold_cos:
+                    synapses[key] = round(max(synapses.get(key, 0.0), cos_ij), 4)
+                elif key in synapses and cos_ij < detach_threshold_cos:
+                    old_w = synapses.pop(key)
+                    detached_synapses.append({"edge": list(key), "cos_at_detach": round(cos_ij, 4), "prior_weight": old_w, "pass": "post_maturation"})
+
+        # 4. Emergent Functional Differentiation of each internal neural cell purely from its receptive optical profile
+        differentiated_cells: List[Dict[str, Any]] = []
+        tissue_groups: Dict[str, List[str]] = {g: [] for g in CONSTITUENT_GROUPS}
+        final_radii: List[float] = []
+        for c in internal_cells:
+            rad = _recompute_cell(c)
+            final_radii.append(rad)
+            # Determine dominant optical constituent group by peak standardized response |center|
+            grp_strengths = {
+                g_name: float(np.mean(np.abs(c["center"][list(g_idxs)])))
+                for g_name, g_idxs in CONSTITUENT_GROUPS.items()
+            }
+            dom_group = max(grp_strengths.items(), key=lambda kv: kv[1])[0]
+            tissue_groups[dom_group].append(c["cell_id"])
+            dom_constituent = CONSTITUENT_NAMES[int(np.argmax(np.abs(c["center"])))]
+            sources_hit = sorted(set(stimuli[m]["source"] for m in c["members"]))
+            differentiated_cells.append({
+                "cell_id": c["cell_id"],
+                "parent_id": c["parent_id"],
+                "generation": c["generation"],
+                "member_observations": len(c["members"]),
+                "internal_radius_l2": round(rad, 4),
+                "emergent_functional_tissue": dom_group,
+                "peak_optical_constituent": dom_constituent,
+                "division_trigger_constituent": c["division_axis_constituent"],
+                "external_sources_bound": sources_hit,
+            })
+
+        root_radius_all = float(np.max(np.linalg.norm(norm_mat - (norm_mat.mean(axis=0) / max(float(np.linalg.norm(norm_mat.mean(axis=0))), 1e-8))[None, :], axis=1)))
+        mean_final_radius = float(np.mean(final_radii)) if final_radii else 0.0
+
+        # 5. Persist internal neural cell hierarchy + synapses into elysia_concept_rotors.db & clean off-target pixel quadtree row
+        cf = self._concept_field
+        master_cid = "내부신경소세계:광학구성요소_세포분열분화망"
+        cf.define_concept(
+            master_cid,
+            scale=4,
+            kind="internal_neural_cell_differentiation_trace",
+            components={
+                "external_optical_sources": json.dumps(source_hashes, ensure_ascii=False),
+                "cell_count_growth": f"1->{len(differentiated_cells)}",
+                "division_events": str(len(division_log)),
+                "root_internal_radius_before": str(round(root_radius_all, 4)),
+                "mean_cell_radius_after": str(round(mean_final_radius, 4)),
+                "bound_synapses": str(len(synapses)),
+                "detached_synapses": str(len(detached_synapses)),
+                "emergent_tissues": json.dumps({k: len(v) for k, v in tissue_groups.items()}, ensure_ascii=False),
+                "evidence_boundary": "Internal neural cell division/differentiation over 12 extracted optical constituents from 6 real workspace media sources; does not chop pixels into cells and does not claim biological consciousness or 3D semantic understanding.",
+            },
+            perspectives={
+                "external_vs_internal_separation": "external=native_optical_constituents, internal=dividing_neural_concept_cells",
+                "tension_contraction": f"{round(root_radius_all, 4)}->{round(mean_final_radius, 4)}",
+            },
+            causal_links=[
+                (master_cid, "internal_cell_differentiated_into", c["cell_id"])
+                for c in differentiated_cells
+            ],
+            evidence={
+                "source_hashes": source_hashes,
+                "stimuli_count": len(stimuli),
+                "constituent_names": CONSTITUENT_NAMES,
+                "division_log": division_log,
+                "differentiated_cells": differentiated_cells,
+                "bound_synapses": [{"edge": list(k), "weight": w} for k, w in synapses.items()],
+                "detached_synapses": detached_synapses,
+            },
+            scale_loci={
+                "optical_constituent_axes": CONSTITUENT_NAMES,
+                "internal_cell_generations": sorted(set(c["generation"] for c in differentiated_cells)),
+                "internal_radius_before_after": [round(root_radius_all, 4), round(mean_final_radius, 4)],
+                "emergent_tissue_counts": {k: len(v) for k, v in tissue_groups.items()},
+            },
+        )
+        for c in differentiated_cells:
+            cf.define_concept(
+                c["cell_id"],
+                scale=min(4, 1 + c["generation"]),
+                kind="internal_differentiated_neural_cell",
+                components={
+                    "emergent_functional_tissue": c["emergent_functional_tissue"],
+                    "peak_optical_constituent": c["peak_optical_constituent"],
+                    "division_trigger_constituent": c["division_trigger_constituent"],
+                    "external_sources_bound": json.dumps(c["external_sources_bound"], ensure_ascii=False),
+                },
+                derived_from=[c["parent_id"]] if c["parent_id"] else [master_cid],
+                causal_links=[(c["parent_id"] or master_cid, "divided_by_optical_tension", c["cell_id"])],
+                evidence=c,
+                scale_loci={"generation": c["generation"], "internal_radius_l2": c["internal_radius_l2"], "tissue": c["emergent_functional_tissue"]},
+            )
+
+        # Write synaptic bindings & remove old off-target pixel-quadtree record/image cleanly
+        db_p = ROOT_DIR / "data" / "open_sandbox" / "elysia_concept_rotors.db"
+        now_ts = time.time()
+        with _closing(_sql.connect(str(db_p), timeout=25.0)) as conn, conn:
+            conn.execute("DELETE FROM concept_rotors WHERE concept_id = ?", ("소세계세포분화:실사하늘_단위1_가역분열결합",))
+            edge_rows = [(a, b, "internal_neural_cell_binding", float(w), 1, now_ts) for (a, b), w in synapses.items()]
+            for c in differentiated_cells:
+                if c["parent_id"]:
+                    edge_rows.append((c["parent_id"], c["cell_id"], f"internal_cell_division:{c['division_trigger_constituent']}", 1.0, 1, now_ts))
+            if edge_rows:
+                conn.executemany(
+                    "INSERT INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(src_id, dst_id) DO UPDATE SET rel=excluded.rel, weight=excluded.weight, fire_count=fire_count+1, last_fired_at=excluded.last_fired_at",
+                    edge_rows,
+                )
+
+        old_quad_png = ROOT_DIR / "data" / "open_sandbox" / "elysia_microcosm_cell_division_harbor.png"
+        if old_quad_png.exists():
+            try:
+                old_quad_png.unlink()
+            except Exception:
+                pass
+
+        return {
+            "status": "ok",
+            "master_concept_id": master_cid,
+            "external_optical_sources": len(source_hashes),
+            "optical_stimuli_observed": len(stimuli),
+            "internal_cells_before": 1,
+            "internal_cells_after": len(differentiated_cells),
+            "division_events": len(division_log),
+            "root_internal_radius_l2": round(root_radius_all, 4),
+            "mean_differentiated_cell_radius_l2": round(mean_final_radius, 4),
+            "radius_contraction_pct": round((1.0 - mean_final_radius / max(root_radius_all, 1e-6)) * 100.0, 2),
+            "bound_synapses": len(synapses),
+            "detached_synapses": len(detached_synapses),
+            "emergent_functional_tissues": {k: len(v) for k, v in tissue_groups.items()},
+            "division_log": division_log,
+            "differentiated_cells": differentiated_cells,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
 
 
 VRWorldScaleRotorEngine = ElysiaSovereignCore

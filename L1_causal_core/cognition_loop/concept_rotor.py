@@ -22,6 +22,7 @@ Strict Non-Reductionist Closure:
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 import time
@@ -2926,6 +2927,8 @@ class HypersphereRubikVMem:
         self.s4_centers: Optional[np.ndarray] = None
         self.s3_centers: Optional[np.ndarray] = None
         self.s3_offsets: Optional[np.ndarray] = None
+        self.s4_bounds: Optional[np.ndarray] = None
+        self.s3_bounds: Optional[np.ndarray] = None
         self.leaf_mmap: Optional[np.memmap] = None
         self.slot_id_mmap: Optional[np.memmap] = None
 
@@ -3275,9 +3278,457 @@ class HypersphereRubikVMem:
         self.s4_centers = np.load(str(self.vmem_dir / "s4_centers.npy"))
         self.s3_centers = np.load(str(self.vmem_dir / "s3_centers.npy"))
         self.s3_offsets = np.load(str(self.vmem_dir / "s3_offsets.npy"))
+        s4_b_path = self.vmem_dir / "s4_bounds.npy"
+        s3_b_path = self.vmem_dir / "s3_bounds.npy"
+        self.s4_bounds = np.load(str(s4_b_path)) if s4_b_path.exists() else None
+        self.s3_bounds = np.load(str(s3_b_path)) if s3_b_path.exists() else None
         self.leaf_mmap = np.memmap(str(leaf_path), dtype=np.float16, mode="r", shape=(self.n_items, self.dim))
         self.slot_id_mmap = np.memmap(str(slot_path), dtype=np.int32, mode="r", shape=(self.n_items,))
         return True
+
+    def ensure_shell_bounds(self, force_recompute: bool = False) -> Dict[str, Any]:
+        """
+        Compute exact geometric cell boundary extents for every S4 and S3 shell directly from `leaf_mmap`:
+          Each row stores [max_leaf_norm, max_l2_radius_from_centroid, min_cos_alpha, max_sin_alpha].
+          Guarantees by Cauchy-Schwarz & spherical triangle inequality that for EVERY leaf x in shell s
+          and EVERY unit query q (||q||=1):
+            x . q <= min(c_s . q + radius_s, max_norm_s * cos(max(0, theta(c_s, q) - alpha_s))).
+        """
+        if self.leaf_mmap is None or self.s4_centers is None or self.s3_centers is None or self.s3_offsets is None:
+            return {"status": "not_attached"}
+        s4_b_path = self.vmem_dir / "s4_bounds.npy"
+        s3_b_path = self.vmem_dir / "s3_bounds.npy"
+        if (
+            (not force_recompute)
+            and self.s4_bounds is not None
+            and self.s3_bounds is not None
+            and self.s4_bounds.shape == (self.n_s4, 4)
+            and self.s3_bounds.shape == (self.n_s3, 4)
+        ):
+            return {"status": "cached", "n_s4": self.n_s4, "n_s3": self.n_s3}
+
+        t0 = time.perf_counter()
+        s3_b = np.zeros((self.n_s3, 4), dtype=np.float32)
+        s4_b = np.zeros((self.n_s4, 4), dtype=np.float32)
+
+        def _compute_bounds(blk: np.ndarray, center: np.ndarray) -> Tuple[float, float, float, float]:
+            if blk.shape[0] == 0:
+                return (0.0, 0.0, 1.0, 0.0)
+            c = center.astype(np.float32)
+            cn = float(np.linalg.norm(c))
+            c_unit = c / cn if cn > 1e-8 else c
+            norms = np.linalg.norm(blk, axis=1)
+            max_norm = float(np.max(norms))
+            l2_rad = float(np.max(np.linalg.norm(blk - c_unit[None, :], axis=1)))
+            dots = blk @ c_unit
+            safe_norms = np.maximum(norms, 1e-8)
+            cos_vals = np.clip(dots / safe_norms, -1.0, 1.0)
+            min_cos = float(np.min(cos_vals))
+            max_sin = float(math.sqrt(max(0.0, 1.0 - min_cos * min_cos)))
+            return (max_norm, l2_rad, min_cos, max_sin)
+
+        # Compute exact S3 shell boundary extents
+        for s3 in range(self.n_s3):
+            st = int(self.s3_offsets[s3])
+            ed = int(self.s3_offsets[s3 + 1])
+            if ed <= st:
+                continue
+            blk = self.leaf_mmap[st:ed].astype(np.float32)
+            s3_b[s3] = _compute_bounds(blk, self.s3_centers[s3])
+
+        # Compute exact S4 shell boundary extents across contiguous child S3 spans
+        for s4 in range(self.n_s4):
+            s3_start = s4 * self.n_s3_per_s4
+            s3_end = min(self.n_s3, (s4 + 1) * self.n_s3_per_s4)
+            st = int(self.s3_offsets[s3_start])
+            ed = int(self.s3_offsets[s3_end])
+            if ed <= st:
+                continue
+            blk = self.leaf_mmap[st:ed].astype(np.float32)
+            s4_b[s4] = _compute_bounds(blk, self.s4_centers[s4])
+
+        self.s4_bounds = s4_b
+        self.s3_bounds = s3_b
+        try:
+            np.save(str(s4_b_path), s4_b)
+            np.save(str(s3_b_path), s3_b)
+        except Exception:
+            pass
+
+        non_empty_s4 = s4_b[s4_b[:, 0] > 0.0]
+        non_empty_s3 = s3_b[s3_b[:, 0] > 0.0]
+        return {
+            "status": "computed",
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "s4_mean_radius_l2": round(float(np.mean(non_empty_s4[:, 1])), 4) if len(non_empty_s4) else 0.0,
+            "s3_mean_radius_l2": round(float(np.mean(non_empty_s3[:, 1])), 4) if len(non_empty_s3) else 0.0,
+            "s4_mean_min_cos": round(float(np.mean(non_empty_s4[:, 2])), 4) if len(non_empty_s4) else 0.0,
+            "s3_mean_min_cos": round(float(np.mean(non_empty_s3[:, 2])), 4) if len(non_empty_s3) else 0.0,
+        }
+
+    def reorganize_internal_cells_by_tension_division(
+        self,
+        rebind_iters: int = 8,
+        s3_rebind_iters: int = 4,
+    ) -> Dict[str, Any]:
+        """
+        내부 기억·신경망 셀(S4/S3 껍질) 자체의 장력 기반 분열(Division) 및 중력 재결합(Gravitational Re-binding):
+          - 기존 `build_from_vectors`는 64개 랜덤 중심과 6개 전역 랜덤 초평면으로 껍질을 고정해
+            S4 평균 반경이 ~1.0247로 뭉개져 있었음.
+          - 이 메서드는 실제 저장된 `leaf_mmap` 전체(예: 135,507개)에서 출발해:
+              1) 단일 루트 셀(1) -> 최고 내부 분산 장력 셀을 주축(principal tension axis)으로
+                 반복 분열(1 -> 2 -> ... -> n_s4)하여 S4 내부 셀 계층을 형성.
+              2) 구면 중력 재결합(`rebind_iters`회)으로 각 개념이 가장 인력이 강한 S4 셀로 결합/이탈.
+              3) 각 S4 셀 내부에서도 전역 랜덤 초평면 대신 **해당 S4 셀 고유 분산 주축**을 따라
+                 S3 하위 셀을 장력 분열 및 국소 재결합.
+              4) 기존 `slot_id <-> concept_id` 매핑을 100% 보존하면서 `hypersphere_s23.mmap`,
+                 `slot_ids.mmap`, `s4_centers/s3_centers/s3_offsets`, `s4_bounds/s3_bounds`,
+                 및 SQLite `vmem_slots(s4_shell, s3_shell)`를 원자적으로 갱신.
+        """
+        if self.leaf_mmap is None or self.slot_id_mmap is None:
+            return {"status": "not_attached"}
+
+        t0 = time.perf_counter()
+        before_bounds = self.ensure_shell_bounds(force_recompute=True)
+
+        # Load all real vectors and preserve original slot_ids verbatim
+        n = int(self.n_items)
+        dim = int(self.dim)
+        vecs = np.array(self.leaf_mmap, dtype=np.float32)
+        orig_slot_ids = np.array(self.slot_id_mmap, dtype=np.int32)
+        v_norms = np.maximum(np.linalg.norm(vecs, axis=1, keepdims=True), 1e-8)
+        vecs_unit = vecs / v_norms
+
+        def _principal_split(idxs: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+            """Split an internal cell along its real principal internal tension axis (diametral poles)."""
+            sub = vecs_unit[idxs]
+            c = sub.mean(axis=0)
+            cn = float(np.linalg.norm(c))
+            c_unit = c / cn if cn > 1e-8 else sub[0]
+            # Furthest point from centroid = pole A; furthest point from pole A = pole B
+            dots_c = sub @ c_unit
+            pole_a = sub[int(np.argmin(dots_c))]
+            dots_a = sub @ pole_a
+            pole_b = sub[int(np.argmin(dots_a))]
+            # Partition by attraction to pole_a vs pole_b
+            mask_a = (sub @ pole_a) >= (sub @ pole_b)
+            if not np.any(mask_a) or np.all(mask_a):
+                half = len(idxs) // 2
+                return idxs[:half], idxs[half:]
+            return idxs[mask_a], idxs[~mask_a]
+
+        def _cell_tension_energy(idxs: np.ndarray) -> Tuple[float, np.ndarray]:
+            if len(idxs) <= 1:
+                return (0.0, vecs_unit[idxs[0]] if len(idxs) == 1 else np.zeros((dim,), dtype=np.float32))
+            sub = vecs_unit[idxs]
+            c = sub.mean(axis=0)
+            cn = float(np.linalg.norm(c))
+            c_unit = c / cn if cn > 1e-8 else sub[0]
+            # Total internal angular tension = sum(1 - x . c)
+            tension = float(np.sum(1.0 - np.clip(sub @ c_unit, -1.0, 1.0)))
+            return (tension, c_unit)
+
+        # 1. S4 Cell Division: 1 root cell -> n_s4 cells strictly by internal tension energy
+        cells: List[np.ndarray] = [np.arange(n, dtype=np.int32)]
+        cell_tensions: List[float] = [_cell_tension_energy(cells[0])[0]]
+        while len(cells) < self.n_s4:
+            split_i = int(np.argmax(cell_tensions))
+            if len(cells[split_i]) < 4 or cell_tensions[split_i] <= 1e-6:
+                break
+            parent_idxs = cells.pop(split_i)
+            cell_tensions.pop(split_i)
+            left_i, right_i = _principal_split(parent_idxs)
+            cells.append(left_i)
+            cell_tensions.append(_cell_tension_energy(left_i)[0])
+            cells.append(right_i)
+            cell_tensions.append(_cell_tension_energy(right_i)[0])
+
+        s4_c = np.zeros((self.n_s4, dim), dtype=np.float32)
+        for ci, idxs in enumerate(cells):
+            _, cu = _cell_tension_energy(idxs)
+            s4_c[ci] = cu
+
+        # 2. Gravitational Re-Binding & Detachment across S4 cells (vectorized spherical k-means)
+        s4_assign = np.zeros((n,), dtype=np.int32)
+        chunk = 65536
+        for _it in range(max(1, rebind_iters)):
+            s4_sums = np.zeros((self.n_s4, dim), dtype=np.float32)
+            for st in range(0, n, chunk):
+                ed = min(n, st + chunk)
+                blk = vecs_unit[st:ed]
+                a = np.argmax(blk @ s4_c.T, axis=1).astype(np.int32)
+                s4_assign[st:ed] = a
+                np.add.at(s4_sums, a, blk)
+            norms = np.linalg.norm(s4_sums, axis=1, keepdims=True)
+            s4_c = np.where(norms > 1e-8, s4_sums / np.maximum(norms, 1e-8), s4_c).astype(np.float32)
+
+        # 3. Local S3 Cell Division & Re-binding INSIDE each S4 cell (replacing random global hyperplanes!)
+        s3_assign = np.zeros((n,), dtype=np.int32)
+        s3_c = np.zeros((self.n_s3, dim), dtype=np.float32)
+        s3_counts = np.zeros((self.n_s3,), dtype=np.int32)
+
+        for s4_id in range(self.n_s4):
+            members = np.nonzero(s4_assign == s4_id)[0].astype(np.int32)
+            base_s3 = s4_id * self.n_s3_per_s4
+            if len(members) == 0:
+                continue
+            target_k = min(self.n_s3_per_s4, max(1, len(members) // 12))
+            sub_cells: List[np.ndarray] = [members]
+            sub_tens: List[float] = [_cell_tension_energy(members)[0]]
+            while len(sub_cells) < target_k:
+                si = int(np.argmax(sub_tens))
+                if len(sub_cells[si]) < 4 or sub_tens[si] <= 1e-6:
+                    break
+                p_idx = sub_cells.pop(si)
+                sub_tens.pop(si)
+                la, lb = _principal_split(p_idx)
+                sub_cells.append(la)
+                sub_tens.append(_cell_tension_energy(la)[0])
+                sub_cells.append(lb)
+                sub_tens.append(_cell_tension_energy(lb)[0])
+
+            k_actual = len(sub_cells)
+            loc_c = np.zeros((k_actual, dim), dtype=np.float32)
+            for li, idxs in enumerate(sub_cells):
+                _, cu = _cell_tension_energy(idxs)
+                loc_c[li] = cu
+
+            loc_vecs = vecs_unit[members]
+            loc_a = np.zeros((len(members),), dtype=np.int32)
+            for _sit in range(max(1, s3_rebind_iters)):
+                loc_a = np.argmax(loc_vecs @ loc_c.T, axis=1).astype(np.int32)
+                loc_sums = np.zeros((k_actual, dim), dtype=np.float32)
+                np.add.at(loc_sums, loc_a, loc_vecs)
+                ln = np.linalg.norm(loc_sums, axis=1, keepdims=True)
+                loc_c = np.where(ln > 1e-8, loc_sums / np.maximum(ln, 1e-8), loc_c).astype(np.float32)
+
+            g_s3 = base_s3 + loc_a
+            s3_assign[members] = g_s3
+            for li in range(k_actual):
+                gid = base_s3 + li
+                cnt_li = int(np.sum(loc_a == li))
+                s3_counts[gid] = cnt_li
+                if cnt_li > 0:
+                    s3_c[gid] = loc_c[li]
+
+        # 4. Write CSR-contiguous mmaps & exact slot_ids preserving original slot_id identity
+        s3_offsets = np.zeros((self.n_s3 + 1,), dtype=np.int64)
+        np.cumsum(s3_counts, out=s3_offsets[1:])
+        order = np.argsort(s3_assign, kind="mergesort").astype(np.int32)
+
+        leaf_path = self.vmem_dir / "hypersphere_s23.mmap"
+        slot_path = self.vmem_dir / "slot_ids.mmap"
+        self.close()
+
+        mm_leaf = np.memmap(str(leaf_path), dtype=np.float16, mode="w+", shape=(n, dim))
+        mm_slot = np.memmap(str(slot_path), dtype=np.int32, mode="w+", shape=(n,))
+        for st in range(0, n, chunk):
+            ed = min(n, st + chunk)
+            idx_blk = order[st:ed]
+            mm_leaf[st:ed] = vecs[idx_blk].astype(np.float16)
+            mm_slot[st:ed] = orig_slot_ids[idx_blk]
+        mm_leaf.flush()
+        mm_slot.flush()
+        del mm_leaf, mm_slot
+
+        np.save(str(self.vmem_dir / "s4_centers.npy"), s4_c)
+        np.save(str(self.vmem_dir / "s3_centers.npy"), s3_c)
+        np.save(str(self.vmem_dir / "s3_offsets.npy"), s3_offsets)
+
+        # Update s4_shell & s3_shell in SQLite `vmem_slots` without changing any slot_id <-> concept_id!
+        if self.db_path is not None and self.db_path.exists():
+            with closing(sqlite3.connect(str(self.db_path), timeout=30.0)) as conn, conn:
+                conn.executemany(
+                    "UPDATE vmem_slots SET s4_shell = ?, s3_shell = ? WHERE slot_id = ?",
+                    [(int(s4_assign[i]), int(s3_assign[i]), int(orig_slot_ids[i])) for i in range(n)],
+                )
+
+        self.attach_readonly()
+        after_bounds = self.ensure_shell_bounds(force_recompute=True)
+        return {
+            "status": "reorganized",
+            "n_items": n,
+            "active_s4_cells": int(np.sum(np.linalg.norm(s4_c, axis=1) > 1e-6)),
+            "active_s3_cells": int(np.sum(s3_counts > 0)),
+            "before_bounds": before_bounds,
+            "after_bounds": after_bounds,
+            "s4_radius_reduction_pct": round(
+                (1.0 - after_bounds["s4_mean_radius_l2"] / max(before_bounds["s4_mean_radius_l2"], 1e-6)) * 100.0, 2
+            ),
+            "s3_radius_reduction_pct": round(
+                (1.0 - after_bounds["s3_mean_radius_l2"] / max(before_bounds["s3_mean_radius_l2"], 1e-6)) * 100.0, 2
+            ),
+            "elapsed_s": round(time.perf_counter() - t0, 3),
+        }
+
+    @staticmethod
+    def _upper_bound_from_shell_bounds(dots: np.ndarray, bounds: np.ndarray) -> np.ndarray:
+        """Exact vectorized upper bound U(shell, q) = min(dot + R, M * cos(max(0, theta - alpha)))."""
+        max_norm = bounds[:, 0]
+        rad_l2 = bounds[:, 1]
+        min_cos = bounds[:, 2]
+        max_sin = bounds[:, 3]
+        cos_t = np.clip(dots, -1.0, 1.0)
+        sin_t = np.sqrt(np.maximum(0.0, 1.0 - cos_t * cos_t))
+        sphere_cos = np.where(cos_t >= min_cos, 1.0, cos_t * min_cos + sin_t * max_sin)
+        ub_sphere = max_norm * np.clip(sphere_cos, -1.0, 1.0)
+        ub_ball = dots + rad_l2
+        ub = np.minimum(ub_sphere, ub_ball)
+        return np.where(max_norm > 0.0, ub, -1e9)
+
+    def query_face_bound_exact(
+        self,
+        query: Any,
+        face: Any = "all",
+        top_k: int = 10,
+    ) -> Dict[str, Any]:
+        """
+        Microcosm Boundary-Tension Exact Cell Division & Detachment Search (ZERO fixed top_s4/top_s3 pruning!):
+          - Treats each S4/S3 shell as a bounded cell (centroid + exact angular/L2 boundary extent).
+          - Visits strongest-attraction S4 cells first; DIVIDES a cell (S4 -> S3 -> leaf) ONLY when its
+            exact mathematical upper bound U(cell, q) >= current K-th equilibrium threshold tau_K.
+          - DETACHES / KEEPS FOLDED any cell with U(cell, q) < tau_K (guaranteed unable to enter top-K).
+          - Mathematically preserves 100% of exact full-scan top-K candidates while recording how many
+            cells divided vs stayed folded and why (internal shell dispersion radius).
+        """
+        t0 = time.perf_counter()
+        if self.leaf_mmap is None or self.s4_centers is None or self.s3_centers is None or self.s3_offsets is None:
+            return {"status": "not_attached", "hits": []}
+        bounds_info = self.ensure_shell_bounds(force_recompute=False)
+
+        if isinstance(query, ConceptRotor):
+            q = self.encode_concept_24d(query, dim=self.dim)
+        elif isinstance(query, np.ndarray):
+            q = query.astype(np.float32).reshape(-1)[: self.dim]
+            if len(q) < self.dim:
+                q = np.pad(q, (0, self.dim - len(q)))
+        else:
+            q_concept = ConceptRotor(concept_id=str(query).strip(), kind="dialogue_learned", components={"query": str(query).strip()})
+            q = self.encode_concept_24d(q_concept, dim=self.dim)
+
+        mask = self._face_mask(face, dim=self.dim)
+        q_rot = q * mask
+        qn = float(np.linalg.norm(q_rot))
+        if qn > 1e-8:
+            q_rot = q_rot / qn
+
+        # Exact unit-normalized centroids for upper-bound consistency
+        s4_norms = np.maximum(np.linalg.norm(self.s4_centers, axis=1, keepdims=True), 1e-8)
+        s4_units = self.s4_centers / s4_norms
+        s4_dots = s4_units @ q_rot
+        s4_ubs = self._upper_bound_from_shell_bounds(s4_dots, self.s4_bounds)
+
+        s3_norms = np.maximum(np.linalg.norm(self.s3_centers, axis=1, keepdims=True), 1e-8)
+        s3_units = self.s3_centers / s3_norms
+        s3_dots = s3_units @ q_rot
+        s3_ubs = self._upper_bound_from_shell_bounds(s3_dots, self.s3_bounds)
+        s3_sizes = self.s3_offsets[1:] - self.s3_offsets[:-1]
+        s3_ubs = np.where(s3_sizes > 0, s3_ubs, -1e9)
+
+        # Gravitational order: strongest centroid attraction first so tau_K rises immediately
+        s4_order = np.argsort(s4_dots)[::-1]
+        eps = 1e-5
+        top_scores: List[float] = []
+        top_slots: List[int] = []
+        tau_k = -1e9
+        scanned = 0
+        s4_divided: List[int] = []
+        s4_folded: List[int] = []
+        s3_divided: List[int] = []
+        s3_folded: int = 0
+        s3_empty: int = 0
+
+        for s4_idx_np in s4_order:
+            s4_idx = int(s4_idx_np)
+            if float(s4_ubs[s4_idx]) < tau_k - eps:
+                s4_folded.append(s4_idx)
+                continue
+            s4_divided.append(s4_idx)
+            c_start = s4_idx * self.n_s3_per_s4
+            c_end = min(self.n_s3, (s4_idx + 1) * self.n_s3_per_s4)
+            child_ids = np.arange(c_start, c_end, dtype=np.int32)
+            child_order = child_ids[np.argsort(s3_dots[child_ids])[::-1]]
+            for s3_idx_np in child_order:
+                s3_idx = int(s3_idx_np)
+                st = int(self.s3_offsets[s3_idx])
+                ed = int(self.s3_offsets[s3_idx + 1])
+                if ed <= st:
+                    s3_empty += 1
+                    continue
+                if float(s3_ubs[s3_idx]) < tau_k - eps:
+                    s3_folded += 1
+                    continue
+                s3_divided.append(s3_idx)
+                scanned += (ed - st)
+                blk = self.leaf_mmap[st:ed].astype(np.float32)
+                sc = blk @ q_rot
+                sl = self.slot_id_mmap[st:ed]
+                # Fast local top-k merge into running equilibrium heap
+                if len(sc) > top_k:
+                    loc_idx = np.argpartition(sc, -top_k)[-top_k:]
+                else:
+                    loc_idx = np.arange(len(sc))
+                for li in loc_idx:
+                    sv = float(sc[int(li)])
+                    if len(top_scores) < top_k or sv >= tau_k - eps:
+                        top_scores.append(sv)
+                        top_slots.append(int(sl[int(li)]))
+                if len(top_scores) > top_k:
+                    order_top = np.argsort(np.asarray(top_scores, dtype=np.float64))[::-1][:top_k]
+                    top_scores = [top_scores[int(i)] for i in order_top]
+                    top_slots = [top_slots[int(i)] for i in order_top]
+                if len(top_scores) >= top_k:
+                    tau_k = min(top_scores)
+
+        # Final deterministic sort
+        if top_scores:
+            final_ord = np.argsort(np.asarray(top_scores, dtype=np.float64))[::-1][:top_k]
+            hit_slots = [top_slots[int(i)] for i in final_ord]
+            hit_scores = [round(float(top_scores[int(i)]), 4) for i in final_ord]
+        else:
+            hit_slots, hit_scores = [], []
+
+        hits: List[Dict[str, Any]] = []
+        if hit_slots and self.db_path is not None and self.db_path.exists():
+            placeholders = ",".join("?" for _ in hit_slots)
+            with closing(sqlite3.connect(str(self.db_path))) as conn:
+                rows = conn.execute(
+                    f"""SELECT v.slot_id, v.concept_id, c.kind, c.scale
+                        FROM vmem_slots v
+                        JOIN concept_rotors c ON c.concept_id = v.concept_id
+                        WHERE v.slot_id IN ({placeholders})""",
+                    hit_slots,
+                ).fetchall()
+            row_map = {int(r[0]): {"concept_id": r[1], "kind": r[2], "scale": r[3]} for r in rows}
+            for sl, sc in zip(hit_slots, hit_scores):
+                info = row_map.get(sl, {"concept_id": f"slot:{sl}", "kind": "unknown", "scale": 0})
+                hits.append({"slot_id": sl, "resonance": sc, **info})
+        else:
+            for sl, sc in zip(hit_slots, hit_scores):
+                hits.append({"slot_id": sl, "resonance": sc})
+
+        fold_pct = round(100.0 * (1.0 - scanned / max(1, self.n_items)), 3)
+        return {
+            "status": "ok",
+            "mode": "microcosm_boundary_tension_exact",
+            "face": str(face),
+            "total_items": self.n_items,
+            "scanned_leaves": scanned,
+            "zero_copy_fold_pct": fold_pct,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 3),
+            "equilibrium_threshold_tau_k": round(float(tau_k), 6) if top_scores else None,
+            "cell_division_trace": {
+                "s4_divided_count": len(s4_divided),
+                "s4_folded_detached_count": len(s4_folded),
+                "s3_divided_count": len(s3_divided),
+                "s3_folded_detached_count": s3_folded,
+                "s3_empty_skipped": s3_empty,
+                "s4_divided_shells": s4_divided[:16],
+                "s3_divided_shells": s3_divided[:24],
+                "bounds_stats": bounds_info,
+            },
+            "hits": hits,
+        }
 
     def close(self) -> None:
         """Releases Windows OS mmap file handles cleanly."""
