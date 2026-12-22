@@ -3416,12 +3416,12 @@ class WholeBodySensoryPrismLattice:
             "phase_rad": round(phase_rad, 4),
         }
 
-    def refract_auditory_prism(self, wav_path: Optional[str] = None, fallback_temporal_series: Optional[np.ndarray] = None) -> Dict[str, Any]:
+    def refract_auditory_prism(self, wav_path: Optional[str] = None, fallback_temporal_series: Optional[np.ndarray] = None, sample_rate: Optional[int] = None) -> Dict[str, Any]:
         """2계층 청각 프리즘: 기계적 진동의 주파수 대역·공명비·시간적 흐름(Temporal Flow) 분광."""
         import wave as _wave
 
         samples = None
-        sr = 16000
+        sr = int(sample_rate) if sample_rate else 16000
         if wav_path and os.path.exists(wav_path):
             try:
                 with _wave.open(wav_path, "rb") as wf:
@@ -3443,12 +3443,24 @@ class WholeBodySensoryPrismLattice:
 
         if samples is None or len(samples) < 64:
             samples = np.asarray(fallback_temporal_series, dtype=np.float64) if fallback_temporal_series is not None else np.zeros(256)
-            sr = 30
+            sr = int(sample_rate) if sample_rate else 30
 
-        win = samples[: min(len(samples), 8192)]
+        win = samples[: min(len(samples), max(8192, sr * 2))]
         spec = np.abs(np.fft.rfft(win * np.hanning(len(win)))) + 1e-12
         freqs = np.fft.rfftfreq(len(win), d=1.0 / max(sr, 1))
         centroid = float(np.sum(freqs * spec) / np.sum(spec))
+        # Extract actual resonant spectral peaks (local maxima with frequency separation)
+        peak_idx = []
+        order_idx = np.argsort(-spec)
+        for idx_k in order_idx:
+            f_k = float(freqs[idx_k])
+            if f_k < 50.0:
+                continue
+            if all(abs(f_k - float(freqs[p])) >= 45.0 for p in peak_idx):
+                peak_idx.append(int(idx_k))
+                if len(peak_idx) >= 6:
+                    break
+        resonant_peaks_hz = sorted(round(float(freqs[p]), 1) for p in peak_idx)
         # Harmonic simplicity / temporal flow continuity via spectral flux across halves
         mid = len(win) // 2
         s1 = np.abs(np.fft.rfft(win[:mid])) + 1e-12
@@ -3462,6 +3474,7 @@ class WholeBodySensoryPrismLattice:
             "sample_rate": sr,
             "rms_energy": round(rms, 4),
             "spectral_centroid_hz": round(centroid, 2),
+            "resonant_peaks_hz": resonant_peaks_hz,
             "temporal_flux": round(temporal_flux, 4),
             "phase_rad": round(phase_rad, 4),
         }
@@ -3740,6 +3753,7 @@ class WholeBodySensoryPrismLattice:
         cmd_mag = math.hypot(cmd_dx, cmd_dy)
         raw_flow_mag = 0.0
         efference_world_residual = 0.0
+        local_active_residual_p90 = 0.0
         efference_copy_attribution = "정적 단안 관측(운동 시차 없음)"
         if pair_bgr is not None:
             g1 = _cv.cvtColor(bgr, _cv.COLOR_BGR2GRAY).astype(np.float32) / 255.0
@@ -3754,6 +3768,9 @@ class WholeBodySensoryPrismLattice:
             med_fy = float(np.median(inner_fy))
             raw_flow_mag = math.hypot(med_fx, med_fy)
             efference_world_residual = math.hypot(med_fx + cmd_dx, med_fy + cmd_dy)
+            # Local active residual (90th percentile) catches half-frozen scenes where global median collapses to 0!
+            local_res_map = np.hypot(inner_fx + cmd_dx, inner_fy + cmd_dy)
+            local_active_residual_p90 = float(np.percentile(local_res_map, 90))
             if cmd_mag > 0.5 and efference_world_residual < max(0.45 * raw_flow_mag, 1.4):
                 efference_copy_attribution = "내 안구 회전으로 인한 시야 이동(세계는 정지 — 원심성 복사 상쇄 성립)"
             elif efference_world_residual >= 1.0 or (cmd_mag <= 0.5 and raw_flow_mag >= 1.0):
@@ -3848,6 +3865,7 @@ class WholeBodySensoryPrismLattice:
                 "oculomotor_cmd_px": [round(cmd_dx, 2), round(cmd_dy, 2)],
                 "retinal_flow_px": round(raw_flow_mag, 3),
                 "world_motion_residual_px": round(efference_world_residual, 3),
+                "local_active_residual_p90_px": round(local_active_residual_p90, 3),
             },
             "ecological_5tier_visual_cascade": {
                 "tier1_iris_pupil_homeostasis": pupil_state,
@@ -5621,6 +5639,308 @@ class SensorimotorUnitIsomorphismEngine:
             },
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
         }
+
+    @classmethod
+    def observe_3tier_compositional_structure(
+        cls,
+        payload: Any,
+        modality: str,
+        pair_bgr: Optional[np.ndarray] = None,
+    ) -> Dict[str, Any]:
+        """
+        보편 3계층 관측-분해-관계화 기반:
+          모든 입력(한글 / 영어 / 실사 RGB 프레임 / Python 코드)을 숫자 평균으로 뭉개지 않고
+            - Tier 1 (atoms): 최소 구성요소 (자모 / 철자 / 부호 보존 채널 변화 / 토큰)
+            - Tier 2 (ordered_units): 순서 결합 단위 (음절·어절 / 순서 보존 단어 / 연결 윤곽 영역 / AST 문장)
+            - Tier 3 (higher_relations): 하위 층과 **다른 결합 원리**로 엮인 상위 관계
+              (조사·서술 역할 / 절 순서 역할 / 공간 배치·포함·동시운동 / 제어분기·데이터흐름·스코프)
+          로 그대로 분해해 돌려줌.
+        """
+        if modality == "hangul":
+            txt = str(payload).strip()
+            eojeols = [tok for tok in txt.split() if tok]
+            atoms: List[Dict[str, Any]] = []
+            ordered_units: List[Dict[str, Any]] = []
+            higher_relations: List[Dict[str, Any]] = []
+            for pos, w in enumerate(eojeols):
+                dec = cls.decompose_hangul_form_phonetic_semantic(w)
+                syls = dec.get("form_jamo_skeleton", [])
+                jamo_seq = []
+                for sy in syls:
+                    jamo_seq.extend([x for x in (sy["cho"], sy["jung"], sy["jong"]) if x])
+                    atoms.append({"syllable": sy["syllable"], "cho": sy["cho"], "jung": sy["jung"], "jong": sy["jong"]})
+                ordered_units.append({"pos": pos, "eojeol": w, "jamo_order": jamo_seq})
+                # Tier 3: relational role from trailing particle/ending boundary (distinct from jamo composition!)
+                role = "modifier_or_stem"
+                if w.endswith(("이", "가", "은", "는", "께서")):
+                    role = "subject_topic_role"
+                elif w.endswith(("을", "를")):
+                    role = "object_patient_role"
+                elif w.endswith(("에", "에서", "로", "으로", "에게", "과", "와")):
+                    role = "relation_location_partner_role"
+                elif w.endswith(("다", "요", "까", "네", "지", "함", "됨")):
+                    role = "predicate_action_state_role"
+                higher_relations.append({"pos": pos, "token": w, "relational_role": role})
+            return {
+                "modality": "hangul",
+                "tier1_rule": "초성·중성·종성 자모 분해",
+                "tier2_rule": "음절 내 2D 결합 및 어절 내 순서 결합",
+                "tier3_rule": "조사·어미 경계 기반 문장 내 행위·대상·위치·서술 역할 관계",
+                "atoms": atoms,
+                "ordered_units": ordered_units,
+                "higher_relations": higher_relations,
+            }
+
+        if modality == "english":
+            import re as _re
+            txt = str(payload).strip()
+            words = _re.findall(r"[A-Za-z0-9']+", txt)
+            atoms_en: List[Dict[str, Any]] = []
+            ordered_en: List[Dict[str, Any]] = []
+            rels_en: List[Dict[str, Any]] = []
+            func_words = {"the", "a", "an", "in", "on", "at", "to", "from", "with", "of", "by", "and", "or", "is", "are", "was", "were"}
+            content_positions = [i for i, w in enumerate(words) if w.lower() not in func_words]
+            for pos, w in enumerate(words):
+                chars = list(w)
+                atoms_en.append({"word_pos": pos, "chars_in_order": chars})
+                ordered_en.append({
+                    "pos": pos,
+                    "word": w,
+                    "sorted_atom_bag": "".join(sorted(w.lower())),
+                    "ordered_sequence": w.lower(),
+                })
+                lw = w.lower()
+                if lw in func_words:
+                    role = "function_connector_role"
+                elif content_positions and pos == content_positions[0]:
+                    role = "clause_lead_agent_role"
+                elif len(content_positions) >= 3 and pos == content_positions[1]:
+                    role = "clause_action_relation_role"
+                elif content_positions and pos == content_positions[-1]:
+                    role = "clause_target_patient_role"
+                else:
+                    role = "clause_modifier_role"
+                rels_en.append({"pos": pos, "word": w, "relational_role": role})
+            return {
+                "modality": "english",
+                "tier1_rule": "순서 있는 철자 문자(a..z) 열",
+                "tier2_rule": "동일 문자 집합이라도 순서가 다르면 다른 단어(act != cat)",
+                "tier3_rule": "절 내 위치 순서·기능어 경계 기반 주어·동작·대상 역할 관계",
+                "atoms": atoms_en,
+                "ordered_units": ordered_en,
+                "higher_relations": rels_en,
+            }
+
+        if modality == "visual_rgb":
+            import cv2 as _cv
+            f0 = np.asarray(payload)
+            if f0.ndim != 3:
+                return {"modality": "visual_rgb", "error": "expected HxWx3 frame"}
+            h0, w0 = f0.shape[:2]
+            if pair_bgr is not None:
+                f1 = _cv.resize(np.asarray(pair_bgr), (w0, h0), interpolation=_cv.INTER_AREA)
+                diff = f1.astype(np.int16) - f0.astype(np.int16)
+                abs_max = np.max(np.abs(diff), axis=2)
+                thr = max(8, int(np.percentile(abs_max, 88)))
+                active_mask = (abs_max >= thr).astype(np.uint8) * 255
+                # Preserve exact SIGNED RGB direction at changed sites!
+                pos_b, pos_g, pos_r = int((diff[..., 0] > thr).sum()), int((diff[..., 1] > thr).sum()), int((diff[..., 2] > thr).sum())
+                neg_b, neg_g, neg_r = int((diff[..., 0] < -thr).sum()), int((diff[..., 1] < -thr).sum()), int((diff[..., 2] < -thr).sum())
+                mode_str = "temporal_signed_change_mask"
+            else:
+                gray = _cv.cvtColor(f0, _cv.COLOR_BGR2GRAY)
+                gx = np.abs(_cv.Sobel(gray, _cv.CV_32F, 1, 0, ksize=3))
+                gy = np.abs(_cv.Sobel(gray, _cv.CV_32F, 0, 1, ksize=3))
+                emag = np.hypot(gx, gy)
+                thr = float(max(20.0, np.percentile(emag, 88)))
+                active_mask = (emag >= thr).astype(np.uint8) * 255
+                pos_r = pos_g = pos_b = neg_r = neg_g = neg_b = 0
+                mode_str = "spatial_contrast_contour_mask"
+
+            # Tier 2: REAL spatially connected regions (bounding boxes & centroids, NOT scalar averages!)
+            n_lbl, _labels, stats, cents = _cv.connectedComponentsWithStats(active_mask, connectivity=8)
+            regions: List[Dict[str, Any]] = []
+            for lbl in range(1, n_lbl):
+                area = int(stats[lbl, _cv.CC_STAT_AREA])
+                if area < 40:
+                    continue
+                x = int(stats[lbl, _cv.CC_STAT_LEFT])
+                y = int(stats[lbl, _cv.CC_STAT_TOP])
+                rw = int(stats[lbl, _cv.CC_STAT_WIDTH])
+                rh = int(stats[lbl, _cv.CC_STAT_HEIGHT])
+                regions.append({
+                    "id": f"R{len(regions)}",
+                    "bbox_xywh": [x, y, rw, rh],
+                    "area": area,
+                    "center_xy": [round(float(cents[lbl][0]), 1), round(float(cents[lbl][1]), 1)],
+                })
+            regions = sorted(regions, key=lambda r: -r["area"])[:8]
+
+            # Tier 3: Spatial/relational organization BETWEEN regions (different principle from RGB!)
+            vis_rels: List[Dict[str, Any]] = []
+            for i in range(len(regions)):
+                a = regions[i]
+                ax0, ay0, aw, ah = a["bbox_xywh"]
+                ax1, ay1 = ax0 + aw, ay0 + ah
+                for j in range(i + 1, min(len(regions), i + 4)):
+                    b = regions[j]
+                    bx0, by0, bw, bh = b["bbox_xywh"]
+                    bx1, by1 = bx0 + bw, by0 + bh
+                    rel_tags: List[str] = []
+                    if ax0 <= bx0 and ay0 <= by0 and ax1 >= bx1 and ay1 >= by1:
+                        rel_tags.append("contains")
+                    elif bx0 <= ax0 and by0 <= ay0 and bx1 >= ax1 and by1 >= ay1:
+                        rel_tags.append("inside")
+                    elif ax1 < bx0:
+                        rel_tags.append("left_of")
+                    elif bx1 < ax0:
+                        rel_tags.append("right_of")
+                    else:
+                        rel_tags.append("x_overlap")
+                    if ay1 < by0:
+                        rel_tags.append("above")
+                    elif by1 < ay0:
+                        rel_tags.append("below")
+                    else:
+                        rel_tags.append("y_overlap")
+                    rel_tags.append("larger_than" if a["area"] >= b["area"] else "smaller_than")
+                    vis_rels.append({"src": a["id"], "dst": b["id"], "relations": rel_tags})
+
+            return {
+                "modality": "visual_rgb",
+                "mode": mode_str,
+                "frame_shape_hwc": [h0, w0, int(f0.shape[2])],
+                "tier1_rule": "부호 보존 RGB 채널 변화 방향(+/-) 및 윤곽 활성 위치",
+                "tier2_rule": "8-연결 성분 기반 실제 공간 영역 묶음(bbox/area/center)",
+                "tier3_rule": "영역 간 상대 위치·포함·중첩·크기 비교 공간 관계(RGB와 다른 결합 원리)",
+                "atoms": {
+                    "signed_rgb_up": {"R": pos_r, "G": pos_g, "B": pos_b},
+                    "signed_rgb_down": {"R": neg_r, "G": neg_g, "B": neg_b},
+                    "active_sites": int(np.count_nonzero(active_mask)),
+                },
+                "ordered_units": regions,
+                "higher_relations": vis_rels,
+            }
+
+        if modality == "python_code":
+            import ast as _ast
+            import io as _io
+            import tokenize as _tok
+
+            src = str(payload)
+            atom_tokens: List[Dict[str, str]] = []
+            try:
+                for tk in _tok.generate_tokens(_io.StringIO(src).readline):
+                    if tk.type in (_tok.NAME, _tok.NUMBER, _tok.OP, _tok.STRING):
+                        atom_tokens.append({"type": _tok.tok_name[tk.type], "val": tk.string[:32]})
+                        if len(atom_tokens) >= 48:
+                            break
+            except Exception:
+                pass
+            tree = _ast.parse(src)
+            ordered_stmts: List[Dict[str, Any]] = []
+            higher_edges: List[Dict[str, Any]] = []
+            var_writers: Dict[str, str] = {}
+            for idx, stmt in enumerate(tree.body):
+                sid = f"S{idx}:{type(stmt).__name__}"
+                ordered_stmts.append({"seq": idx, "stmt_id": sid, "head": _ast.unparse(stmt).splitlines()[0][:80]})
+                # Tier 3: Data-flow (def -> use) & control-branch edges (distinct from token order!)
+                reads = sorted({
+                    n.id for n in _ast.walk(stmt)
+                    if isinstance(n, _ast.Name) and isinstance(n.ctx, _ast.Load)
+                })
+                for rv in reads:
+                    if rv in var_writers:
+                        higher_edges.append({"src": var_writers[rv], "dst": sid, "relation": f"data_flow:{rv}"})
+                if isinstance(stmt, (_ast.If, _ast.For, _ast.While)):
+                    higher_edges.append({"src": sid, "dst": f"{sid}:body({len(stmt.body)})", "relation": "control_scope"})
+                writes = sorted({
+                    n.id for n in _ast.walk(stmt)
+                    if isinstance(n, _ast.Name) and isinstance(n.ctx, _ast.Store)
+                })
+                for wv in writes:
+                    var_writers[wv] = sid
+            return {
+                "modality": "python_code",
+                "tier1_rule": "토큰·식별자·연산자·리터럴 열",
+                "tier2_rule": "실행 순서대로 배열된 AST 문장 단위",
+                "tier3_rule": "변수 생산->소비(data_flow) 및 조건/반복 스코프(control_scope) 인과 관계",
+                "atoms": atom_tokens,
+                "ordered_units": ordered_stmts,
+                "higher_relations": higher_edges,
+            }
+
+        if modality == "universal_structure":
+            # Extension-blind visual/structural observer: works identically on .cu, .cpp, .hpp, .js, .glsl, .py, math!
+            # Reads ONLY visible enclosure ({...} or indentation shifts), ordering, and flow (dst = src / cond -> block).
+            import re as _re
+            src = str(payload)
+            raw_lines = src.splitlines()
+            atoms_u: List[Dict[str, str]] = []
+            for m in _re.finditer(r"[A-Za-z_가-힣][A-Za-z0-9_]*|[0-9]+(?:\.[0-9]+)?|[{}()\[\]=<>!&|+\-*/.,;:]", src):
+                atoms_u.append({"tok": m.group(0)[:32]})
+                if len(atoms_u) >= 64:
+                    break
+
+            blocks: List[Dict[str, Any]] = []
+            relations_u: List[Dict[str, Any]] = []
+            brace_depth = 0
+            stack_blocks: List[str] = ["ROOT"]
+            writers: Dict[str, str] = {}
+            enclosure_style = "brace" if ("{" in src and "}" in src) else "indent"
+
+            for ln_i, ln in enumerate(raw_lines):
+                stripped = ln.strip()
+                if not stripped or stripped.startswith(("//", "/*", "*", "#")):
+                    continue
+                if enclosure_style == "brace":
+                    opens = stripped.count("{")
+                    closes = stripped.count("}")
+                    cur_depth = brace_depth
+                    brace_depth = max(0, brace_depth + opens - closes)
+                else:
+                    cur_depth = (len(ln) - len(ln.lstrip(" "))) // 4
+                    opens = 1 if stripped.endswith(":") else 0
+                    closes = 0
+
+                uid = f"U{len(blocks)}@L{ln_i+1}(d{cur_depth})"
+                blocks.append({"unit_id": uid, "depth": cur_depth, "head": stripped[:84]})
+
+                # Structural enclosure / gating relation (visible nesting!)
+                if opens > 0 or (enclosure_style == "indent" and cur_depth > 0 and len(blocks) >= 2 and blocks[-2]["depth"] < cur_depth):
+                    parent_id = stack_blocks[-1] if stack_blocks else "ROOT"
+                    relations_u.append({"src": parent_id, "dst": uid, "relation": "encloses_scope"})
+                    stack_blocks.append(uid)
+                if closes > 0 and len(stack_blocks) > 1:
+                    for _ in range(min(closes, len(stack_blocks) - 1)):
+                        stack_blocks.pop()
+
+                # Visible flow relation (assignment LHS <- RHS identifiers, ignoring equality ==)
+                m_asg = _re.match(r"^(?:[A-Za-z_][A-Za-z0-9_*\s]*\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*(?<![=!<>])=(?![=])\s*(.+)$", stripped)
+                if m_asg:
+                    lhs = m_asg.group(1)
+                    rhs = m_asg.group(2)
+                    rhs_ids = sorted(set(_re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", rhs)))
+                    for rid in rhs_ids:
+                        if rid in writers and writers[rid] != uid:
+                            relations_u.append({"src": writers[rid], "dst": uid, "relation": f"flow:{rid}"})
+                    writers[lhs] = uid
+
+                if len(blocks) >= 64:
+                    break
+
+            return {
+                "modality": "universal_structure",
+                "enclosure_observed": enclosure_style,
+                "tier1_rule": "확장자 무관 가시 토큰·기호·식별자·구분자 열",
+                "tier2_rule": "중괄호/들여쓰기 깊이 변화에서 관찰된 계층 블록 순서",
+                "tier3_rule": "중첩 스코프(encloses_scope)와 대입·참조 흐름(flow:sym) 관계",
+                "atoms": atoms_u,
+                "ordered_units": blocks,
+                "higher_relations": relations_u,
+            }
+
+        return {"modality": modality, "error": f"unsupported modality: {modality}"}
 
 
 # =============================================================================

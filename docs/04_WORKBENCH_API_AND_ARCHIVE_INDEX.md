@@ -17,17 +17,33 @@
 
 ---
 
-## 2. 웹 실증실 라우트 & REST API 분류 (`server.js`, 9,494줄)
+## 2. 웹 실증실 라우트 & REST API 분류 (`server.js`, `10,001`줄)
 
-`server.js`에는 총 160개 이상의 API 라우트가 존재합니다. 스케일 일관성 정리를 위해 **활성 정규 코어 경로**와 **레거시 병렬 경로(2단계 정리 대상)**를 명확히 구분합니다.
+`server.js`에는 총 160개 이상의 API 라우트가 존재합니다. **활성 정규 코어 경로**(`warm_sensory_worker.py --daemon` 및 `L1_causal_core` 직결)와 **레거시 병렬 경로**를 명확히 구분합니다.
 
-### A. 활성 정규 코어 웹 페이지 & API (유지·고도화 대상)
+### A. 활성 정규 코어 웹 페이지 & API (2026-12-22 실측 기준)
 - **주요 웹 페이지**:
+  - `/ecology` (`L3_interface_web/ecology.html`): Panel 9 순환 버스·7구획 BBB·2차 메타관측자·다중 줌(`S0~S4`)·`prism-cycle` UI
   - `/` (`vr_rotor_world.html`): 4D 실사 미디어 로터 오픈월드 (4스케일 + 외부 영상/유튜브/웹캠 + 5모드 위상 적응 프리즘)
   - `/sanctuary`: 엘리시아 성소 (자기 스펙트럼 대화·관측 인터페이스)
   - `/roadmap`: 통합 진화 로드맵 뷰어 (`L3_interface_web/roadmap.md` 실시간 렌더링)
   - `/hd_quarter_rpg`: 공동 주의(Joint Attention) 2.5D/HD 스테이지 실증실
-- **핵심 정규 REST API (`causal_fractal_rotor.py --daemon` 직결)**:
+- **핵심 인지·생태 REST API (`warm_sensory_worker.py --daemon` 직결, `APP_PORT` 기본 `3000`)**:
+
+| 엔드포인트 | 메서드 | 역할 |
+| :--- | :--- | :--- |
+| `/api/cognition/circulatory-status` | `GET` | 7구획 BBB·8수용체·CUDA `sm_61` 파동·호스트 압박 조회 |
+| `/api/cognition/meta-observer` | `GET` | 2차 메타관측자(개념 고착·기관 전환·자동 승격) 조회 |
+| `/api/cognition/heartbeat` | `GET` / `POST` | 적응형 실시간·유휴·인지 `setTimeout` 심장박동 조회/제어 |
+| `/api/cognition/self-zoom` | `GET` | `S0~S4` × 7관점(`all/structural/temporal/boundary/hardware/epistemic/dataflow`) 자기 조망 |
+| `/api/cognition/mirror-compare` | `GET` | 계층 거울 대조 (`log-Sobel phaseCorrelate` + 쌍방향 `Retinex`) |
+| `/api/cognition/prism-cycle` | `POST` | `prism_split → prism_diff → prism_recombine → 재통과 검증` (visual/code/physics/glb3d) |
+| `/api/cognition/ground-parts` | `POST` | `.glb` 관절·재질 / `.mp4` `LMS`·`Magno/Parvo`·달팽이관 DB 배선 |
+| `/api/cognition/change-plan` | `POST` | 계층 차이 기반 변경 계획 도출(`neural_change_plan`) |
+| `/api/cognition/plasticity-step` | `POST` | `plastic_syn` 가소성 스텝 + `H1~H4` 반사실 원인 분리(`causal_ablation`) |
+| `/api/cognition/sensorimotor-tick` | `POST` | `source='auto'` 단일 통합 폐루프 1틱 실행 |
+
+- **기존 소버린/미디어 REST API**:
 
 | 엔드포인트 | 메서드 | 역할 |
 | :--- | :--- | :--- |
@@ -40,8 +56,10 @@
 
 데몬 명령 `op: number_process_trace`는 `left`, `right`, 선택적 `symbols`를 받아 위치값 덧셈의 자리별 원천·올림 과정·결과·재관측 흔적을 반환합니다. 이는 숫자 프로토콜의 제한된 첫 추적 경로이며, 전체 관측 프로토콜의 완성을 뜻하지 않습니다.
 
-### B. 레거시 / 병렬 실험 API (2단계 계층화 시 통합·아카이브 대상)
-현재 `server.js`에서 `causal_fractal_rotor.py` 외 **23개의 별도 Python 스크립트**를 개별 스폰하는 경로들입니다:
+- **미연결 워커 액션 (`server.js` HTTP 라우트 미추가)**: `warm_sensory_worker.py`의 `r3_self_correct`, `existing_neural_state`, `perceive_units`, `derive_process` 액션은 워커 내부에만 노출됨.
+
+### B. 레거시 / 병렬 실험 API (통합·아카이브 대상)
+현재 `server.js`에서 `warm_sensory_worker.py` 외 별도 Python 스크립트를 개별 스폰하는 경로들입니다:
 - `/api/scale-rotor/*` (`scale_rotor_core.py`)
 - `/api/spine/*`, `/api/unified-spine/*` (`unified_neural_spine.py`)
 - `/api/organism/*` (`unified_autopoietic_organism.py`)

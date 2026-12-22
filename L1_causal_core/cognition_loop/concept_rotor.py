@@ -81,6 +81,61 @@ class ConceptRotor:
         )
 
 
+@dataclass
+class CausalUnit:
+    """L0->L1 normalized 4-tuple causal unit: (Subject, Boundary, TransformationOperator, Tolerance)."""
+    subject: str
+    boundary: str
+    transformation_operator: str
+    tolerance: Dict[str, float] = field(default_factory=lambda: {"order": 0.0, "time_ms": 250.0, "constraint": 0.0})
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "subject": self.subject,
+            "boundary": self.boundary,
+            "transformation_operator": self.transformation_operator,
+            "tolerance": dict(self.tolerance),
+        }
+
+
+@dataclass
+class ContrastivePair:
+    """
+    Atomic double-helix contrastive pair binding Intent Trajectory <-> Observed Trajectory
+    on a shared time/phase axis with self-describing transition, basis, and protocol version.
+    """
+    causal_unit: CausalUnit
+    intent_trajectory: List[str]
+    observed_trajectory: List[str]
+    delta_order: float
+    delta_time_ms: float
+    delta_constraint: float
+    basis: Dict[str, Any] = field(default_factory=dict)
+    protocol_version: str = "L0-L3-MVP-1.0"
+    time_layer: str = "present_sync"  # past_committed | present_sync | future_provisional
+    valid_domain: bool = True
+    divergence_coordinate: Optional[int] = None
+    direction_signature: str = "aligned"
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "causal_unit": self.causal_unit.to_dict(),
+            "intent_trajectory": list(self.intent_trajectory),
+            "observed_trajectory": list(self.observed_trajectory),
+            "discrepancy_vector": {
+                "delta_order": round(float(self.delta_order), 5),
+                "delta_time_ms": round(float(self.delta_time_ms), 3),
+                "delta_constraint": round(float(self.delta_constraint), 5),
+            },
+            "basis": dict(self.basis),
+            "protocol_version": self.protocol_version,
+            "time_layer": self.time_layer,
+            "valid_domain": bool(self.valid_domain),
+            "divergence_coordinate": self.divergence_coordinate,
+            "direction_signature": self.direction_signature,
+        }
+
+
 class ConceptRotorField:
     """
     Living Cognitive Network of ConceptRotors backed by `CausalField` (Voxels + Beams) & SQLite.
@@ -227,6 +282,429 @@ class ConceptRotorField:
                 conn.execute("ALTER TABLE vmem_slots ADD COLUMN kind TEXT NOT NULL DEFAULT ''")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_vmem_concept ON vmem_slots(concept_id)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_vmem_mass ON vmem_slots(semantic_mass DESC)")
+            # Phase A (L3 Memory Separation): Local Residual Buffer strictly separated from Committed Store (`concept_rotors`)
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS local_residual_buffer (
+                    residual_id TEXT PRIMARY KEY,
+                    boundary_key TEXT NOT NULL,
+                    subject TEXT NOT NULL,
+                    operator_name TEXT NOT NULL,
+                    time_layer TEXT NOT NULL DEFAULT 'present_sync',
+                    delta_order REAL NOT NULL DEFAULT 0.0,
+                    delta_time_ms REAL NOT NULL DEFAULT 0.0,
+                    delta_constraint REAL NOT NULL DEFAULT 0.0,
+                    tolerance_json TEXT NOT NULL,
+                    direction_signature TEXT NOT NULL,
+                    divergence_coordinate INTEGER,
+                    occurrence_count INTEGER NOT NULL DEFAULT 1,
+                    decayed_energy REAL NOT NULL DEFAULT 0.0,
+                    status TEXT NOT NULL DEFAULT 'transient_noise',
+                    intent_json TEXT NOT NULL,
+                    observed_json TEXT NOT NULL,
+                    basis_json TEXT NOT NULL,
+                    protocol_version TEXT NOT NULL,
+                    first_seen_at REAL NOT NULL,
+                    last_seen_at REAL NOT NULL
+                )"""
+            )
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_res_boundary ON local_residual_buffer(boundary_key)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_res_status ON local_residual_buffer(status)")
+            # Phase A (3-Tier Time-Scale Isolation): Unverified Future Provisional Buffer cannot overwrite `concept_rotors`
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS provisional_future_buffer (
+                    projection_id TEXT PRIMARY KEY,
+                    subject TEXT NOT NULL,
+                    boundary TEXT NOT NULL,
+                    operator_name TEXT NOT NULL,
+                    predicted_trajectory_json TEXT NOT NULL,
+                    tolerance_json TEXT NOT NULL,
+                    basis_json TEXT NOT NULL,
+                    protocol_version TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'quarantined_unverified',
+                    created_at REAL NOT NULL,
+                    verified_at REAL
+                )"""
+            )
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_fut_status ON provisional_future_buffer(status)")
+
+    # -------------------------------------------------------------------------
+    # Phase A (L0-L3 MVP): Contrastive Pair (dO, dT, dC), Local Residual Buffer,
+    # and 3-Tier Time-Scale Isolation (past_committed / present_sync / future_provisional)
+    # -------------------------------------------------------------------------
+    @staticmethod
+    def compute_contrastive_pair(
+        causal_unit: CausalUnit,
+        intent_trajectory: List[str],
+        observed_trajectory: List[str],
+        *,
+        observed_time_ms: float = 0.0,
+        expected_time_ms: Optional[float] = None,
+        constraint_exceedance: float = 0.0,
+        basis: Optional[Dict[str, Any]] = None,
+        protocol_version: str = "L0-L3-MVP-1.0",
+        time_layer: str = "present_sync",
+    ) -> ContrastivePair:
+        """
+        Align Intent Trajectory <-> Observed Trajectory on one axis and compute
+        discrepancy vector (delta_order, delta_time_ms, delta_constraint).
+        """
+        intent_seq = [str(x) for x in intent_trajectory]
+        obs_seq = [str(x) for x in observed_trajectory]
+        max_len = max(len(intent_seq), len(obs_seq), 1)
+
+        # Find exact first divergence coordinate where Intent & Observed split
+        div_idx: Optional[int] = None
+        mismatch_count = 0
+        for idx in range(max_len):
+            iv = intent_seq[idx] if idx < len(intent_seq) else "<MISSING_INTENT>"
+            ov = obs_seq[idx] if idx < len(obs_seq) else "<MISSING_OBS>"
+            if iv != ov:
+                mismatch_count += 1
+                if div_idx is None:
+                    div_idx = idx
+        delta_order = float(mismatch_count) / float(max_len)
+
+        # Timing drift relative to expected latency (or tolerance budget if expected omitted)
+        tol_t = float(causal_unit.tolerance.get("time_ms", 250.0))
+        ref_t = float(expected_time_ms) if expected_time_ms is not None else tol_t
+        delta_time_ms = float(observed_time_ms) - ref_t
+
+        # Constraint violation depth
+        delta_constraint = max(0.0, float(constraint_exceedance))
+
+        tol_o = float(causal_unit.tolerance.get("order", 0.0))
+        tol_c = float(causal_unit.tolerance.get("constraint", 0.0))
+        order_viol = delta_order > tol_o + 1e-9
+        time_viol = delta_time_ms > max(0.0, tol_t - ref_t) if expected_time_ms is not None else float(observed_time_ms) > tol_t
+        const_viol = delta_constraint > tol_c + 1e-9
+
+        dirs: List[str] = []
+        if order_viol:
+            dirs.append(f"O@{div_idx}")
+        if time_viol:
+            dirs.append("T+")
+        if const_viol:
+            dirs.append("C+")
+        direction_sig = "|".join(dirs) if dirs else "aligned"
+        valid_domain = not (order_viol or time_viol or const_viol)
+
+        basis_full = dict(basis or {})
+        basis_full.setdefault("tolerance_checked", {"order": tol_o, "time_ms": tol_t, "constraint": tol_c})
+        basis_full.setdefault("violations", {"order": order_viol, "time": time_viol, "constraint": const_viol})
+
+        return ContrastivePair(
+            causal_unit=causal_unit,
+            intent_trajectory=intent_seq,
+            observed_trajectory=obs_seq,
+            delta_order=delta_order,
+            delta_time_ms=delta_time_ms,
+            delta_constraint=delta_constraint,
+            basis=basis_full,
+            protocol_version=protocol_version,
+            time_layer=time_layer,
+            valid_domain=valid_domain,
+            divergence_coordinate=div_idx,
+            direction_signature=direction_sig,
+        )
+
+    def record_contrastive_pair_and_residual(
+        self,
+        pair: ContrastivePair,
+        *,
+        escalation_min_occurrences: int = 3,
+        half_life_sec: float = 3600.0,
+        now_ts: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """
+        Records a ContrastivePair discrepancy into L3 `local_residual_buffer` (NEVER overwriting
+        committed `concept_rotors`). Repeated discrepancies converging in the same boundary &
+        direction signature escalate to `escalation_candidate` for L1/L0 norm redefinition.
+        """
+        import hashlib as _hashlib
+
+        ts = float(now_ts if now_ts is not None else time.time())
+        if pair.valid_domain:
+            return {
+                "status": "valid_domain_aligned",
+                "residual_recorded": False,
+                "contrastive_pair": pair.to_dict(),
+            }
+
+        boundary_key = f"{pair.causal_unit.boundary}::{pair.direction_signature}"
+        rid_src = f"{pair.causal_unit.subject}|{boundary_key}|{pair.causal_unit.transformation_operator}"
+        residual_id = "res_" + _hashlib.sha256(rid_src.encode("utf-8")).hexdigest()[:16]
+        # Energy magnitude strictly from structural discrepancy components
+        raw_energy = float(pair.delta_order + pair.delta_constraint + max(0.0, pair.delta_time_ms) / max(1.0, float(pair.causal_unit.tolerance.get("time_ms", 250.0))))
+
+        with closing(sqlite3.connect(str(self.db_path), timeout=20.0)) as conn, conn:
+            row = conn.execute(
+                "SELECT occurrence_count, decayed_energy, last_seen_at, status FROM local_residual_buffer WHERE residual_id = ?",
+                (residual_id,),
+            ).fetchone()
+            if row is not None:
+                prev_cnt, prev_energy, prev_ts, _prev_status = row
+                dt = max(0.0, ts - float(prev_ts))
+                decay = math.pow(0.5, dt / max(1.0, half_life_sec))
+                new_cnt = int(prev_cnt) + 1
+                new_energy = float(prev_energy) * decay + raw_energy
+                new_status = (
+                    "escalation_candidate"
+                    if new_cnt >= escalation_min_occurrences
+                    else "accumulating"
+                )
+                conn.execute(
+                    """UPDATE local_residual_buffer
+                       SET delta_order = ?, delta_time_ms = ?, delta_constraint = ?,
+                           divergence_coordinate = ?, occurrence_count = ?, decayed_energy = ?,
+                           status = ?, intent_json = ?, observed_json = ?, basis_json = ?,
+                           protocol_version = ?, last_seen_at = ?
+                       WHERE residual_id = ?""",
+                    (
+                        float(pair.delta_order),
+                        float(pair.delta_time_ms),
+                        float(pair.delta_constraint),
+                        pair.divergence_coordinate,
+                        new_cnt,
+                        new_energy,
+                        new_status,
+                        json.dumps(pair.intent_trajectory, ensure_ascii=False),
+                        json.dumps(pair.observed_trajectory, ensure_ascii=False),
+                        json.dumps(pair.basis, ensure_ascii=False),
+                        pair.protocol_version,
+                        ts,
+                        residual_id,
+                    ),
+                )
+            else:
+                new_cnt = 1
+                new_energy = raw_energy
+                new_status = "transient_noise"
+                conn.execute(
+                    """INSERT INTO local_residual_buffer (
+                           residual_id, boundary_key, subject, operator_name, time_layer,
+                           delta_order, delta_time_ms, delta_constraint, tolerance_json,
+                           direction_signature, divergence_coordinate, occurrence_count,
+                           decayed_energy, status, intent_json, observed_json, basis_json,
+                           protocol_version, first_seen_at, last_seen_at
+                       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        residual_id,
+                        boundary_key,
+                        pair.causal_unit.subject,
+                        pair.causal_unit.transformation_operator,
+                        pair.time_layer,
+                        float(pair.delta_order),
+                        float(pair.delta_time_ms),
+                        float(pair.delta_constraint),
+                        json.dumps(pair.causal_unit.tolerance, ensure_ascii=False),
+                        pair.direction_signature,
+                        pair.divergence_coordinate,
+                        new_cnt,
+                        new_energy,
+                        new_status,
+                        json.dumps(pair.intent_trajectory, ensure_ascii=False),
+                        json.dumps(pair.observed_trajectory, ensure_ascii=False),
+                        json.dumps(pair.basis, ensure_ascii=False),
+                        pair.protocol_version,
+                        ts,
+                        ts,
+                    ),
+                )
+
+        return {
+            "status": new_status,
+            "residual_recorded": True,
+            "residual_id": residual_id,
+            "boundary_key": boundary_key,
+            "occurrence_count": new_cnt,
+            "decayed_energy": round(new_energy, 5),
+            "contrastive_pair": pair.to_dict(),
+        }
+
+    def decay_and_inspect_residual_buffer(
+        self,
+        *,
+        half_life_sec: float = 3600.0,
+        prune_energy_below: float = 0.01,
+        now_ts: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Apply time decay to transient residuals while preserving convergent escalation candidates."""
+        ts = float(now_ts if now_ts is not None else time.time())
+        escalations: List[Dict[str, Any]] = []
+        accumulating: List[Dict[str, Any]] = []
+        transients: List[Dict[str, Any]] = []
+        decayed_pruned = 0
+
+        with closing(sqlite3.connect(str(self.db_path), timeout=20.0)) as conn, conn:
+            rows = conn.execute(
+                """SELECT residual_id, boundary_key, subject, operator_name, direction_signature,
+                          divergence_coordinate, occurrence_count, decayed_energy, status, last_seen_at
+                   FROM local_residual_buffer"""
+            ).fetchall()
+            for r in rows:
+                rid, bkey, subj, op_n, dsig, div_c, occ, eng, st, last_ts = r
+                dt = max(0.0, ts - float(last_ts))
+                new_eng = float(eng) * math.pow(0.5, dt / max(1.0, half_life_sec))
+                if st == "transient_noise" and new_eng < prune_energy_below:
+                    conn.execute("DELETE FROM local_residual_buffer WHERE residual_id = ?", (rid,))
+                    decayed_pruned += 1
+                    continue
+                item = {
+                    "residual_id": rid,
+                    "boundary_key": bkey,
+                    "subject": subj,
+                    "operator_name": op_n,
+                    "direction_signature": dsig,
+                    "divergence_coordinate": div_c,
+                    "occurrence_count": int(occ),
+                    "decayed_energy": round(new_eng, 5),
+                    "status": st,
+                }
+                if st == "escalation_candidate":
+                    escalations.append(item)
+                elif st == "accumulating":
+                    accumulating.append(item)
+                else:
+                    transients.append(item)
+
+        return {
+            "escalation_candidates": escalations,
+            "accumulating": accumulating,
+            "transient_noise": transients,
+            "decayed_transient_pruned": decayed_pruned,
+        }
+
+    def stage_provisional_future(
+        self,
+        causal_unit: CausalUnit,
+        predicted_trajectory: List[str],
+        *,
+        basis: Optional[Dict[str, Any]] = None,
+        protocol_version: str = "L0-L3-MVP-1.0",
+    ) -> Dict[str, Any]:
+        """
+        3-Tier Time-Scale Isolation (`이제 되어질 구조` -> quarantined provisional buffer).
+        Unverified future hypotheses are STRICTLY forbidden from overwriting `concept_rotors`.
+        """
+        import hashlib as _hashlib
+
+        ts = time.time()
+        pid = "fut_" + _hashlib.sha256(
+            f"{causal_unit.subject}|{causal_unit.boundary}|{causal_unit.transformation_operator}|{predicted_trajectory}".encode("utf-8")
+        ).hexdigest()[:16]
+        with closing(sqlite3.connect(str(self.db_path), timeout=20.0)) as conn, conn:
+            conn.execute(
+                """INSERT INTO provisional_future_buffer (
+                       projection_id, subject, boundary, operator_name,
+                       predicted_trajectory_json, tolerance_json, basis_json,
+                       protocol_version, status, created_at
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'quarantined_unverified', ?)
+                   ON CONFLICT(projection_id) DO UPDATE SET
+                       predicted_trajectory_json = excluded.predicted_trajectory_json,
+                       basis_json = excluded.basis_json,
+                       status = 'quarantined_unverified',
+                       created_at = excluded.created_at""",
+                (
+                    pid,
+                    causal_unit.subject,
+                    causal_unit.boundary,
+                    causal_unit.transformation_operator,
+                    json.dumps([str(x) for x in predicted_trajectory], ensure_ascii=False),
+                    json.dumps(causal_unit.tolerance, ensure_ascii=False),
+                    json.dumps(basis or {}, ensure_ascii=False),
+                    protocol_version,
+                    ts,
+                ),
+            )
+        return {
+            "status": "quarantined_unverified",
+            "projection_id": pid,
+            "time_layer": "future_provisional",
+            "committed_store_mutated": False,
+        }
+
+    def verify_and_promote_future_projection(
+        self,
+        projection_id: str,
+        observed_trajectory: List[str],
+        *,
+        observed_time_ms: float = 0.0,
+        constraint_exceedance: float = 0.0,
+        commit_concept_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Future -> Present -> Past promotion gate:
+          - Compares a quarantined future projection against real observed trajectory via ContrastivePair.
+          - Promotes into committed `concept_rotors` ONLY when `valid_domain == True`.
+          - On mismatch, committed store remains untouched and discrepancy goes to `local_residual_buffer`.
+        """
+        ts = time.time()
+        with closing(sqlite3.connect(str(self.db_path), timeout=20.0)) as conn:
+            row = conn.execute(
+                """SELECT subject, boundary, operator_name, predicted_trajectory_json,
+                          tolerance_json, basis_json, protocol_version
+                   FROM provisional_future_buffer WHERE projection_id = ?""",
+                (projection_id,),
+            ).fetchone()
+        if row is None:
+            return {"status": "projection_not_found", "projection_id": projection_id}
+
+        subj, bnd, op_n, pred_json, tol_json, basis_json, proto_v = row
+        cu = CausalUnit(subject=subj, boundary=bnd, transformation_operator=op_n, tolerance=json.loads(tol_json))
+        pred_traj = json.loads(pred_json)
+        pair = self.compute_contrastive_pair(
+            cu,
+            intent_trajectory=pred_traj,
+            observed_trajectory=observed_trajectory,
+            observed_time_ms=observed_time_ms,
+            constraint_exceedance=constraint_exceedance,
+            basis={"projection_id": projection_id, **json.loads(basis_json)},
+            protocol_version=proto_v,
+            time_layer="future_to_present_verification",
+        )
+
+        if pair.valid_domain:
+            cid = commit_concept_id or f"검증승격:{subj}:{projection_id}"
+            self.define_concept(
+                cid,
+                scale=3,
+                kind="verified_future_promotion",
+                components={
+                    "projection_id": projection_id,
+                    "subject": subj,
+                    "boundary": bnd,
+                    "operator": op_n,
+                    "verified_trajectory": json.dumps(observed_trajectory, ensure_ascii=False),
+                    "protocol_version": proto_v,
+                },
+                evidence=pair.to_dict(),
+                scale_loci={"time_layer_transition": ["future_provisional", "present_sync", "past_committed"]},
+            )
+            with closing(sqlite3.connect(str(self.db_path), timeout=20.0)) as conn, conn:
+                conn.execute(
+                    "UPDATE provisional_future_buffer SET status = 'promoted_to_past_committed', verified_at = ? WHERE projection_id = ?",
+                    (ts, projection_id),
+                )
+            return {
+                "status": "promoted_to_past_committed",
+                "projection_id": projection_id,
+                "committed_concept_id": cid,
+                "committed_store_mutated": True,
+                "contrastive_pair": pair.to_dict(),
+            }
+
+        res = self.record_contrastive_pair_and_residual(pair, now_ts=ts)
+        with closing(sqlite3.connect(str(self.db_path), timeout=20.0)) as conn, conn:
+            conn.execute(
+                "UPDATE provisional_future_buffer SET status = 'rejected_into_residual_buffer', verified_at = ? WHERE projection_id = ?",
+                (ts, projection_id),
+            )
+        return {
+            "status": "rejected_into_residual_buffer",
+            "projection_id": projection_id,
+            "committed_store_mutated": False,
+            "residual_record": res,
+        }
 
     def _load_db(self) -> None:
         if not self.db_path.exists():
@@ -2658,6 +3136,34 @@ class ConceptRotorField:
             causal_links=plan_links,
         )
 
+        # Phase A: Build atomic CausalUnit + ContrastivePair (Intent <-> Observed) with (dO, dT, dC)
+        total_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        plan_unit = CausalUnit(
+            subject=f"cognitive_plan:{intent[:24]}",
+            boundary="registered_operator_chain",
+            transformation_operator=" -> ".join(tr["operator_id"] for tr in step_traces) or "empty_chain",
+            tolerance={"order": 0.0, "time_ms": 2000.0, "constraint": 0.0},
+        )
+        intent_traj = [f"{tr['operator_id']}:verified_by_operator_evidence" for tr in step_traces]
+        observed_traj = [f"{tr['operator_id']}:{tr['status']}" for tr in step_traces]
+        plan_pair = self.compute_contrastive_pair(
+            plan_unit,
+            intent_trajectory=intent_traj,
+            observed_trajectory=observed_traj,
+            observed_time_ms=total_ms,
+            constraint_exceedance=float(len(residuals)),
+            basis={
+                "selection_criterion": "fixed registry and 44D text resonance",
+                "steps_executed": executed_ok,
+                "steps_verified": verified_ok,
+                "steps_unverified": unverified_steps,
+                "residuals": residuals,
+            },
+            protocol_version="L0-L3-MVP-1.0",
+            time_layer="present_sync",
+        )
+        residual_record = self.record_contrastive_pair_and_residual(plan_pair)
+
         return {
             "status": plan_status,
             "intent": intent,
@@ -2667,7 +3173,15 @@ class ConceptRotorField:
             "steps_unverified": unverified_steps,
             "selection_trace": selection_trace,
             "residuals": residuals,
-            "total_elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "causal_unit": plan_unit.to_dict(),
+            "contrastive_pair": plan_pair.to_dict(),
+            "local_residual_record": {
+                "status": residual_record.get("status"),
+                "residual_recorded": residual_record.get("residual_recorded"),
+                "residual_id": residual_record.get("residual_id"),
+                "occurrence_count": residual_record.get("occurrence_count"),
+            },
+            "total_elapsed_ms": total_ms,
             "step_traces": step_traces,
         }
 
@@ -4258,3 +4772,153 @@ class HypersphereRubikVMem:
                 "winning_grounded_concepts": hits,
             },
         }
+
+
+# ============================================================================
+# Minimal Causal E-Graph (Equality Saturation & Environment-Driven Extraction)
+# Reference: Willsey et al. (2021), "egg: Fast and Extensible Equality Saturation"
+# (POPL 2021). Holds equivalent structural/AST/rule forms simultaneously in
+# e-classes, performs deferred congruence-closure rebuild(), and extracts the
+# winning executable form for the current observed environment.
+# ============================================================================
+
+class CausalEGraph:
+    """E-graph with union-find, hashconsing, deferred rebuilding, and cost extraction."""
+
+    def __init__(self) -> None:
+        self._parent: List[int] = []
+        self._memo: Dict[Tuple[str, Tuple[int, ...]], int] = {}
+        self._classes: Dict[int, set] = {}
+        self._analysis: Dict[int, Dict[str, Any]] = {}
+        self._dirty: set = set()
+
+    def find(self, eid: int) -> int:
+        while self._parent[eid] != eid:
+            self._parent[eid] = self._parent[self._parent[eid]]
+            eid = self._parent[eid]
+        return eid
+
+    def _canonicalize(self, enode: Tuple[str, Tuple[int, ...]]) -> Tuple[str, Tuple[int, ...]]:
+        op, args = enode
+        return (op, tuple(self.find(a) for a in args))
+
+    def add(
+        self,
+        op: str,
+        children: Tuple[int, ...] = (),
+        analysis: Optional[Dict[str, Any]] = None,
+    ) -> int:
+        enode = self._canonicalize((op, tuple(children)))
+        existing = self._memo.get(enode)
+        if existing is not None:
+            cid = self.find(existing)
+            if analysis:
+                self._analysis.setdefault(cid, {}).update(analysis)
+            return cid
+        eid = len(self._parent)
+        self._parent.append(eid)
+        self._memo[enode] = eid
+        self._classes[eid] = {enode}
+        self._analysis[eid] = dict(analysis or {})
+        return eid
+
+    def merge(self, a: int, b: int) -> int:
+        ra, rb = self.find(a), self.find(b)
+        if ra == rb:
+            return ra
+        # Union smaller class into larger class
+        if len(self._classes.get(ra, ())) < len(self._classes.get(rb, ())):
+            ra, rb = rb, ra
+        self._parent[rb] = ra
+        self._classes[ra].update(self._classes.pop(rb, set()))
+        # Merge e-class analysis facts without destroying existing evidence
+        b_meta = self._analysis.pop(rb, {})
+        a_meta = self._analysis.setdefault(ra, {})
+        for k, v in b_meta.items():
+            if k not in a_meta:
+                a_meta[k] = v
+        self._dirty.add(ra)
+        return ra
+
+    def rebuild(self) -> int:
+        """Amortized congruence closure restoration (egg 'rebuilding')."""
+        merges_done = 0
+        while self._dirty:
+            todo = list(self._dirty)
+            self._dirty.clear()
+            new_memo: Dict[Tuple[str, Tuple[int, ...]], int] = {}
+            for enode, eid in list(self._memo.items()):
+                c_node = self._canonicalize(enode)
+                c_id = self.find(eid)
+                prev = new_memo.get(c_node)
+                if prev is not None and self.find(prev) != c_id:
+                    c_id = self.merge(prev, c_id)
+                    merges_done += 1
+                new_memo[c_node] = c_id
+            self._memo = new_memo
+            # Canonicalize class node sets
+            for cid in list(self._classes.keys()):
+                if self.find(cid) != cid:
+                    continue
+                self._classes[cid] = {self._canonicalize(n) for n in self._classes[cid]}
+            _ = todo
+        return merges_done
+
+    def saturate(
+        self,
+        rewrite_rules: List[Any],
+        max_iters: int = 4,
+    ) -> Dict[str, Any]:
+        """Apply bidirectional rewrite rules until saturation or max_iters."""
+        total_merges = 0
+        iters_run = 0
+        for _ in range(max_iters):
+            iters_run += 1
+            changed = 0
+            for rule in rewrite_rules:
+                changed += int(rule(self) or 0)
+            rebuilt = self.rebuild()
+            total_merges += changed + rebuilt
+            if changed == 0 and rebuilt == 0:
+                break
+        return {
+            "iterations": iters_run,
+            "total_merges": total_merges,
+            "num_eclasses": len(self._classes),
+            "num_enodes": len(self._memo),
+        }
+
+    def extract(
+        self,
+        root_eid: int,
+        cost_fn: Any,
+    ) -> Tuple[float, Tuple[str, Tuple[Any, ...]]]:
+        """Bottom-up optimal expression extraction for the current environment cost_fn."""
+        best_cost: Dict[int, float] = {}
+        best_node: Dict[int, Tuple[str, Tuple[int, ...]]] = {}
+        for _ in range(len(self._classes) + 2):
+            updated = False
+            for cid, nodes in self._classes.items():
+                if self.find(cid) != cid:
+                    continue
+                for enode in nodes:
+                    op, chs = enode
+                    if all(self.find(c) in best_cost for c in chs):
+                        c_sum = sum(best_cost[self.find(c)] for c in chs)
+                        cand = float(cost_fn(op, chs, self._analysis.get(cid, {}))) + c_sum
+                        if cand < best_cost.get(cid, float("inf")):
+                            best_cost[cid] = cand
+                            best_node[cid] = enode
+                            updated = True
+            if not updated:
+                break
+
+        r = self.find(root_eid)
+        if r not in best_node:
+            raise ValueError(f"Could not extract acyclic form for e-class {r}")
+
+        def _materialize(cid: int) -> Tuple[str, Tuple[Any, ...]]:
+            op, chs = best_node[self.find(cid)]
+            return (op, tuple(_materialize(c) for c in chs))
+
+        return best_cost[r], _materialize(r)

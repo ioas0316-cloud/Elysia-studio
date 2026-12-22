@@ -6259,6 +6259,127 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (method === 'GET' && pathname === '/api/cognition/circulatory-status') {
+      try {
+        const q = parsed.searchParams.get('query') || '';
+        const payload = q ? { query: q } : {};
+        const result = await warmSensory.call('circulatory_status', payload, 20000);
+        return sendJson(res, 200, result);
+      } catch (cErr) {
+        return sendJson(res, 502, { status: 'error', message: cErr instanceof Error ? cErr.message : '순환 버스 상태 조회 실패' });
+      }
+    }
+
+    if (method === 'GET' && pathname === '/api/cognition/meta-observer') {
+      try {
+        const win = Number(parsed.searchParams.get('window') || 6);
+        const result = await warmSensory.call('meta_observe', { window: win }, 20000);
+        return sendJson(res, 200, result);
+      } catch (mErr) {
+        return sendJson(res, 502, { status: 'error', message: mErr instanceof Error ? mErr.message : '2차 관측자 조회 실패' });
+      }
+    }
+
+    if (method === 'GET' && pathname === '/api/cognition/heartbeat') {
+      return sendJson(res, 200, { status: 'ok', heartbeat: heartbeatState });
+    }
+
+    if (method === 'POST' && pathname === '/api/cognition/heartbeat') {
+      const body = await readJsonBody(req);
+      if (body && typeof body.enabled === 'boolean') heartbeatState.enabled = body.enabled;
+      if (body && Number.isFinite(Number(body.interval_ms))) {
+        heartbeatState.interval_ms = Math.max(4000, Math.min(120000, Math.round(Number(body.interval_ms))));
+      }
+      if (typeof rescheduleHeartbeat === 'function') rescheduleHeartbeat();
+      if (body && body.run_now && typeof runAutonomousHeartbeatTick === 'function') {
+        void runAutonomousHeartbeatTick();
+      }
+      return sendJson(res, 200, { status: 'ok', heartbeat: heartbeatState });
+    }
+
+    if (method === 'GET' && pathname === '/api/cognition/self-zoom') {
+      try {
+        const payload = {
+          zoom_level: parsed.searchParams.get('zoom') || 'S4',
+          perspective: parsed.searchParams.get('perspective') || 'all',
+          focus_id: parsed.searchParams.get('focus') || '',
+          depth: Number(parsed.searchParams.get('depth') || 1),
+        };
+        const result = await warmSensory.call('self_zoom', payload, 20000);
+        return sendJson(res, 200, result);
+      } catch (zErr) {
+        return sendJson(res, 502, { status: 'error', message: zErr instanceof Error ? zErr.message : '다중 스케일 자기 조망 실패' });
+      }
+    }
+
+    if (method === 'GET' && pathname === '/api/cognition/mirror-compare') {
+      try {
+        const payload = {
+          internal_src: parsed.searchParams.get('internal') || 'data/open_sandbox/blender_organ_probe/bl_before.png',
+          monitor_src: parsed.searchParams.get('monitor') || 'data/open_sandbox/blender_organ_probe/bl_after.png',
+          internal_frame_idx: Number(parsed.searchParams.get('internal_frame') || 0),
+          monitor_frame_idx: Number(parsed.searchParams.get('monitor_frame') || 0),
+          label: parsed.searchParams.get('label') || undefined,
+          persist_to_db: parsed.searchParams.get('persist') !== 'false',
+        };
+        const result = await warmSensory.call('mirror_compare', payload, 25000);
+        return sendJson(res, 200, result);
+      } catch (mcErr) {
+        return sendJson(res, 502, { status: 'error', message: mcErr instanceof Error ? mcErr.message : '계층 거울 대조 실패' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/cognition/prism-cycle') {
+      const body = await readJsonBody(req);
+      try {
+        const result = await warmSensory.call('prism_cycle', body || {}, 30000);
+        return sendJson(res, 200, result);
+      } catch (pErr) {
+        return sendJson(res, 502, { status: 'error', message: pErr instanceof Error ? pErr.message : '가역 프리즘 순환 실패' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/cognition/ground-parts') {
+      const body = await readJsonBody(req);
+      try {
+        const result = await warmSensory.call('ground_parts', body || {}, 30000);
+        return sendJson(res, 200, result);
+      } catch (gpErr) {
+        return sendJson(res, 502, { status: 'error', message: gpErr instanceof Error ? gpErr.message : '부위·영역 신경망 배선 실패' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/cognition/change-plan') {
+      const body = await readJsonBody(req);
+      try {
+        const result = await warmSensory.call('change_plan', body || {}, 30000);
+        return sendJson(res, 200, result);
+      } catch (cpErr) {
+        return sendJson(res, 502, { status: 'error', message: cpErr instanceof Error ? cpErr.message : '변경 계획 도출 실패' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/cognition/plasticity-step') {
+      const body = await readJsonBody(req);
+      try {
+        const result = await warmSensory.call('plasticity_step', body || {}, 30000);
+        return sendJson(res, 200, result);
+      } catch (plErr) {
+        return sendJson(res, 502, { status: 'error', message: plErr instanceof Error ? plErr.message : '시냅스 가소성 학습 스텝 실패' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/cognition/sensorimotor-tick') {
+      const body = await readJsonBody(req);
+      try {
+        const reqPayload = Object.assign({ source: 'auto' }, body || {});
+        const result = await warmSensory.call('sensorimotor_tick', reqPayload, 35000);
+        return sendJson(res, 200, result);
+      } catch (sErr) {
+        return sendJson(res, 502, { status: 'error', message: sErr instanceof Error ? sErr.message : '연속 감각-주의 루프 실패' });
+      }
+    }
+
     if (method === 'GET' && pathname === '/api/ecology/host-boundary') {
       try {
         const result = await runEcologyBridge('probe');
@@ -9777,9 +9898,104 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+const heartbeatState = {
+  enabled: process.env.ELYSIA_HEARTBEAT_DISABLED !== '1',
+  in_flight: false,
+  interval_ms: null, // Dynamic cognition/real-time driven (NO fixed 12000ms cron!)
+  cadence_phase: 'BOOTING',
+  user_idle_s: null,
+  local_time_iso: null,
+  last_parallel_winner: null,
+  last_mental_image: null,
+  ticks_completed: 0,
+  ticks_failed: 0,
+  last_tick_at: null,
+  last_cycle_ms: null,
+  last_organ: null,
+  last_query_mode: null,
+  last_concepts: [],
+  last_auto_resolved: [],
+  last_promoted_criteria: [],
+  last_promoted_invariants: [],
+  last_error: null,
+};
+let _heartbeatTimer = null;
+
+function _scheduleNextHeartbeat(delayMs) {
+  if (_heartbeatTimer) {
+    clearTimeout(_heartbeatTimer);
+    _heartbeatTimer = null;
+  }
+  if (!heartbeatState.enabled) return;
+  const clamped = Math.max(1200, Math.min(60000, Math.round(Number(delayMs) || 6000)));
+  heartbeatState.interval_ms = clamped;
+  _heartbeatTimer = setTimeout(() => {
+    void runAutonomousHeartbeatTick();
+  }, clamped);
+  if (typeof _heartbeatTimer.unref === 'function') _heartbeatTimer.unref();
+}
+
+async function runAutonomousHeartbeatTick() {
+  if (!heartbeatState.enabled || heartbeatState.in_flight) return;
+  heartbeatState.in_flight = true;
+  let nextDelay = 6000;
+  try {
+    const out = await warmSensory.call('sensorimotor_tick', { source: 'auto', n_ticks: 3 }, 28000);
+    const ai = (out && out.autonomous_intervention) || {};
+    const sf = (out && out.self_state_frame) || {};
+    const mo = (out && out.meta_observer) || {};
+    const cad = (out && out.adaptive_cadence) || {};
+    const pd = (out && out.parallel_deliberation) || {};
+    heartbeatState.ticks_completed += 1;
+    heartbeatState.last_tick_at = new Date().toISOString();
+    heartbeatState.last_cycle_ms = out ? out.cycle_elapsed_ms : null;
+    heartbeatState.last_organ = ai.organ_id || null;
+    heartbeatState.last_query_mode = out ? out.query_mode_used : null;
+    heartbeatState.last_concepts = (sf.grounded_concepts || []).slice(0, 4);
+    heartbeatState.last_auto_resolved = mo.auto_resolved_residuals || [];
+    heartbeatState.last_promoted_criteria = mo.promoted_criteria || [];
+    heartbeatState.last_promoted_invariants = mo.promoted_invariants || [];
+    heartbeatState.cadence_phase = cad.phase || 'UNKNOWN';
+    heartbeatState.user_idle_s = cad.user_idle_s ?? null;
+    heartbeatState.local_time_iso = cad.local_time_iso || null;
+    heartbeatState.last_parallel_winner = pd.winner || null;
+    heartbeatState.last_mental_image = (out && out.mental_image_used) || null;
+    heartbeatState.last_error = null;
+    nextDelay = Number(cad.next_delay_ms) || 6000;
+  } catch (hbErr) {
+    heartbeatState.ticks_failed += 1;
+    heartbeatState.last_error = hbErr instanceof Error ? hbErr.message : String(hbErr);
+    nextDelay = 12000;
+  } finally {
+    heartbeatState.in_flight = false;
+    if (heartbeatState.enabled) _scheduleNextHeartbeat(nextDelay);
+  }
+}
+
+function rescheduleHeartbeat() {
+  if (!heartbeatState.enabled) {
+    if (_heartbeatTimer) {
+      clearTimeout(_heartbeatTimer);
+      _heartbeatTimer = null;
+    }
+    return;
+  }
+  _scheduleNextHeartbeat(heartbeatState.interval_ms || 3000);
+}
+
+function stopHeartbeatAndShutdown() {
+  heartbeatState.enabled = false;
+  if (_heartbeatTimer) {
+    clearTimeout(_heartbeatTimer);
+    _heartbeatTimer = null;
+  }
+}
+process.on('SIGINT', stopHeartbeatAndShutdown);
+process.on('SIGTERM', stopHeartbeatAndShutdown);
+
 server.listen(PORT, HOST, () => {
   console.log(`Elysia Sovereign Scale-Coherent Agent server listening on http://${HOST}:${PORT}`);
-  // Zero-Lag Scale-Coherent Policy: do NOT eagerly spawn background fs.watch/Python
-  // daemons on boot. Elysia activates each realm strictly on-demand via her single
-  // scale-coherent attention axis.
+  if (heartbeatState.enabled) {
+    _scheduleNextHeartbeat(1200);
+  }
 });

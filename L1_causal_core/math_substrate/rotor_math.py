@@ -10201,3 +10201,117 @@ class ReverseTopoAutodiffScalar:
             node._backward()
         return topo
 
+
+# ============================================================================
+# Canonical Dimensional Monoid & Functorial Quantity Algebra
+# (Lawvere / Baez / Spivak: abelian group of base dimensions (I, T, M, L)
+#  with structure-preserving scaling — NOT bare detached floats.)
+# ============================================================================
+
+class DimensionMismatchError(TypeError):
+    """Raised when incompatible physical/informational dimensions are combined."""
+
+
+# Base dimension exponent order: (Information, Time, Mass, Length)
+UNIT_DIM_REGISTRY: Dict[str, Tuple[Tuple[int, int, int, int], float]] = {
+    # Information (base: byte)
+    "bit":  ((1, 0, 0, 0), 1.0 / 8.0),
+    "byte": ((1, 0, 0, 0), 1.0),
+    "KB":   ((1, 0, 0, 0), 1024.0),
+    "MB":   ((1, 0, 0, 0), 1024.0 ** 2),
+    "GB":   ((1, 0, 0, 0), 1024.0 ** 3),
+    "TB":   ((1, 0, 0, 0), 1024.0 ** 4),
+    # Time (base: s)
+    "fs":   ((0, 1, 0, 0), 1e-15),
+    "ps":   ((0, 1, 0, 0), 1e-12),
+    "ns":   ((0, 1, 0, 0), 1e-9),
+    "us":   ((0, 1, 0, 0), 1e-6),
+    "ms":   ((0, 1, 0, 0), 1e-3),
+    "s":    ((0, 1, 0, 0), 1.0),
+    "min":  ((0, 1, 0, 0), 60.0),
+    "hr":   ((0, 1, 0, 0), 3600.0),
+    "day":  ((0, 1, 0, 0), 86400.0),
+    # Mass (base: kg)
+    "mg":   ((0, 0, 1, 0), 1e-6),
+    "g":    ((0, 0, 1, 0), 1e-3),
+    "kg":   ((0, 0, 1, 0), 1.0),
+    "t":    ((0, 0, 1, 0), 1000.0),
+    # Length (base: m)
+    "nm":   ((0, 0, 0, 1), 1e-9),
+    "um":   ((0, 0, 0, 1), 1e-6),
+    "mm":   ((0, 0, 0, 1), 1e-3),
+    "cm":   ((0, 0, 0, 1), 1e-2),
+    "m":    ((0, 0, 0, 1), 1.0),
+    "km":   ((0, 0, 0, 1), 1000.0),
+    # Dimensionless
+    "1":    ((0, 0, 0, 0), 1.0),
+}
+
+_DIM_NAMES = ("I", "T", "M", "L")
+
+
+def format_dim_vector(dim: Tuple[int, int, int, int]) -> str:
+    parts = []
+    for name, exp in zip(_DIM_NAMES, dim):
+        if exp == 1:
+            parts.append(name)
+        elif exp != 0:
+            parts.append(f"{name}^{exp}")
+    return "*".join(parts) if parts else "1"
+
+
+class DimensionalQuantity:
+    """Functorial quantity holding (value in SI/base scale, dimension vector (I,T,M,L), label)."""
+
+    def __init__(self, value: float, unit: str = "1", dim: Optional[Tuple[int, int, int, int]] = None) -> None:
+        if dim is not None:
+            self.base_value = float(value)
+            self.dim = tuple(int(e) for e in dim)
+            self.unit = str(unit)
+        else:
+            if unit not in UNIT_DIM_REGISTRY:
+                raise KeyError(f"Unknown unit '{unit}' not in UNIT_DIM_REGISTRY")
+            u_dim, scale = UNIT_DIM_REGISTRY[unit]
+            self.base_value = float(value) * float(scale)
+            self.dim = u_dim
+            self.unit = unit
+
+    def in_unit(self, target_unit: str) -> float:
+        if target_unit not in UNIT_DIM_REGISTRY:
+            raise KeyError(f"Unknown unit '{target_unit}'")
+        t_dim, t_scale = UNIT_DIM_REGISTRY[target_unit]
+        if self.dim != t_dim:
+            raise DimensionMismatchError(
+                f"Cannot convert {format_dim_vector(self.dim)} ({self.unit}) to {format_dim_vector(t_dim)} ({target_unit})"
+            )
+        return self.base_value / float(t_scale)
+
+    def __add__(self, other: "DimensionalQuantity") -> "DimensionalQuantity":
+        if self.dim != other.dim:
+            raise DimensionMismatchError(
+                f"Dimension mismatch in '+': {format_dim_vector(self.dim)} ({self.unit}) + "
+                f"{format_dim_vector(other.dim)} ({other.unit})"
+            )
+        return DimensionalQuantity(self.base_value + other.base_value, unit=self.unit, dim=self.dim)
+
+    def __sub__(self, other: "DimensionalQuantity") -> "DimensionalQuantity":
+        if self.dim != other.dim:
+            raise DimensionMismatchError(
+                f"Dimension mismatch in '-': {format_dim_vector(self.dim)} ({self.unit}) - "
+                f"{format_dim_vector(other.dim)} ({other.unit})"
+            )
+        return DimensionalQuantity(self.base_value - other.base_value, unit=self.unit, dim=self.dim)
+
+    def __mul__(self, other: "DimensionalQuantity") -> "DimensionalQuantity":
+        new_dim = tuple(a + b for a, b in zip(self.dim, other.dim))
+        return DimensionalQuantity(self.base_value * other.base_value, unit=format_dim_vector(new_dim), dim=new_dim)
+
+    def __truediv__(self, other: "DimensionalQuantity") -> "DimensionalQuantity":
+        if other.base_value == 0.0:
+            raise ZeroDivisionError("Cannot divide by zero DimensionalQuantity")
+        new_dim = tuple(a - b for a, b in zip(self.dim, other.dim))
+        return DimensionalQuantity(self.base_value / other.base_value, unit=format_dim_vector(new_dim), dim=new_dim)
+
+    def __repr__(self) -> str:
+        return f"DimensionalQuantity(base={self.base_value:.6g}, dim={format_dim_vector(self.dim)}, unit='{self.unit}')"
+

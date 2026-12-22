@@ -1,6 +1,6 @@
 # 03. 구체 레퍼런스 해부 & 통합 실행 로드맵 (Reference Dissection & Master Roadmap)
 
-> **단일 정본 #3** — 실제 상용 게임·영상·렌더링 체계의 작동 구조와 병목을 선행 해부한 뒤, **현재 저장소에서 이미 프로토타입 구현된 범위**와 **실제 시스템 통합을 위해 남은 과제**를 구분한 현행화 로드맵을 제시합니다.
+> **단일 정본 #3 (2026-12-22 현행화)** — **스케일 계층 · 단위체계 · 로터는 인간과 동일한 구조 형태(지각↔분별↔기억↔예측↔개입↔재인식↔자기교정의 연속 폐루프)를 디지털 정보 구조로 구현하기 위한 기반**이며, 이 문서는 레퍼런스 해부와 **현재 완료된 구조 기반 vs 실제로 남은 통합 과제**를 구분합니다.
 
 ---
 
@@ -31,32 +31,32 @@
   - 6권 정본 문서 체계(`docs/00~05`) 및 `docs/archive/` 17종 무손실 보존 완료.
   - WebGL 4D 뷰어(`vr_rotor_world.html`, `voxel_world_3d.mjs`)에 외부 유튜브/MP4/WebM/라이브 웹캠 투입 및 5모드 위상 적응 프리즘(`0..4`) · 실시간 픽셀 `Fold/Merge/Isolate/Re-expand` 계측 완결.
 
-### Phase 1: 파일 구조 계층화 & 단일 런타임 정리 — **[진행 예정 · 최우선]**
-- **현재 실측 상태**:
-  - `UnifiedObservationProtocolBridge`와 `causal_fractal_rotor.py --daemon`은 이미 구현·연결되어 있음.
-  - 그러나 `causal_fractal_rotor.py`가 **16,700줄 단일 모놀리스**(55클래스 중 46개 미연결/증명용)로 비대화되었고, `server.js`가 **23개 레거시 Python 스크립트**를 병렬 스폰하며, 웹 UI가 `L0_substrate/`에 섞여 있음.
-- **실행 과제**:
-  1. `L1_causal_field/core/` 빈 폴더(`meta`, `sovereignty`)·중복 폴더(`embodied`/`embodiment`, `layer_0..3`) 및 레거시 병렬 코어 정리.
-  2. `causal_fractal_rotor.py`를 `L1_causal_core/` 하위 5계층 패키지 + `proofs/`로 계층 분해 (기존 import 호환 유지).
-  3. `L3_interface_web/` 웹 UI를 `L3_interface_web/`으로 분리하고 `server.js` 라우트 정리.
-- **검증 게이트**: `npm run verify` + `python tests/python/test_core_pipeline.py` + `python tools/audit_python_integrity.py` 전부 통과.
+### Phase 1: 파일 구조 계층화 & 단일 런타임 정리 — **[부분 완료 — 6계층 분해·L3 분리 완료, 고립 노드·레거시 병행 정리 잔존]**
+- **현재 실측 상태 (2026-12-22)**:
+  - 완료: `L1_causal_core/` 6계층 패키지 분해(`15` `.py` / `78,248`줄), `L3_interface_web/` 물리 분리(`108`파일), `warm_sensory_worker.py` (`1,699`줄) `--daemon` 상주 실행, `elysia_concept_rotors.db` (`128MB`) 구획 통합 및 `elysia_hologram_vmem_sm61.ptx` (`33,560B`) GTX 1060 실동작(`208.7~353.3µs`).
+  - 잔존: `server.js` (`10,001`줄)의 레거시 개별 Python 호출 공존, `0 MB` 더미 DB(`data/elysia_*.db`) 및 `*_web.db` `5`종 잔존, **`plastic_syn`/`self_criteria`/`bidirectional_obs`의 `synapse_edges=0` 고립 상태**.
+- **다음 실행 과제**:
+  1. `0`-edge 고립 JSON 노드(`plastic_syn`, `self_criteria`, `bidirectional_obs`)를 실제 일관된 축척·`synapse_edges`·`64B` VRAM 슬롯으로 통합 배선하거나 불필요 임시 계층 제거.
+  2. `prism_split`의 임의 `S0~S4` 이름표·도메인별 `if-else` 분기·`_limb_group()` 분류표를 실제 축척/공식 계약으로 통합 정리.
+  3. 분산 재조합 함수(`reconstruct_asset`, `recombine_albedo_and_light`, `recombine_real_images_and_rotors`, `prism_*`) 중복 축소 및 레거시 subprocess 경로 정리.
+- **검증 게이트**: `node --check server.js` + `python tools/audit_python_integrity.py` + 실제 DB 고립 간선 `0`건 확인.
 
-### Phase 2: 학습 한계 돌파 — 공간 특징 · 비선형 학습 · 장기 기억 통합
-- **현재 실측 상태**:
-  - `ConstrainedTrajectoryInterferenceRotor`, `FractalUnifiedNeuralField`, `ElysiaUnifiedJointWorldLoop` 프로토타입은 구현되었으나, 입력이 6개 전역 색/엣지 스칼라로 압축되고 역전파/신용할당 학습이 없으며 기억이 24턴으로 절단됨(`docs/05` 참조).
+### Phase 2: 인간 동일 구조 기반 위에 학습·제어권 통합 — **[진행 중 — 일부 기관 직결, 범용 자율 학습 미달]**
+- **현재 실측 상태 (2026-12-22)**:
+  - 완료/연결: `OpponentChromaticSpectrumManifold` (`LMS` 대립색), `LogScaleRetinex` (쌍방향 `A_alb × B_ill`), `ear_cochlea_observe` (달팽이관 `12`대역), `DimensionalQuantity` 차원 게이트가 `vmem_and_web.py`/`warm_sensory_worker.py` `auto` 루프에 연결되고, `sm_cursor:video_frame` 시간 전진 및 `H1` 진단→다음 틱 심의 전환이 실측됨.
+  - 미달/단절: 기존 GPU `.pt` 자산(`elysia_fractal_resonance_tensor.pt`, `elysia_scale_rotor_pcn_v2.pt`, `elysia_so512_semantic_rotor.pt`)과 `R1/R2/R3` 그래프는 상태 조회만 연결돼 제어권을 쥐지 않음. 고정 임계 상수(`0.70/0.25/0.30/0.04/0.38`) 잔존, 언어·공간·시간·수학·물리·코드 범용 자율 학습 불가([05 §3](./05_LEARNING_AND_CAPABILITY_SPEC.md)).
 - **실행 과제**:
-  1. `kw_map` 하드코딩 및 6D 전역 평균 압축 폐기 → 공간 보존 패치/스펙트럼 특징 추출기로 전환.
-  2. 24턴 JSON 절단 폐기 → 단일 SQLite 기억 계층 + 에피소드 → 불변 구조(Static Ice) 장기 통합 파이프라인 구현.
-  3. 예측 오차(`obs - pred`) 기반의 실제 가중치 갱신 루프 구축(단순 1층 선형 헵 투영 돌파).
-- **검증 게이트**: 미지 시각/행동 입력에서 반복 경험에 따른 실제 예측 오차 감소 곡선 및 100턴+ 기억 유지 검증.
+  1. 루프 밖 고정 상수·임계값·파서를 DB 실측 근거 기반 개정 대상으로 전환.
+  2. `neural_rotor_weights/*.pt`와 `R1/R2/R3` 메타관측을 실제 예측·오차·행동 선택에 직결.
+  3. 시각·청각·고유감각(`.glb`)·언어·코드·물리가 같은 축척/단위/가역 로터 프로토콜에서 왕복하도록 통합.
 
-### Phase 3: L0 네이티브(C++/CUDA) ↔ L1 Python 실연결 & 레퍼런스 실증
-- **현재 실측 상태**:
-  - `L0_substrate/`의 C++17 AVX2·Phys3DGS·Betti2D·CUDA 커널은 독립 테스트만 통과하며 Python L1에서 런타임 호출 0건.
+### Phase 3: L0 네이티브(C++/CUDA) 확장 연결 & 레퍼런스 실증 — **[부분 완료 — `sm_61` PTX 1종 실연결]**
+- **현재 실측 상태 (2026-12-22)**:
+  - 완료: `elysia_hologram_vmem_kernels.cu` → `build/elysia_hologram_vmem_sm61.ptx` (`33,560B`)가 `vmem_and_web.py`에서 직접 실행되며 7구획 BBB 게이트를 수행(`208.7~353.3µs`).
+  - 잔존: `L0_substrate/` 내 나머지 `.cu`(`43`개)·C++17·RTL 소스는 런타임 미호출. `4K` 영상(`3840×2160`) 부위 추출은 CPU Farneback 기준 `2.7s`.
 - **실행 과제**:
-  1. CMake/pybind11 또는 `ctypes` 공유 라이브러리(`.dll`/`.pyd`) 빌드로 `L0_substrate` 핵심 커널(SIMD 물리·Betti2D·Clifford Rotor)을 `L1_causal_core`에서 직접 호출.
-  2. 《명조》 전투 간섭 및 《아주르 프로밀리아》 생체 보행 레퍼런스를 실사 영상 프레임 대비 픽셀·관절 잔차로 정량 대조.
-  3. 로컬 LLM(`exaone3.5:2.4b`) 출력에 대한 엘리시아 위상 정류기(Rectifier) 일관성 벤치마크.
+  1. 나머지 L0 핵심 커널(CUDA 광학흐름/SIMD 물리/Clifford Rotor)을 단계적 연결.
+  2. 《명조》 전투 간섭 및 《아주르 프로밀리아》 생체 보행 레퍼런스를 실사 영상 프레임 대비 계층별 구조 대조로 실증.
 
 ### Phase 4: 다중 시점 실세계 영상 로터화 & 인터랙티브 4D 월드 확장
 - **현재 실측 상태**:

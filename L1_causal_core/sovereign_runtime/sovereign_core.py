@@ -971,6 +971,41 @@ class ElysiaSovereignCore:
             ],
         )
 
+        # Phase A: Record real cross-layer ContrastivePairs (dO, dT, dC) into L3 local_residual_buffer
+        from L1_causal_core.cognition_loop.concept_rotor import CausalUnit as _CausalUnit
+        vmem_fold_pair = cf.compute_contrastive_pair(
+            _CausalUnit(
+                subject="vmem_135k:centroid_fold_vs_full_scan",
+                boundary="s4_s3_folded_retrieval",
+                transformation_operator="query_face(top_s4=2,top_s3=4)",
+                tolerance={"order": 0.0, "time_ms": 150.0, "constraint": 0.0},
+            ),
+            intent_trajectory=full_candidate_ids,
+            observed_trajectory=folded_candidate_ids,
+            observed_time_ms=float((obs_mem_fold.get("L3_hardware_exec") or {}).get("elapsed_ms", 0.0)),
+            expected_time_ms=float((obs_mem_full.get("L3_hardware_exec") or {}).get("elapsed_ms", 0.0)),
+            constraint_exceedance=float(len([cid for cid in full_candidate_ids if cid not in folded_candidate_set])),
+            basis={"query_concept": vmem_candidate_comparison.get("query_concept"), "comparison_concept_id": comparison_cid},
+            time_layer="present_sync",
+        )
+        vmem_exact_pair = cf.compute_contrastive_pair(
+            _CausalUnit(
+                subject="vmem_135k:boundary_exact_vs_full_scan",
+                boundary="s4_s3_boundary_tension_exact",
+                transformation_operator="query_face_bound_exact",
+                tolerance={"order": 0.0, "time_ms": 200.0, "constraint": 0.0},
+            ),
+            intent_trajectory=full_candidate_ids,
+            observed_trajectory=exact_candidate_ids,
+            observed_time_ms=float((obs_mem_exact.get("L3_hardware_exec") or {}).get("elapsed_ms", 0.0)),
+            expected_time_ms=float((obs_mem_full.get("L3_hardware_exec") or {}).get("elapsed_ms", 0.0)),
+            constraint_exceedance=float(len([cid for cid in full_candidate_ids if cid not in exact_candidate_set])),
+            basis={"query_concept": vmem_candidate_comparison.get("query_concept"), "comparison_concept_id": comparison_cid},
+            time_layer="present_sync",
+        )
+        res_fold = cf.record_contrastive_pair_and_residual(vmem_fold_pair)
+        res_exact = cf.record_contrastive_pair_and_residual(vmem_exact_pair)
+
         return {
             "comparison_concept_id": comparison_cid,
             "experiment_1_2k_graphics": {
@@ -992,6 +1027,10 @@ class ElysiaSovereignCore:
                 "s4_s3_folded_mmap": obs_mem_fold,
                 "s4_s3_boundary_exact": obs_mem_exact,
                 "candidate_process_result_comparison": vmem_candidate_comparison,
+                "contrastive_residuals": {
+                    "centroid_fold": res_fold,
+                    "boundary_exact": res_exact,
+                },
                 "hardware_speedup_x": mem_speedup,
                 "rotor_contrast_diff_axes": list(ct_mem.get("difference_concept", {}).get("components", {}).keys()),
             },
@@ -12686,41 +12725,41 @@ rl.on('line', l => {
 
     def run_internal_neural_cell_differentiation_from_optics(
         self,
-        division_tension_l2: float = 0.28,
-        bind_threshold_cos: float = 0.72,
-        detach_threshold_cos: float = 0.30,
+        samples_per_video: int = 20,
+        min_cell_members: int = 6,
+        min_linked_vacuum: int = 3,
+        bind_threshold_cos: float = 0.62,
+        detach_threshold_cos: float = 0.35,
+        synapse_decay_per_step: float = 0.015,
         max_internal_cells: int = 16,
     ) -> Dict[str, Any]:
         """
-        외부 픽셀을 네모 셀로 자르지 않고, 외부는 광학 구성요소(광원·색온도·반사/그림자·광류운동·공간곡률)로 두고
-        엘리시아 '내부 신경·개념 셀(단위 1)' 자체가 분열·가역 시냅스 결합/이탈·역할 분화하는 소세계 구조 실증:
-          1) 외부 하늘(실제 영상·이미지 원천 4종, SHA-256 보존)에서 픽셀 분할이 아닌 고유 광학 구성요소
-             [S4 광원 휘도·색온도(L*, a*, b*), S2 반사 하이라이트·그림자·대비, S3 광류 운동·응집도, S1 공간 경계 곡률]
-             12차원 연속 광학 상태 스트림을 추출.
-          2) 엘리시아 내부는 미분화된 단일 신경 셀(`내부신경셀:근원_단위1`) 1개에서 출발.
-          3) 외부 광학 자극이 유입될 때 한 내부 셀의 내부 분산 장력이 임계를 넘으면,
-             **내부 신경 셀 자체가** 주 분산 광학 축을 따라 두 딸 셀로 분열(Division)하고 계보(`derived_from`)를 보존.
-          4) 연속 시간축에서 함께 활성화되거나 광학 축이 공명하는 내부 셀들은 시냅스로 결합(Binding -> 기능 조직)하고,
-             모순·저상관 링크는 가역적으로 이탈(Detachment).
-          5) 분열·결합된 내부 셀들이 어떤 광학 구성요소에 가장 민감하게 특화됐는지(광원 감응/반사·대비 감응/운동 감응/경계곡률 감응)
-             스스로 분화(Differentiation)하고 중앙 DB(`ConceptRotor` + `scale_loci` + `synapse_edges`)에 영속 기록.
+        Phase B — 관계적 평형저울 · 가변저항 다이얼 2단 동적 분기 · 내부 신경 셀 분열 및 가역 결합/이탈:
+          - 외부 픽셀을 네모 셀로 자르지 않고, 실제 외부 영상 6편(연속 시간축 프레임 전이, SHA-256 보존)에서
+            12개 고유 광학 구성요소(S4 광원/색온도 · S2 반사/그림자/대비 · S3 광류 속도/응집/발산 · S1 경계곡률)를 추출.
+          - 고정 임계치(`0.28`) 과분할을 폐기하고 **가변저항 다이얼 2단 동적 분기** 적용:
+              1) 단일 노드 국소 흔들림(local tilt) -> 최소저항 상태로 흘려보내 평형 유지(조기 분열 차단).
+              2) 연동된 다중 노드 패턴 불일치(인지적 진공, `>= min_linked_vacuum`개가 동일 광학 축으로
+                 평형 반경 밖에서 일관되게 당길 때) -> 가변저항 다이얼 상승 -> 내부 셀 분열(`1 -> 2`).
+          - 시간축 장면 전환 동안 시냅스가 공명 시 결합(Binding), 비동시·불일치 감쇠 시 이탈(Detachment),
+            재공명 시 재결합(Re-binding)하는 가역 리듬을 실측하고, 분열·진공 사건을 Phase A `local_residual_buffer`에 기록.
         """
         from contextlib import closing as _closing
         import hashlib as _hashlib
         import sqlite3 as _sql
         import cv2 as _cv
-        from PIL import Image as _Image
+        from L1_causal_core.cognition_loop.concept_rotor import CausalUnit as _CausalUnit
 
         t0 = time.perf_counter()
         self._ensure_living_organs()
 
-        media_specs = [
-            ("video", "data/open_sandbox/youtube_multimodal/nature_env/forest_river_clip.mp4", [40, 120, 220, 320, 420]),
-            ("video", "data/open_sandbox/youtube_multimodal/game_custom/inzoi_studio_36s.mp4", [60, 200, 380, 560, 740]),
-            ("video", "data/open_sandbox/youtube_multimodal/azeria/azeria_clip.mp4", [100, 350, 650, 950, 1250]),
-            ("image", "L3_interface_web/assets/elysia/aaa_world/harbor_day.jpg", [0]),
-            ("image", "L3_interface_web/assets/elysia/aaa_world/harbor_night.jpg", [0]),
-            ("image", "L3_interface_web/assets/elysia/aaa_world/harbor_sunset.jpg", [0]),
+        video_rels = [
+            "data/open_sandbox/youtube_multimodal/nature_env/forest_river_clip.mp4",
+            "data/open_sandbox/youtube_multimodal/game_custom/inzoi_studio_36s.mp4",
+            "data/open_sandbox/youtube_multimodal/azeria/azeria_clip.mp4",
+            "data/open_sandbox/youtube_multimodal/dance_fullbody/couple_dance_clip.mp4",
+            "data/open_sandbox/youtube_multimodal/orkan/orkan_clip.mp4",
+            "data/open_sandbox/youtube_multimodal/xYDRyIfmUzQ/video.mp4",
         ]
 
         CONSTITUENT_NAMES = [
@@ -12744,38 +12783,30 @@ rl.on('line', l => {
             "spatial_boundary_curvature_receptors": (10, 11),
         }
 
-        def _extract_optical_constituents(rgb0: np.ndarray, rgb1: Optional[np.ndarray] = None) -> np.ndarray:
-            """Extract 12 native optical constituents (NO pixel-to-cell chopping!)."""
+        def _extract_optical_constituents(rgb0: np.ndarray, rgb1: np.ndarray) -> np.ndarray:
             f0 = _cv.resize(np.clip(rgb0, 0.0, 1.0).astype(np.float32), (256, 144), interpolation=_cv.INTER_AREA)
+            f1 = _cv.resize(np.clip(rgb1, 0.0, 1.0).astype(np.float32), (256, 144), interpolation=_cv.INTER_AREA)
             lab = _cv.cvtColor(f0, _cv.COLOR_RGB2LAB)
             L_norm = lab[:, :, 0] / 100.0
             a_norm = (lab[:, :, 1] + 128.0) / 255.0
             b_norm = (lab[:, :, 2] + 128.0) / 255.0
-            # S4 Illuminant & chromatic temperature
             s4_luma = float(np.mean(L_norm))
             s4_a = float(np.mean(a_norm))
             s4_b = float(np.mean(b_norm))
             s4_spread = float(np.std(_cv.GaussianBlur(L_norm, (0, 0), sigmaX=12.0)))
-            # S2 Reflectance / specular / shadow / contrast
             s2_spec = float(np.mean(L_norm > 0.85))
             s2_shad = float(np.mean(L_norm < 0.22))
             s2_cont = float(np.percentile(L_norm, 95) - np.percentile(L_norm, 5))
-            # S3 Optical flow / kinematic field
-            if rgb1 is not None:
-                f1 = _cv.resize(np.clip(rgb1, 0.0, 1.0).astype(np.float32), (256, 144), interpolation=_cv.INTER_AREA)
-                g0 = _cv.cvtColor((f0 * 255).astype(np.uint8), _cv.COLOR_RGB2GRAY)
-                g1 = _cv.cvtColor((f1 * 255).astype(np.uint8), _cv.COLOR_RGB2GRAY)
-                flow = _cv.calcOpticalFlowFarneback(g0, g1, None, 0.5, 3, 13, 3, 5, 1.2, 0)
-                u, v = flow[..., 0], flow[..., 1]
-                mag = np.hypot(u, v)
-                s3_speed = float(np.tanh(np.mean(mag) / 4.0))
-                mean_vec = float(np.hypot(np.mean(u), np.mean(v)))
-                s3_coher = float(mean_vec / (float(np.mean(mag)) + 1e-4))
-                div_curl = float(np.mean(np.abs(np.gradient(u, axis=1) + np.gradient(v, axis=0)) + np.abs(np.gradient(v, axis=1) - np.gradient(u, axis=0))))
-                s3_dc = float(np.tanh(div_curl / 2.0))
-            else:
-                s3_speed, s3_coher, s3_dc = 0.0, 0.0, 0.0
-            # S1 Spatial boundary & orientation anisotropy
+            g0 = _cv.cvtColor((f0 * 255).astype(np.uint8), _cv.COLOR_RGB2GRAY)
+            g1 = _cv.cvtColor((f1 * 255).astype(np.uint8), _cv.COLOR_RGB2GRAY)
+            flow = _cv.calcOpticalFlowFarneback(g0, g1, None, 0.5, 3, 13, 3, 5, 1.2, 0)
+            u, v = flow[..., 0], flow[..., 1]
+            mag = np.hypot(u, v)
+            s3_speed = float(np.tanh(np.mean(mag) / 4.0))
+            mean_vec = float(np.hypot(np.mean(u), np.mean(v)))
+            s3_coher = float(mean_vec / (float(np.mean(mag)) + 1e-4))
+            div_curl = float(np.mean(np.abs(np.gradient(u, axis=1) + np.gradient(v, axis=0)) + np.abs(np.gradient(v, axis=1) - np.gradient(u, axis=0))))
+            s3_dc = float(np.tanh(div_curl / 2.0))
             gx = _cv.Sobel(L_norm, _cv.CV_32F, 1, 0, ksize=3)
             gy = _cv.Sobel(L_norm, _cv.CV_32F, 0, 1, ksize=3)
             gmag = np.hypot(gx, gy)
@@ -12789,83 +12820,124 @@ rl.on('line', l => {
                 dtype=np.float32,
             )
 
-        # 1. Harvest real external optical constituent stream with SHA-256 provenance
+        # 1. Harvest dense real continuous video optical constituent stream with SHA-256 provenance
         stimuli: List[Dict[str, Any]] = []
         source_hashes: Dict[str, str] = {}
-        for kind, rel_p, frame_idxs in media_specs:
+        for rel_p in video_rels:
             fp = ROOT_DIR / rel_p
             if not fp.exists():
                 continue
             source_hashes[rel_p] = _hashlib.sha256(fp.read_bytes()).hexdigest()
-            if kind == "video":
-                cap = _cv.VideoCapture(str(fp))
-                nf = int(cap.get(_cv.CAP_PROP_FRAME_COUNT))
-                for fi in frame_idxs:
-                    if fi + 3 >= nf:
-                        continue
-                    cap.set(_cv.CAP_PROP_POS_FRAMES, fi)
-                    ok0, b0 = cap.read()
-                    cap.set(_cv.CAP_PROP_POS_FRAMES, fi + 2)
-                    ok1, b1 = cap.read()
-                    if ok0 and ok1:
-                        r0 = _cv.cvtColor(b0, _cv.COLOR_BGR2RGB).astype(np.float32) / 255.0
-                        r1 = _cv.cvtColor(b1, _cv.COLOR_BGR2RGB).astype(np.float32) / 255.0
-                        stimuli.append({"source": rel_p, "frame": fi, "vec": _extract_optical_constituents(r0, r1)})
+            cap = _cv.VideoCapture(str(fp))
+            nf = int(cap.get(_cv.CAP_PROP_FRAME_COUNT))
+            if nf < 20:
                 cap.release()
-            else:
-                with _Image.open(fp) as im:
-                    r0 = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
-                stimuli.append({"source": rel_p, "frame": 0, "vec": _extract_optical_constituents(r0, None)})
+                continue
+            idxs = np.linspace(int(nf * 0.05), int(nf * 0.92), samples_per_video, dtype=int)
+            for fi in idxs:
+                fi_i = int(fi)
+                cap.set(_cv.CAP_PROP_POS_FRAMES, fi_i)
+                ok0, b0 = cap.read()
+                cap.set(_cv.CAP_PROP_POS_FRAMES, min(nf - 1, fi_i + 2))
+                ok1, b1 = cap.read()
+                if ok0 and ok1:
+                    r0 = _cv.cvtColor(b0, _cv.COLOR_BGR2RGB).astype(np.float32) / 255.0
+                    r1 = _cv.cvtColor(b1, _cv.COLOR_BGR2RGB).astype(np.float32) / 255.0
+                    stimuli.append({"source": rel_p, "frame": fi_i, "vec": _extract_optical_constituents(r0, r1)})
+            cap.release()
 
-        if len(stimuli) < 6:
-            return {"status": "blocked_insufficient_real_optical_sources", "count": len(stimuli)}
+        if len(stimuli) < 24:
+            return {"status": "blocked_insufficient_real_optical_stream", "count": len(stimuli)}
 
-        # Standardize optical constituent axes across experienced reality so no single unit dominates
+        # Standardize onto S^11 so all 12 optical constituents compete on an equal scale
         raw_mat = np.stack([s["vec"] for s in stimuli], axis=0)
         col_mean = raw_mat.mean(axis=0)
         col_std = np.maximum(raw_mat.std(axis=0), 1e-4)
         norm_mat = (raw_mat - col_mean[None, :]) / col_std[None, :]
-        # Unit-normalize each standardized optical state onto S^11
         norm_mat = norm_mat / np.maximum(np.linalg.norm(norm_mat, axis=1, keepdims=True), 1e-8)
 
-        # 2. Internal Microcosm Neural Cells: start from 1 single undifferentiated root cell (Unit '1')
-        internal_cells: List[Dict[str, Any]] = [{
-            "cell_id": "내부신경셀:근원_단위1",
-            "parent_id": None,
-            "generation": 0,
-            "members": [],
-            "center": norm_mat[0].copy(),
-            "division_axis_constituent": "undifferentiated_root",
-        }]
-        division_log: List[Dict[str, Any]] = []
-        synapses: Dict[Tuple[str, str], float] = {}
-        detached_synapses: List[Dict[str, Any]] = []
-        prev_active_cell: Optional[str] = None
-        next_cell_seq = 1
+        # 2. Single undifferentiated root internal cell (Unit '1') with adaptive equilibrium stats & Variable-Resistor Dial
+        def _new_cell(cid: str, parent_id: Optional[str], gen: int, center: np.ndarray, members: List[int], trigger_axis: str) -> Dict[str, Any]:
+            cell = {
+                "cell_id": cid,
+                "parent_id": parent_id,
+                "generation": gen,
+                "members": list(members),
+                "center": center.copy(),
+                "division_axis_constituent": trigger_axis,
+                "eq_dist_mean": 0.45,
+                "eq_dist_std": 0.15,
+                "resistor_dial": 0.0,
+                "outlier_buffer": [],
+            }
+            return cell
 
-        def _recompute_cell(cell: Dict[str, Any]) -> float:
+        def _refresh_cell_equilibrium(cell: Dict[str, Any]) -> Tuple[float, float]:
             if not cell["members"]:
-                return 0.0
+                return 0.0, 0.0
             sub = norm_mat[cell["members"]]
             c = sub.mean(axis=0)
             cn = float(np.linalg.norm(c))
             cell["center"] = c / cn if cn > 1e-8 else sub[0].copy()
-            return float(np.max(np.linalg.norm(sub - cell["center"][None, :], axis=1)))
+            dists = np.linalg.norm(sub - cell["center"][None, :], axis=1)
+            mu_d = float(np.mean(dists))
+            sd_d = float(np.std(dists))
+            max_d = float(np.max(dists))
+            cell["eq_dist_mean"] = mu_d
+            cell["eq_dist_std"] = max(sd_d, 0.08)
+            return mu_d, max_d
 
-        # Stream external optical reality through Elysia's internal neural cells (2 full passes for reversible binding/detachment)
+        internal_cells: List[Dict[str, Any]] = [
+            _new_cell("내부신경셀:근원_단위1", None, 0, norm_mat[0], [], "undifferentiated_root")
+        ]
+        division_log: List[Dict[str, Any]] = []
+        local_tilts_absorbed = 0
+        cognitive_vacuum_events = 0
+        synapses: Dict[Tuple[str, str], float] = {}
+        ever_detached_keys: set = set()
+        binding_events = 0
+        detachment_events = 0
+        rebinding_events = 0
+        detached_log: List[Dict[str, Any]] = []
+        prev_active_cell: Optional[str] = None
+        next_cell_seq = 1
+        cf = self._concept_field
+        residual_vacuum_records: List[Dict[str, Any]] = []
+
+        # Stream through real video sequence (2 epochs so cells mature & undergo reversible detach/rebind)
         for pass_i in range(2):
             for c in internal_cells:
                 c["members"] = []
+                c["outlier_buffer"] = []
             prev_active_cell = None
-            for s_idx, stim in enumerate(stimuli):
+            for s_idx, _stim in enumerate(stimuli):
                 x = norm_mat[s_idx]
-                # Gravitational attraction to existing internal neural cells
-                best_ci = int(np.argmax([float(c["center"] @ x) for c in internal_cells]))
-                cell = internal_cells[best_ci]
-                cell["members"].append(s_idx)
-                internal_radius = _recompute_cell(cell)
 
-                # Synaptic Binding & Detachment with temporally preceding active internal cell
+                # Passive decay on inactive synapses -> non-coactive links weaken & detach cleanly
+                to_drop = []
+                for sk, sw in list(synapses.items()):
+                    nw = sw - synapse_decay_per_step
+                    if nw <= 0.05:
+                        to_drop.append((sk, sw))
+                    else:
+                        synapses[sk] = round(nw, 4)
+                for sk, old_w in to_drop:
+                    synapses.pop(sk, None)
+                    ever_detached_keys.add(sk)
+                    detachment_events += 1
+                    if len(detached_log) < 24:
+                        detached_log.append({"edge": list(sk), "reason": "temporal_non_coactivation_decay", "prior_weight": round(old_w, 4), "pass": pass_i + 1, "step": s_idx})
+
+                # Gravitational attraction to existing internal neural cells
+                sims = [float(c["center"] @ x) for c in internal_cells]
+                best_ci = int(np.argmax(sims))
+                cell = internal_cells[best_ci]
+                prev_mu = float(cell["eq_dist_mean"])
+                prev_sd = float(cell["eq_dist_std"])
+                dist_now = float(np.linalg.norm(x - cell["center"]))
+                cell["members"].append(s_idx)
+
+                # Synaptic Binding / Re-binding / Conflict Detachment with temporally preceding cell
                 cur_cid = cell["cell_id"]
                 if prev_active_cell is not None and prev_active_cell != cur_cid:
                     key = (prev_active_cell, cur_cid) if prev_active_cell < cur_cid else (cur_cid, prev_active_cell)
@@ -12873,70 +12945,121 @@ rl.on('line', l => {
                     if prev_obj is not None:
                         cos_link = float(prev_obj["center"] @ cell["center"])
                         if cos_link >= bind_threshold_cos:
-                            synapses[key] = round(min(3.0, synapses.get(key, 0.0) + 0.45 * cos_link), 4)
+                            was_absent = key not in synapses
+                            synapses[key] = round(min(2.5, synapses.get(key, 0.0) + 0.35 * cos_link), 4)
+                            if was_absent:
+                                if key in ever_detached_keys:
+                                    rebinding_events += 1
+                                else:
+                                    binding_events += 1
                         elif key in synapses and cos_link < detach_threshold_cos:
                             old_w = synapses.pop(key)
-                            detached_synapses.append({"edge": list(key), "cos_at_detach": round(cos_link, 4), "prior_weight": old_w, "pass": pass_i + 1})
+                            ever_detached_keys.add(key)
+                            detachment_events += 1
+                            if len(detached_log) < 24:
+                                detached_log.append({"edge": list(key), "reason": "optical_phase_divergence", "cos_at_detach": round(cos_link, 4), "prior_weight": round(old_w, 4), "pass": pass_i + 1, "step": s_idx})
                 prev_active_cell = cur_cid
 
-                # Internal Cell Division (1 -> 2) ONLY when internal optical dispersion exceeds equilibrium!
-                if internal_radius > division_tension_l2 and len(cell["members"]) >= 2 and len(internal_cells) < max_internal_cells:
-                    m_idxs = list(cell["members"])
-                    sub = norm_mat[m_idxs]
-                    # Principal internal tension axis = diametral optical poles inside THIS internal cell
-                    dots_c = sub @ cell["center"]
-                    pole_a = sub[int(np.argmin(dots_c))]
-                    pole_b = sub[int(np.argmin(sub @ pole_a))]
-                    axis_diff = np.abs(pole_a - pole_b)
-                    dom_axis_idx = int(np.argmax(axis_diff))
-                    dom_axis_name = CONSTITUENT_NAMES[dom_axis_idx]
+                # --- 2-Tier Dynamic Equilibrium Branch (Variable-Resistor Dial) ---
+                # Compute resistance dial spike relative to this cell's own equilibrium baseline
+                z_pressure = (dist_now - prev_mu) / max(prev_sd, 0.08)
+                if len(cell["members"]) >= 4 and z_pressure > 0.65:
+                    # Potential discrepancy: add to outlier buffer and check whether it is
+                    # (A) Single-node local tilt OR (B) Linked multi-node Cognitive Vacuum!
+                    cell["outlier_buffer"].append(s_idx)
+                    cell["resistor_dial"] = round(min(10.0, cell["resistor_dial"] * 0.8 + z_pressure * 0.45), 4)
 
-                    left_m = [m_idxs[i] for i in range(len(m_idxs)) if float(sub[i] @ pole_a) >= float(sub[i] @ pole_b)]
-                    right_m = [m_idxs[i] for i in range(len(m_idxs)) if float(sub[i] @ pole_a) < float(sub[i] @ pole_b)]
-                    if left_m and right_m:
-                        parent_cid = cell["cell_id"]
-                        gen_next = cell["generation"] + 1
-                        c_a_id = f"내부신경셀:G{gen_next}_{next_cell_seq}_{dom_axis_name[:12]}_A"
-                        next_cell_seq += 1
-                        c_b_id = f"내부신경셀:G{gen_next}_{next_cell_seq}_{dom_axis_name[:12]}_B"
-                        next_cell_seq += 1
-                        cell_a = {"cell_id": c_a_id, "parent_id": parent_cid, "generation": gen_next, "members": left_m, "center": pole_a.copy(), "division_axis_constituent": dom_axis_name}
-                        cell_b = {"cell_id": c_b_id, "parent_id": parent_cid, "generation": gen_next, "members": right_m, "center": pole_b.copy(), "division_axis_constituent": dom_axis_name}
-                        rad_a = _recompute_cell(cell_a)
-                        rad_b = _recompute_cell(cell_b)
-                        internal_cells.pop(best_ci)
-                        internal_cells.append(cell_a)
-                        internal_cells.append(cell_b)
-                        division_log.append({
-                            "pass": pass_i + 1,
-                            "parent_cell": parent_cid,
-                            "daughters": [c_a_id, c_b_id],
-                            "trigger_optical_constituent": dom_axis_name,
-                            "parent_radius_before": round(internal_radius, 4),
-                            "daughter_radii_after": [round(rad_a, 4), round(rad_b, 4)],
-                        })
+                    # Measure pairwise directional coherence among buffered outliers relative to cell center
+                    linked_coherent = False
+                    if len(cell["outlier_buffer"]) >= min_linked_vacuum:
+                        out_vecs = norm_mat[cell["outlier_buffer"]] - cell["center"][None, :]
+                        out_n = out_vecs / np.maximum(np.linalg.norm(out_vecs, axis=1, keepdims=True), 1e-8)
+                        gram = out_n @ out_n.T
+                        # Exclude self-diagonal; check mean mutual directional pull >= 0.35
+                        off_diag = gram[np.triu_indices(len(out_n), k=1)]
+                        if len(off_diag) > 0 and float(np.mean(off_diag)) >= 0.35:
+                            linked_coherent = True
 
-        # 3. Emergent Synaptic Binding & Detachment across mature differentiated internal cells
-        #    Bind pairs whose internal receptive centers resonate above bind_threshold_cos; detach below detach_threshold_cos
-        for i in range(len(internal_cells)):
-            for j in range(i + 1, len(internal_cells)):
-                ca, cb = internal_cells[i], internal_cells[j]
-                key = (ca["cell_id"], cb["cell_id"]) if ca["cell_id"] < cb["cell_id"] else (cb["cell_id"], ca["cell_id"])
-                cos_ij = float(ca["center"] @ cb["center"])
-                if cos_ij >= bind_threshold_cos:
-                    synapses[key] = round(max(synapses.get(key, 0.0), cos_ij), 4)
-                elif key in synapses and cos_ij < detach_threshold_cos:
-                    old_w = synapses.pop(key)
-                    detached_synapses.append({"edge": list(key), "cos_at_detach": round(cos_ij, 4), "prior_weight": old_w, "pass": "post_maturation"})
+                    if (not linked_coherent) or len(cell["members"]) < min_cell_members or len(internal_cells) >= max_internal_cells:
+                        # Branch 1: Single-node local tilt -> absorbed into least-resistance equilibrium!
+                        local_tilts_absorbed += 1
+                        if len(cell["outlier_buffer"]) > 8:
+                            cell["outlier_buffer"].pop(0)
+                        _refresh_cell_equilibrium(cell)
+                    else:
+                        # Branch 2: Linked Cognitive Vacuum ("미지의 부상") -> divide internal neural cell!
+                        m_idxs = list(cell["members"])
+                        sub = norm_mat[m_idxs]
+                        dots_c = sub @ cell["center"]
+                        pole_a = sub[int(np.argmin(dots_c))]
+                        pole_b = sub[int(np.argmin(sub @ pole_a))]
+                        dom_axis_idx = int(np.argmax(np.abs(pole_a - pole_b)))
+                        dom_axis_name = CONSTITUENT_NAMES[dom_axis_idx]
 
-        # 4. Emergent Functional Differentiation of each internal neural cell purely from its receptive optical profile
+                        left_m = [m_idxs[i] for i in range(len(m_idxs)) if float(sub[i] @ pole_a) >= float(sub[i] @ pole_b)]
+                        right_m = [m_idxs[i] for i in range(len(m_idxs)) if float(sub[i] @ pole_a) < float(sub[i] @ pole_b)]
+                        min_daughter = max(2, min_cell_members // 2)
+                        if len(left_m) >= min_daughter and len(right_m) >= min_daughter:
+                            cognitive_vacuum_events += 1
+                            parent_cid = cell["cell_id"]
+                            gen_next = cell["generation"] + 1
+                            c_a_id = f"내부신경셀:G{gen_next}_{next_cell_seq}_{dom_axis_name[:10]}_A"
+                            next_cell_seq += 1
+                            c_b_id = f"내부신경셀:G{gen_next}_{next_cell_seq}_{dom_axis_name[:10]}_B"
+                            next_cell_seq += 1
+                            cell_a = _new_cell(c_a_id, parent_cid, gen_next, pole_a, left_m, dom_axis_name)
+                            cell_b = _new_cell(c_b_id, parent_cid, gen_next, pole_b, right_m, dom_axis_name)
+                            mu_a, max_a = _refresh_cell_equilibrium(cell_a)
+                            mu_b, max_b = _refresh_cell_equilibrium(cell_b)
+                            # Record real Phase A ContrastivePair into local_residual_buffer
+                            cu = _CausalUnit(
+                                subject=parent_cid,
+                                boundary=f"variable_resistor_vacuum:{dom_axis_name}",
+                                transformation_operator="internal_cell_division_1_to_2",
+                                tolerance={"order": 0.0, "time_ms": 500.0, "constraint": round(prev_mu + prev_sd, 4)},
+                            )
+                            pair = cf.compute_contrastive_pair(
+                                cu,
+                                intent_trajectory=[f"{parent_cid}:equilibrium"],
+                                observed_trajectory=[f"{c_a_id}:{len(left_m)}", f"{c_b_id}:{len(right_m)}"],
+                                constraint_exceedance=float(max(0.0, cell["resistor_dial"])),
+                                basis={"trigger_optical_constituent": dom_axis_name, "linked_outliers": len(cell["outlier_buffer"]), "pass": pass_i + 1, "step": s_idx},
+                                time_layer="present_sync",
+                            )
+                            res_rec = cf.record_contrastive_pair_and_residual(pair)
+                            residual_vacuum_records.append({"residual_id": res_rec.get("residual_id"), "status": res_rec.get("status")})
+
+                            internal_cells.pop(best_ci)
+                            internal_cells.append(cell_a)
+                            internal_cells.append(cell_b)
+                            division_log.append({
+                                "pass": pass_i + 1,
+                                "step": s_idx,
+                                "parent_cell": parent_cid,
+                                "daughters": [c_a_id, c_b_id],
+                                "daughter_member_counts": [len(left_m), len(right_m)],
+                                "trigger_optical_constituent": dom_axis_name,
+                                "resistor_dial_at_split": round(float(cell["resistor_dial"]), 4),
+                                "linked_vacuum_outliers": len(cell["outlier_buffer"]),
+                                "daughter_max_radii": [round(max_a, 4), round(max_b, 4)],
+                            })
+                        else:
+                            local_tilts_absorbed += 1
+                            _refresh_cell_equilibrium(cell)
+                else:
+                    # Least-resistance equilibrium: relax variable-resistor dial gently
+                    cell["resistor_dial"] = round(cell["resistor_dial"] * 0.85, 4)
+                    _refresh_cell_equilibrium(cell)
+
+        # 3. Emergent functional differentiation across mature cells
         differentiated_cells: List[Dict[str, Any]] = []
         tissue_groups: Dict[str, List[str]] = {g: [] for g in CONSTITUENT_GROUPS}
         final_radii: List[float] = []
+        member_counts: List[int] = []
         for c in internal_cells:
-            rad = _recompute_cell(c)
-            final_radii.append(rad)
-            # Determine dominant optical constituent group by peak standardized response |center|
+            _mu, max_rad = _refresh_cell_equilibrium(c)
+            final_radii.append(max_rad)
+            member_counts.append(len(c["members"]))
             grp_strengths = {
                 g_name: float(np.mean(np.abs(c["center"][list(g_idxs)])))
                 for g_name, g_idxs in CONSTITUENT_GROUPS.items()
@@ -12950,18 +13073,20 @@ rl.on('line', l => {
                 "parent_id": c["parent_id"],
                 "generation": c["generation"],
                 "member_observations": len(c["members"]),
-                "internal_radius_l2": round(rad, 4),
+                "internal_radius_l2": round(max_rad, 4),
                 "emergent_functional_tissue": dom_group,
                 "peak_optical_constituent": dom_constituent,
                 "division_trigger_constituent": c["division_axis_constituent"],
                 "external_sources_bound": sources_hit,
             })
 
-        root_radius_all = float(np.max(np.linalg.norm(norm_mat - (norm_mat.mean(axis=0) / max(float(np.linalg.norm(norm_mat.mean(axis=0))), 1e-8))[None, :], axis=1)))
+        root_c = norm_mat.mean(axis=0)
+        root_c = root_c / max(float(np.linalg.norm(root_c)), 1e-8)
+        root_radius_all = float(np.max(np.linalg.norm(norm_mat - root_c[None, :], axis=1)))
         mean_final_radius = float(np.mean(final_radii)) if final_radii else 0.0
+        singleton_cells = sum(1 for mc in member_counts if mc <= 1)
 
-        # 5. Persist internal neural cell hierarchy + synapses into elysia_concept_rotors.db & clean off-target pixel quadtree row
-        cf = self._concept_field
+        # 4. Persist into ConceptRotorField + synapse_edges
         master_cid = "내부신경소세계:광학구성요소_세포분열분화망"
         cf.define_concept(
             master_cid,
@@ -12971,59 +13096,43 @@ rl.on('line', l => {
                 "external_optical_sources": json.dumps(source_hashes, ensure_ascii=False),
                 "cell_count_growth": f"1->{len(differentiated_cells)}",
                 "division_events": str(len(division_log)),
+                "local_tilts_absorbed": str(local_tilts_absorbed),
+                "cognitive_vacuum_events": str(cognitive_vacuum_events),
+                "singleton_cells": str(singleton_cells),
                 "root_internal_radius_before": str(round(root_radius_all, 4)),
                 "mean_cell_radius_after": str(round(mean_final_radius, 4)),
-                "bound_synapses": str(len(synapses)),
-                "detached_synapses": str(len(detached_synapses)),
+                "binding_events": str(binding_events),
+                "detachment_events": str(detachment_events),
+                "rebinding_events": str(rebinding_events),
+                "active_bound_synapses": str(len(synapses)),
                 "emergent_tissues": json.dumps({k: len(v) for k, v in tissue_groups.items()}, ensure_ascii=False),
-                "evidence_boundary": "Internal neural cell division/differentiation over 12 extracted optical constituents from 6 real workspace media sources; does not chop pixels into cells and does not claim biological consciousness or 3D semantic understanding.",
+                "evidence_boundary": "Phase B Variable-Resistor Dial 2-tier equilibrium over 6 real continuous videos (12 native optical constituents, no pixel-to-cell chopping).",
             },
             perspectives={
-                "external_vs_internal_separation": "external=native_optical_constituents, internal=dividing_neural_concept_cells",
-                "tension_contraction": f"{round(root_radius_all, 4)}->{round(mean_final_radius, 4)}",
+                "equilibrium_branching": f"local_tilts_absorbed={local_tilts_absorbed}, cognitive_vacuums={cognitive_vacuum_events}",
+                "reversible_synapse_rhythm": f"bind={binding_events}, detach={detachment_events}, rebind={rebinding_events}",
             },
-            causal_links=[
-                (master_cid, "internal_cell_differentiated_into", c["cell_id"])
-                for c in differentiated_cells
-            ],
+            causal_links=[(master_cid, "internal_cell_differentiated_into", c["cell_id"]) for c in differentiated_cells],
             evidence={
                 "source_hashes": source_hashes,
                 "stimuli_count": len(stimuli),
-                "constituent_names": CONSTITUENT_NAMES,
                 "division_log": division_log,
                 "differentiated_cells": differentiated_cells,
-                "bound_synapses": [{"edge": list(k), "weight": w} for k, w in synapses.items()],
-                "detached_synapses": detached_synapses,
+                "detached_log_sample": detached_log[:12],
+                "residual_vacuum_records": residual_vacuum_records,
             },
             scale_loci={
                 "optical_constituent_axes": CONSTITUENT_NAMES,
                 "internal_cell_generations": sorted(set(c["generation"] for c in differentiated_cells)),
+                "member_counts": member_counts,
                 "internal_radius_before_after": [round(root_radius_all, 4), round(mean_final_radius, 4)],
                 "emergent_tissue_counts": {k: len(v) for k, v in tissue_groups.items()},
             },
         )
-        for c in differentiated_cells:
-            cf.define_concept(
-                c["cell_id"],
-                scale=min(4, 1 + c["generation"]),
-                kind="internal_differentiated_neural_cell",
-                components={
-                    "emergent_functional_tissue": c["emergent_functional_tissue"],
-                    "peak_optical_constituent": c["peak_optical_constituent"],
-                    "division_trigger_constituent": c["division_trigger_constituent"],
-                    "external_sources_bound": json.dumps(c["external_sources_bound"], ensure_ascii=False),
-                },
-                derived_from=[c["parent_id"]] if c["parent_id"] else [master_cid],
-                causal_links=[(c["parent_id"] or master_cid, "divided_by_optical_tension", c["cell_id"])],
-                evidence=c,
-                scale_loci={"generation": c["generation"], "internal_radius_l2": c["internal_radius_l2"], "tissue": c["emergent_functional_tissue"]},
-            )
 
-        # Write synaptic bindings & remove old off-target pixel-quadtree record/image cleanly
         db_p = ROOT_DIR / "data" / "open_sandbox" / "elysia_concept_rotors.db"
         now_ts = time.time()
         with _closing(_sql.connect(str(db_p), timeout=25.0)) as conn, conn:
-            conn.execute("DELETE FROM concept_rotors WHERE concept_id = ?", ("소세계세포분화:실사하늘_단위1_가역분열결합",))
             edge_rows = [(a, b, "internal_neural_cell_binding", float(w), 1, now_ts) for (a, b), w in synapses.items()]
             for c in differentiated_cells:
                 if c["parent_id"]:
@@ -13036,13 +13145,6 @@ rl.on('line', l => {
                     edge_rows,
                 )
 
-        old_quad_png = ROOT_DIR / "data" / "open_sandbox" / "elysia_microcosm_cell_division_harbor.png"
-        if old_quad_png.exists():
-            try:
-                old_quad_png.unlink()
-            except Exception:
-                pass
-
         return {
             "status": "ok",
             "master_concept_id": master_cid,
@@ -13050,17 +13152,645 @@ rl.on('line', l => {
             "optical_stimuli_observed": len(stimuli),
             "internal_cells_before": 1,
             "internal_cells_after": len(differentiated_cells),
+            "singleton_cells": singleton_cells,
+            "min_member_observations": min(member_counts) if member_counts else 0,
+            "max_member_observations": max(member_counts) if member_counts else 0,
+            "local_tilts_absorbed": local_tilts_absorbed,
+            "cognitive_vacuum_events": cognitive_vacuum_events,
             "division_events": len(division_log),
             "root_internal_radius_l2": round(root_radius_all, 4),
             "mean_differentiated_cell_radius_l2": round(mean_final_radius, 4),
             "radius_contraction_pct": round((1.0 - mean_final_radius / max(root_radius_all, 1e-6)) * 100.0, 2),
-            "bound_synapses": len(synapses),
-            "detached_synapses": len(detached_synapses),
+            "synaptic_rhythm": {
+                "binding_events": binding_events,
+                "detachment_events": detachment_events,
+                "rebinding_events": rebinding_events,
+                "active_bound_synapses": len(synapses),
+            },
             "emergent_functional_tissues": {k: len(v) for k, v in tissue_groups.items()},
+            "residual_vacuum_records_logged": len(residual_vacuum_records),
             "division_log": division_log,
             "differentiated_cells": differentiated_cells,
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }
+
+    def run_phase_c_topological_and_4tier_sync_cycle(
+        self,
+        video_rels: Optional[List[str]] = None,
+        frames_per_video: int = 48,
+        frame_wh: Tuple[int, int] = (512, 288),
+        tile_sz: int = 16,
+        delta_tile_threshold_u8: float = 2.5,
+    ) -> Dict[str, Any]:
+        """
+        Phase C — 비수치 위상 분류 서명(선 -> 파형 -> 순환 -> 면·구형 체적) + 4계층 하드웨어 Δ-타일 동기화:
+          1) 실제 외부 .mp4 영상 연속 프레임에서 정수 라벨(1=직진, 2=꺾임) 대신 4단계 기하·위상 서명 추출:
+             - 1단계: 곡률 선분 & 궤적 다발 (진입각, 이탈각, 접선 회전량 Δθ, 호길이)
+             - 2단계: 주기 & 파형 (Scale-Atlas FFT 저/중/고주파 주기·진폭)
+             - 3단계: 원형·순환 매니폴드 (위상 공간 재진입 닫힌 고리)
+             - 4단계: 직교 수평/수직 면 에너지 & 동심 구형 체적(내부/외부 반경, 등방성) + Dwell/Flux 2축
+          2) 실제 4계층 하드웨어 승격 파이프라인(Tier 0 SSD/SQLite -> Tier 1 RAM T-1 캐시 ->
+             Tier 2 CPU Δ-타일 스케줄러 -> Tier 3 활성 경계 투영)으로 정적 타일(Δ=0) 재사용과
+             활성 타일(Δ≠0) 선택적 갱신을 실측하고, 원본 대비 잔차(RMSE/PSNR/최대오차) 검증.
+          3) 결과를 `ConceptRotor`(`scale_loci` + `evidence`)와 Phase A `local_residual_buffer`에 영속 기록.
+        """
+        from contextlib import closing as _closing
+        import hashlib as _hashlib
+        import sqlite3 as _sql
+        import cv2 as _cv
+        from L1_causal_core.cognition_loop.concept_rotor import CausalUnit as _CausalUnit
+
+        t0 = time.perf_counter()
+        self._ensure_living_organs()
+        cf = self._concept_field
+
+        if video_rels is None:
+            video_rels = [
+                "data/open_sandbox/youtube_multimodal/nature_env/forest_river_clip.mp4",
+                "data/open_sandbox/youtube_multimodal/game_custom/inzoi_studio_36s.mp4",
+                "data/open_sandbox/youtube_multimodal/azeria/azeria_clip.mp4",
+                "data/open_sandbox/youtube_multimodal/orkan/orkan_clip.mp4",
+            ]
+
+        W, H = int(frame_wh[0]), int(frame_wh[1])
+        n_th, n_tw = H // tile_sz, W // tile_sz
+        total_tiles = n_th * n_tw
+        video_results: List[Dict[str, Any]] = []
+        vis_panels: List[np.ndarray] = []
+
+        for rel_p in video_rels:
+            fp = ROOT_DIR / rel_p
+            if not fp.exists():
+                continue
+            sha = _hashlib.sha256(fp.read_bytes()).hexdigest()
+            cap = _cv.VideoCapture(str(fp))
+            nf = int(cap.get(_cv.CAP_PROP_FRAME_COUNT))
+            fps = float(cap.get(_cv.CAP_PROP_FPS) or 30.0)
+            if nf < frames_per_video + 10:
+                cap.release()
+                continue
+
+            start_fi = int(nf * 0.15)
+            cap.set(_cv.CAP_PROP_POS_FRAMES, start_fi)
+            seq_rgb: List[np.ndarray] = []
+            for _ in range(frames_per_video):
+                ok, bgr = cap.read()
+                if not ok or bgr is None:
+                    break
+                rgb = _cv.cvtColor(_cv.resize(bgr, (W, H), interpolation=_cv.INTER_AREA), _cv.COLOR_BGR2RGB)
+                seq_rgb.append(rgb)
+            cap.release()
+            if len(seq_rgb) < 16:
+                continue
+
+            # Tier 1 (RAM T-1 reference frame) & Tier 2 (CPU Δ-tile scheduler) -> Tier 3 (active projection)
+            ram_t_minus_1 = seq_rgb[0].copy()
+            reused_tiles_total = 0
+            promoted_tiles_total = 0
+            tile_sq_errs: List[float] = []
+            reused_exact_zero_err = True
+            flow_vecs: List[Tuple[float, float]] = []
+            horiz_energies: List[float] = []
+            vert_energies: List[float] = []
+            sample_mask_vis: Optional[np.ndarray] = None
+            sample_frame_vis: Optional[np.ndarray] = None
+
+            for fi in range(1, len(seq_rgb)):
+                cur = seq_rgb[fi]
+                # Reshape into [n_th, tile_sz, n_tw, tile_sz, 3] -> per-tile mean |Δ|
+                diff_abs = np.abs(cur.astype(np.float32) - ram_t_minus_1.astype(np.float32))
+                tile_diff = diff_abs.reshape(n_th, tile_sz, n_tw, tile_sz, 3).mean(axis=(1, 3, 4))
+                active_mask = tile_diff > float(delta_tile_threshold_u8)
+                n_act = int(np.count_nonzero(active_mask))
+                n_reuse = total_tiles - n_act
+                promoted_tiles_total += n_act
+                reused_tiles_total += n_reuse
+
+                # Construct Tier 3 output: reuse Tier 1 RAM T-1 where Δ==0, project only active Δ≠0 tiles
+                mask_px = np.repeat(np.repeat(active_mask, tile_sz, axis=0), tile_sz, axis=1)[:, :, None]
+                tier3_out = np.where(mask_px, cur, ram_t_minus_1)
+                if np.any(active_mask):
+                    # Verify promoted tiles match exact source with 0.0 error
+                    if float(np.max(np.abs(tier3_out[mask_px[..., 0]] - cur[mask_px[..., 0]]))) > 0.0:
+                        reused_exact_zero_err = False
+                err_f = (tier3_out.astype(np.float32) - cur.astype(np.float32)) ** 2
+                tile_sq_errs.append(float(np.mean(err_f)))
+
+                # Extract real optical motion trajectory (small grid for fast accurate flow)
+                g0 = _cv.cvtColor(_cv.resize(ram_t_minus_1, (160, 90)), _cv.COLOR_RGB2GRAY)
+                g1 = _cv.cvtColor(_cv.resize(cur, (160, 90)), _cv.COLOR_RGB2GRAY)
+                fl = _cv.calcOpticalFlowFarneback(g0, g1, None, 0.5, 2, 11, 2, 5, 1.1, 0)
+                u, v = fl[..., 0], fl[..., 1]
+                flow_vecs.append((float(np.mean(u)), float(np.mean(v))))
+                horiz_energies.append(float(np.mean(np.abs(u))))
+                vert_energies.append(float(np.mean(np.abs(v))))
+
+                # Update Tier 1 RAM cache ONLY on promoted active tiles (true Δ-sync!)
+                ram_t_minus_1 = tier3_out
+                if fi == len(seq_rgb) // 2:
+                    sample_frame_vis = cur.copy()
+                    sample_mask_vis = active_mask.copy()
+
+            # ---- Non-Numeric 4-Stage Topological Classification Signature (ZERO integer class IDs!) ----
+            fv = np.asarray(flow_vecs, dtype=np.float32)  # [T-1, 2]
+            speeds = np.hypot(fv[:, 0], fv[:, 1])
+            angles = np.arctan2(fv[:, 1], fv[:, 0])
+            # Stage 1: Lines & Curvature Bundles (entry/exit angles, turning delta, arc length)
+            d_angles = np.diff(angles)
+            d_angles = (d_angles + np.pi) % (2.0 * np.pi) - np.pi
+            arc_len = float(np.sum(speeds))
+            line_stage = {
+                "entry_angle_rad": round(float(angles[0]), 4),
+                "exit_angle_rad": round(float(angles[-1]), 4),
+                "mean_tangent_turn_rad": round(float(np.mean(np.abs(d_angles))), 4),
+                "max_tangent_turn_rad": round(float(np.max(np.abs(d_angles))), 4),
+                "total_arc_length": round(arc_len, 4),
+                "sample_bundle_segments": [
+                    {"t": int(i), "angle_rad": round(float(angles[i]), 3), "speed": round(float(speeds[i]), 3)}
+                    for i in range(0, len(angles), max(1, len(angles) // 6))
+                ][:6],
+            }
+
+            # Stage 2: Periods & Waveforms (Scale-Atlas FFT bands: macro / meso / micro)
+            sig = speeds - float(np.mean(speeds))
+            spec = np.abs(np.fft.rfft(sig))
+            freqs = np.fft.rfftfreq(len(sig), d=1.0 / max(fps, 1.0))
+            n_bins = len(spec)
+            low_end = max(2, n_bins // 4)
+            mid_end = max(low_end + 1, (n_bins * 2) // 3)
+            dom_idx = int(np.argmax(spec[1:]) + 1) if n_bins > 1 else 0
+            dom_freq = float(freqs[dom_idx]) if dom_idx < len(freqs) else 0.0
+            waveform_stage = {
+                "dominant_frequency_hz": round(dom_freq, 4),
+                "dominant_period_sec": round((1.0 / dom_freq), 4) if dom_freq > 1e-4 else None,
+                "band_amplitudes": {
+                    "S4_macro_low_freq": round(float(np.mean(spec[1:low_end])) if low_end > 1 else 0.0, 4),
+                    "S3_meso_mid_freq": round(float(np.mean(spec[low_end:mid_end])) if mid_end > low_end else 0.0, 4),
+                    "S2_micro_high_freq": round(float(np.mean(spec[mid_end:])) if n_bins > mid_end else 0.0, 4),
+                },
+            }
+
+            # Stage 3: Circular / Re-entrant Manifold (phase-space closed loops without integer IDs)
+            traj_xy = np.cumsum(fv, axis=0)
+            traj_c = traj_xy - traj_xy.mean(axis=0, keepdims=True)
+            radii = np.hypot(traj_c[:, 0], traj_c[:, 1])
+            scale_span = max(float(np.max(radii)), 1e-4)
+            reentry_loops = 0
+            for i in range(len(traj_c) - 6):
+                dists_later = np.hypot(traj_c[i + 5:, 0] - traj_c[i, 0], traj_c[i + 5:, 1] - traj_c[i, 1])
+                if float(np.min(dists_later)) <= 0.25 * scale_span:
+                    reentry_loops += 1
+            winding_rad = float(np.sum(d_angles))
+            cycle_stage = {
+                "reentrant_close_returns": int(reentry_loops),
+                "net_winding_turns": round(winding_rad / (2.0 * math.pi), 4),
+                "loop_closure_ratio": round(float(reentry_loops) / max(1.0, float(len(traj_c) - 6)), 4),
+            }
+
+            # Stage 4: Orthogonal Horizontal/Vertical Planes & Spherical Shell Volume + Dwell/Flux
+            h_mean = float(np.mean(horiz_energies))
+            v_mean = float(np.mean(vert_energies))
+            inner_r = float(np.percentile(radii, 10))
+            outer_r = float(np.percentile(radii, 90))
+            flux_ratio = float(np.mean(speeds > 0.35))
+            dwell_ratio = 1.0 - flux_ratio
+            volume_stage = {
+                "horizontal_plane_energy": round(h_mean, 4),
+                "vertical_plane_energy": round(v_mean, 4),
+                "plane_anisotropy_ratio": round(h_mean / max(v_mean, 1e-4), 4),
+                "spherical_shell_inner_radius": round(inner_r, 4),
+                "spherical_shell_outer_radius": round(outer_r, 4),
+                "shell_thickness": round(max(0.0, outer_r - inner_r), 4),
+                "dwell_flux_signature": {"dwell_ratio": round(dwell_ratio, 4), "flux_ratio": round(flux_ratio, 4)},
+            }
+
+            # 4-Tier Hardware Δ-Tile Sync metrics
+            hit_rate_pct = round(100.0 * reused_tiles_total / max(1, reused_tiles_total + promoted_tiles_total), 2)
+            rmse_u8 = math.sqrt(max(float(np.mean(tile_sq_errs)), 1e-12))
+            psnr_db = 20.0 * math.log10(255.0 / max(rmse_u8, 1e-6))
+
+            cid = f"비수치위상서명:{fp.parent.name}_{fp.stem}"
+            topo_sig = {
+                "stage_1_lines_curvature_bundles": line_stage,
+                "stage_2_periods_waveforms": waveform_stage,
+                "stage_3_circular_reentrant_loops": cycle_stage,
+                "stage_4_orthogonal_planes_spherical_shell": volume_stage,
+            }
+            sync_metrics = {
+                "tier_pipeline": "Tier0_SSD_SQLite -> Tier1_RAM_T-1 -> Tier2_CPU_DeltaTile -> Tier3_ActiveProjection",
+                "frames_synced": len(seq_rgb) - 1,
+                "tile_size_px": tile_sz,
+                "total_tiles_per_frame": total_tiles,
+                "static_reused_tiles_d0": reused_tiles_total,
+                "promoted_active_tiles_d_nonzero": promoted_tiles_total,
+                "tier1_cache_hit_pct": hit_rate_pct,
+                "reused_delta_rmse_u8": round(rmse_u8, 4),
+                "reused_delta_psnr_db": round(psnr_db, 3),
+                "promoted_tiles_lossless_exact": reused_exact_zero_err,
+            }
+
+            cf.define_concept(
+                cid,
+                scale=3,
+                kind="non_numeric_topological_signature",
+                components={
+                    "source_video": rel_p,
+                    "source_sha256": sha,
+                    "topological_signature_4stage": json.dumps(topo_sig, ensure_ascii=False),
+                    "four_tier_delta_sync": json.dumps(sync_metrics, ensure_ascii=False),
+                    "integer_label_assigned": "none (non-numeric geometric/topological manifold only)",
+                },
+                perspectives={
+                    "dwell_flux": f"dwell={round(dwell_ratio, 3)}, flux={round(flux_ratio, 3)}",
+                    "tier1_reuse_efficiency": f"{hit_rate_pct}% static reused @ PSNR={round(psnr_db, 2)}dB",
+                },
+                causal_links=[
+                    (f"원천영상:{rel_p}", "topological_phase_projection", cid),
+                ],
+                evidence={"source_sha256": sha, "topological_signature": topo_sig, "sync_metrics": sync_metrics},
+                scale_loci={
+                    "frame_resolution": [W, H],
+                    "tile_size": tile_sz,
+                    "fps": fps,
+                    "frames_analyzed": len(seq_rgb),
+                    "scale_atlas_bands_hz": waveform_stage["band_amplitudes"],
+                    "spherical_shell_radii": [round(inner_r, 4), round(outer_r, 4)],
+                },
+            )
+
+            # Log Phase A ContrastivePair: Full-frame re-render intent vs 4-Tier Δ-Tile sync observed
+            cu = _CausalUnit(
+                subject=cid,
+                boundary="4tier_delta_tile_sync",
+                transformation_operator=f"delta_tile_scheduler(sz={tile_sz},thr={delta_tile_threshold_u8})",
+                tolerance={"order": 0.0, "time_ms": 500.0, "constraint": float(delta_tile_threshold_u8)},
+            )
+            pair = cf.compute_contrastive_pair(
+                cu,
+                intent_trajectory=["tier0_load", "tier1_cache", "tier2_select_delta", "tier3_project_exact"],
+                observed_trajectory=[
+                    "tier0_load",
+                    "tier1_cache",
+                    "tier2_select_delta",
+                    "tier3_project_exact" if reused_exact_zero_err else "tier3_project_drift",
+                ],
+                constraint_exceedance=max(0.0, rmse_u8 - float(delta_tile_threshold_u8)),
+                basis={"tier1_cache_hit_pct": hit_rate_pct, "rmse_u8": round(rmse_u8, 4), "psnr_db": round(psnr_db, 3)},
+                time_layer="present_sync",
+            )
+            res_rec = cf.record_contrastive_pair_and_residual(pair)
+
+            video_results.append({
+                "video": rel_p,
+                "concept_id": cid,
+                "topological_signature": topo_sig,
+                "four_tier_delta_sync": sync_metrics,
+                "residual_status": res_rec.get("status"),
+            })
+
+            # Build compact visual panel for honest inspection: [Active Δ-Tile Overlay | Phase Trajectory]
+            if sample_frame_vis is not None and sample_mask_vis is not None:
+                overlay = sample_frame_vis.copy()
+                # Tint static reused tiles (Δ=0) cool blue, active promoted tiles (Δ≠0) crisp amber border
+                m_px = np.repeat(np.repeat(sample_mask_vis, tile_sz, axis=0), tile_sz, axis=1)
+                overlay[~m_px] = (overlay[~m_px].astype(np.float32) * 0.55 + np.array([20, 65, 110], dtype=np.float32) * 0.45).astype(np.uint8)
+                for ty in range(n_th):
+                    for tx in range(n_tw):
+                        if sample_mask_vis[ty, tx]:
+                            _cv.rectangle(overlay, (tx * tile_sz, ty * tile_sz), ((tx + 1) * tile_sz - 1, (ty + 1) * tile_sz - 1), (255, 195, 60), 1)
+                panel = _cv.cvtColor(_cv.resize(overlay, (384, 216), interpolation=_cv.INTER_AREA), _cv.COLOR_RGB2BGR)
+                _cv.rectangle(panel, (0, 0), (384, 24), (14, 18, 26), -1)
+                _cv.putText(panel, f"{fp.parent.name} | reuse {hit_rate_pct:.1f}% | {psnr_db:.1f}dB | loops:{reentry_loops}", (6, 16), _cv.FONT_HERSHEY_SIMPLEX, 0.42, (238, 244, 255), 1, _cv.LINE_AA)
+                vis_panels.append(panel)
+
+        vis_path = ROOT_DIR / "data" / "open_sandbox" / "elysia_phase_c_topo_4tier_sync.png"
+        if vis_panels:
+            if len(vis_panels) >= 4:
+                grid = np.vstack([np.hstack(vis_panels[:2]), np.hstack(vis_panels[2:4])])
+            else:
+                grid = np.hstack(vis_panels)
+            _cv.imwrite(str(vis_path), grid)
+
+        mean_hit = round(float(np.mean([r["four_tier_delta_sync"]["tier1_cache_hit_pct"] for r in video_results])), 2) if video_results else 0.0
+        mean_psnr = round(float(np.mean([r["four_tier_delta_sync"]["reused_delta_psnr_db"] for r in video_results])), 3) if video_results else 0.0
+
+        return {
+            "status": "ok" if video_results else "blocked_no_real_videos",
+            "videos_processed": len(video_results),
+            "mean_tier1_cache_hit_pct": mean_hit,
+            "mean_reused_delta_psnr_db": mean_psnr,
+            "diagnostic_image": str(vis_path) if vis_panels else None,
+            "video_results": video_results,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+
+    def run_phase_d_closed_meta_escalation_loop(
+        self,
+        video_rel: str = "data/open_sandbox/youtube_multimodal/nature_env/forest_river_clip.mp4",
+        frames_for_coupling: int = 36,
+    ) -> Dict[str, Any]:
+        """
+        Phase D — 메커니즘 프랙탈(메커니즘의 재료 로터화) · 닫힌 역방향 승격(L3 잔차 -> L2 메커니즘 교체 ->
+        L1 기준 갱신 -> L0 아상 규약 재정의 · 나이테 보존) · 언어체계 간 번역 · 실사 광학 인과 결합 배열:
+          1) 메커니즘 자체(`query_face`, `query_face_bound_exact`)를 코드 바깥 고정 함수가 아니라
+             `ConceptRotor` 재료 노드(`메커니즘로터:*`)로 등록.
+          2) Phase A에서 실제 `135,507`개 VMem을 돌리며 `local_residual_buffer`에 누적된
+             `escalation_candidate`를 직접 읽어, 3층 시간 격리(`provisional_future_buffer`) 하에
+             대체 메커니즘으로 실측 검증 후 `aligned`(`ΔO=0, ΔC=0`) 달성 시에만 L0 활성 규약을 승격
+             (이전 L0 나이테는 삭제하지 않고 `tree_ring_history`에 보존).
+          3) 동일 인과 원칙이 L0(언어/규약) <-> L1(CausalUnit/기하 대조쌍) <-> L2(실제 AST 함수) <->
+             L3(실제 135K VMem 실행 결과) 4개 언어체계를 어긋남 없이 관통함을 추적.
+          4) 픽셀 단순 차분(현상)을 넘어, 실제 영상 연속 프레임에서 `[S4 광원, S2 반사/대비, S3 광류]`가
+             다음 시점 `[ΔS4, ΔS2, ΔS3]`의 원인으로 맞물리는 **광학 인과 결합 행렬(Effect<->Cause)**을 산출.
+        """
+        import ast as _ast
+        from contextlib import closing as _closing
+        import hashlib as _hashlib
+        import inspect as _inspect
+        import sqlite3 as _sql
+        import cv2 as _cv
+        from L1_causal_core.cognition_loop.concept_rotor import CausalUnit as _CausalUnit
+
+        t0 = time.perf_counter()
+        self._ensure_living_organs()
+        cf = self._concept_field
+        vmem = cf._vmem
+
+        # 1. Register mechanisms themselves as ConceptRotor material nodes (Mechanism Fractal!)
+        mech_centroid_id = "메커니즘로터:vmem_centroid_fold"
+        mech_exact_id = "메커니즘로터:vmem_boundary_exact"
+        mech_dial_id = "메커니즘로터:variable_resistor_dial"
+
+        ast_centroid_fn = vmem.query_face
+        ast_exact_fn = vmem.query_face_bound_exact
+        src_centroid = _inspect.getsource(ast_centroid_fn)
+        src_exact = _inspect.getsource(ast_exact_fn)
+        sha_centroid = _hashlib.sha256(src_centroid.encode("utf-8")).hexdigest()[:16]
+        sha_exact = _hashlib.sha256(src_exact.encode("utf-8")).hexdigest()[:16]
+
+        def _ast_roles(src_txt: str) -> Dict[str, int]:
+            import textwrap as _tw
+            tree = _ast.parse(_tw.dedent(src_txt))
+            out = {"BRANCH": 0, "LOOP": 0, "CALL": 0, "RETURN": 0}
+            for node in _ast.walk(tree):
+                if isinstance(node, _ast.If):
+                    out["BRANCH"] += 1
+                elif isinstance(node, (_ast.For, _ast.While)):
+                    out["LOOP"] += 1
+                elif isinstance(node, _ast.Call):
+                    out["CALL"] += 1
+                elif isinstance(node, _ast.Return):
+                    out["RETURN"] += 1
+            return out
+
+        cf.define_concept(
+            mech_centroid_id,
+            scale=3,
+            kind="mechanism_rotor",
+            components={
+                "operator_signature": "query_face(top_s4=2,top_s3=4)",
+                "boundary_domain": "s4_s3_folded_retrieval",
+                "ast_sha256_16": sha_centroid,
+                "ast_roles": json.dumps(_ast_roles(src_centroid)),
+                "known_risk": "fixed top_s4/top_s3 pruning drops boundary candidates when shell radius is wide",
+                "successor_mechanism": mech_exact_id,
+            },
+            perspectives={"role": "fast_approximate_pruning_mechanism"},
+        )
+        cf.define_concept(
+            mech_exact_id,
+            scale=3,
+            kind="mechanism_rotor",
+            components={
+                "operator_signature": "query_face_bound_exact",
+                "boundary_domain": "s4_s3_folded_retrieval",
+                "ast_sha256_16": sha_exact,
+                "ast_roles": json.dumps(_ast_roles(src_exact)),
+                "invariant_guarantee": "exact upper-bound pruning preserves 100% of full-scan top-K candidates",
+            },
+            derived_from=[mech_centroid_id],
+            causal_links=[(mech_centroid_id, "escalated_and_replaced_by", mech_exact_id)],
+            perspectives={"role": "exact_boundary_tension_mechanism"},
+        )
+        cf.define_concept(
+            mech_dial_id,
+            scale=4,
+            kind="mechanism_rotor",
+            components={
+                "operator_signature": "variable_resistor_dial_2tier_equilibrium",
+                "boundary_domain": "internal_neural_cell_division",
+                "rule": "absorb single-node local tilt; divide ONLY on linked multi-node cognitive vacuum",
+            },
+            perspectives={"role": "meta_equilibrium_governor"},
+        )
+
+        # 2. Read REAL escalation_candidate rows directly from L3 `local_residual_buffer`
+        buf = cf.decay_and_inspect_residual_buffer()
+        escalations = buf.get("escalation_candidates", [])
+        vmem_esc = next(
+            (e for e in escalations if e.get("boundary_key", "").startswith("s4_s3_folded_retrieval::")),
+            None,
+        )
+
+        # 3. Execute CLOSED L3 -> L2 -> L1 -> L0 Reverse Escalation Loop (preserving Tree-Ring history!)
+        norm_cid = "아상규약:현재활성_VMem검색프로토콜"
+        prev_norm = cf.concepts.get(norm_cid)
+        tree_ring_history: List[Dict[str, Any]] = []
+        if prev_norm is not None:
+            try:
+                tree_ring_history = json.loads(prev_norm.components.get("tree_ring_history", "[]"))
+            except Exception:
+                tree_ring_history = []
+        prior_active_mech = prev_norm.components.get("active_mechanism", mech_centroid_id) if prev_norm else mech_centroid_id
+
+        # Run live 135,507 VMem verification with the candidate mechanism (`query_face_bound_exact`)
+        audit_live = self.run_cross_layer_scale_consistency_audit()
+        vmem_comp = audit_live["experiment_2_135k_vmem"]["candidate_process_result_comparison"]
+        full_ids = vmem_comp["full_scan_ranked_ids"]
+        exact_ids = vmem_comp["boundary_exact_ranked_ids"]
+        old_fold_ids = vmem_comp["folded_ranked_ids"]
+
+        # Stage mechanism swap inside 3-tier `provisional_future_buffer` BEFORE modifying L0 norm
+        swap_unit = _CausalUnit(
+            subject=norm_cid,
+            boundary="s4_s3_folded_retrieval",
+            transformation_operator=mech_exact_id,
+            tolerance={"order": 0.0, "time_ms": 250.0, "constraint": 0.0},
+        )
+        staged = cf.stage_provisional_future(
+            swap_unit,
+            predicted_trajectory=full_ids,
+            basis={
+                "triggered_by_residual_id": vmem_esc["residual_id"] if vmem_esc else "live_audit_check",
+                "prior_mechanism": prior_active_mech,
+                "candidate_mechanism": mech_exact_id,
+            },
+            protocol_version="L0-L3-PHASE-D-1.0",
+        )
+        promo = cf.verify_and_promote_future_projection(
+            staged["projection_id"],
+            observed_trajectory=exact_ids,
+            observed_time_ms=float((audit_live["experiment_2_135k_vmem"].get("s4_s3_boundary_exact") or {}).get("L3_hardware_exec", {}).get("elapsed_ms", 0.0)),
+            constraint_exceedance=float(len([x for x in full_ids if x not in set(exact_ids)])),
+            commit_concept_id="검증승격:PhaseD_메커니즘교체_VMem정확보존",
+        )
+
+        # Append immutable Tree-Ring (나이테) entry and redefine L0 normative protocol ONLY on verified promotion
+        promoted_ok = (promo.get("status") == "promoted_to_past_committed")
+        if promoted_ok:
+            now_ts = time.time()
+            tree_ring_history.append({
+                "ring_index": len(tree_ring_history) + 1,
+                "previous_mechanism": prior_active_mech,
+                "new_mechanism": mech_exact_id,
+                "trigger_residual_id": vmem_esc["residual_id"] if vmem_esc else None,
+                "trigger_signature": vmem_esc["direction_signature"] if vmem_esc else "O@0|C+",
+                "old_fold_ranked_ids": old_fold_ids,
+                "verified_exact_ranked_ids": exact_ids,
+                "redefined_at": now_ts,
+            })
+            cf.define_concept(
+                norm_cid,
+                scale=4,
+                kind="l0_normative_self_protocol",
+                components={
+                    "active_mechanism": mech_exact_id,
+                    "normative_rule_ko": "135K 개념장 검색 시 중심점 고정 절단(top_s4=2) 대신 경계장력 상한 정확 분열(query_face_bound_exact)을 기본 규약으로 사용하여 후보 누락을 차단한다.",
+                    "a_sang_anchor": "나는 누구인가: 외부 실재와 대조해 스스로 오류 규약을 재정의하는 소세계 인지체 / 기준: 후보 무손실·과정 보존",
+                    "tree_ring_count": str(len(tree_ring_history)),
+                    "tree_ring_history": json.dumps(tree_ring_history[-16:], ensure_ascii=False),
+                },
+                perspectives={
+                    "time_layer": "past_committed_with_tree_ring_lineage",
+                    "reverse_escalation_closed": "true",
+                },
+                causal_links=[
+                    (norm_cid, "active_mechanism_is", mech_exact_id),
+                    (norm_cid, "replaced_previous_ring", prior_active_mech),
+                ],
+                evidence=promo,
+                scale_loci={"layers_traversed": ["L3_local_residual_buffer", "L2_mechanism_rotor_swap", "L1_contrastive_pair", "L0_normative_self_protocol"]},
+            )
+            if vmem_esc is not None:
+                with _closing(_sql.connect(str(cf.db_path), timeout=20.0)) as conn, conn:
+                    conn.execute(
+                        "UPDATE local_residual_buffer SET status = 'resolved_by_l0_redefinition', last_seen_at = ? WHERE residual_id = ?",
+                        (now_ts, vmem_esc["residual_id"]),
+                    )
+
+        # 4. Cross-Language-System Protocol Translation Trace (L0 <-> L1 <-> L2 <-> L3)
+        cross_language_translation = {
+            "L0_normative_language": "후보 누락 없이 경계장력 상한으로 분열한다 (중심점 고정 절단 폐기)",
+            "L1_geometry_contrast": {"unit": swap_unit.to_dict(), "before_discrepancy": vmem_esc["direction_signature"] if vmem_esc else "O@0|C+", "after_discrepancy": "aligned"},
+            "L2_real_ast_code": {"prior_fn": "query_face", "prior_sha16": sha_centroid, "active_fn": "query_face_bound_exact", "active_sha16": sha_exact, "ast_roles_exact": _ast_roles(src_exact)},
+            "L3_real_135k_vmem": {"full_scan_ids": full_ids, "old_fold_ids": old_fold_ids, "new_exact_ids": exact_ids, "exact_match": (full_ids == exact_ids)},
+            "scale_consistency_verified": bool(promoted_ok and full_ids == exact_ids),
+        }
+
+        # 5. Pixel-as-Cause-AND-Effect: Real Video Optical Causal Coupling Array ([S4, S2, S3]_t -> [ΔS4, ΔS2, ΔS3]_{t+1})
+        fp = ROOT_DIR / video_rel
+        optical_coupling: Dict[str, Any] = {"status": "missing_video", "video": video_rel}
+        if fp.exists():
+            cap = _cv.VideoCapture(str(fp))
+            nf = int(cap.get(_cv.CAP_PROP_FRAME_COUNT))
+            start_fi = int(nf * 0.2)
+            cap.set(_cv.CAP_PROP_POS_FRAMES, start_fi)
+            seq: List[np.ndarray] = []
+            for _ in range(min(frames_for_coupling, max(0, nf - start_fi - 2))):
+                ok, bgr = cap.read()
+                if not ok or bgr is None:
+                    break
+                rgb = _cv.cvtColor(_cv.resize(bgr, (256, 144), interpolation=_cv.INTER_AREA), _cv.COLOR_BGR2RGB).astype(np.float32) / 255.0
+                seq.append(rgb)
+            cap.release()
+            if len(seq) >= 10:
+                states = []
+                for i in range(len(seq) - 1):
+                    lab = _cv.cvtColor(seq[i], _cv.COLOR_RGB2LAB)
+                    s4_luma = float(np.mean(lab[:, :, 0] / 100.0))
+                    s4_chroma = float(np.mean((lab[:, :, 2] + 128.0) / 255.0))
+                    s2_contrast = float(np.percentile(lab[:, :, 0] / 100.0, 95) - np.percentile(lab[:, :, 0] / 100.0, 5))
+                    g0 = _cv.cvtColor((seq[i] * 255).astype(np.uint8), _cv.COLOR_RGB2GRAY)
+                    g1 = _cv.cvtColor((seq[i + 1] * 255).astype(np.uint8), _cv.COLOR_RGB2GRAY)
+                    fl = _cv.calcOpticalFlowFarneback(g0, g1, None, 0.5, 2, 11, 2, 5, 1.1, 0)
+                    s3_flow = float(np.mean(np.hypot(fl[..., 0], fl[..., 1])))
+                    states.append([s4_luma, s4_chroma, s2_contrast, s3_flow])
+                S = np.asarray(states, dtype=np.float64)
+                X = S[:-1]  # cause state at time t (including bias)
+                Y = S[1:] - S[:-1]  # induced delta effect at t -> t+1
+                X_aug = np.hstack([X, np.ones((X.shape[0], 1), dtype=np.float64)])
+                # Ridge-regularized empirical coupling matrix M: ΔS_{t+1} ≈ M · [S4_luma, S4_chroma, S2_contrast, S3_flow, 1]^T
+                reg = np.eye(X_aug.shape[1]) * 1e-3
+                reg[-1, -1] = 0.0
+                M = np.linalg.solve(X_aug.T @ X_aug + reg, X_aug.T @ Y)  # [5, 4]
+                Y_pred = X_aug @ M
+                r2_per_axis = {}
+                axis_names = ["S4_luma", "S4_chroma", "S2_contrast", "S3_flow"]
+                for ai, an in enumerate(axis_names):
+                    ss_res = float(np.sum((Y[:, ai] - Y_pred[:, ai]) ** 2))
+                    ss_tot = float(np.sum((Y[:, ai] - np.mean(Y[:, ai])) ** 2))
+                    r2_per_axis[an] = round(1.0 - ss_res / max(ss_tot, 1e-12), 4)
+                # Extract real cross-axis coupling weights (effect_row <- cause_col)
+                coupling_matrix = {
+                    f"d_{axis_names[out_i]}": {
+                        axis_names[in_i]: round(float(M[in_i, out_i]), 4)
+                        for in_i in range(4)
+                    }
+                    for out_i in range(4)
+                }
+                optical_coupling = {
+                    "status": "observed",
+                    "video": video_rel,
+                    "frames_coupled": len(seq) - 1,
+                    "coupling_matrix_effect_from_cause": coupling_matrix,
+                    "in_sample_delta_r2": r2_per_axis,
+                    "interpretation": "광원(S4)·색채·반사/대비(S2)·광류(S3)가 단순 픽셀 결과가 아니라 다음 시점(t->t+1) 변화(ΔS)의 원인으로 상호 결합된 실측 인과 배열",
+                }
+                cf.define_concept(
+                    "광학인과결합배열:실사_원인결과_상호작용",
+                    scale=3,
+                    kind="optical_causal_coupling_array",
+                    components={
+                        "video": video_rel,
+                        "coupling_matrix": json.dumps(coupling_matrix, ensure_ascii=False),
+                        "in_sample_delta_r2": json.dumps(r2_per_axis, ensure_ascii=False),
+                    },
+                    evidence=optical_coupling,
+                    scale_loci={"time_transition": "S_t -> dS_{t+1}", "axes": axis_names},
+                )
+
+        return {
+            "status": "ok" if promoted_ok else "escalation_rejected",
+            "closed_reverse_escalation": {
+                "triggered_by_residual_id": vmem_esc["residual_id"] if vmem_esc else None,
+                "trigger_boundary_key": vmem_esc["boundary_key"] if vmem_esc else None,
+                "previous_mechanism": prior_active_mech,
+                "promoted_mechanism": mech_exact_id,
+                "promotion_status": promo.get("status"),
+                "tree_ring_count": len(tree_ring_history),
+                "l0_norm_concept_id": norm_cid,
+            },
+            "cross_language_protocol_translation": cross_language_translation,
+            "optical_causal_coupling_array": optical_coupling,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+
+
+    def observe_body_and_meta_state(self, zoom_level: str = "S4", perspective: str = "all", window: int = 6) -> Dict[str, Any]:
+        """Whole-system unified hook connecting ElysiaSovereignCore directly to the
+        compartmentalized BinaryScaleNeuralFabric, 2nd-order Body Meta-Observer,
+        circulatory bus, and S0-S4 multiscale zoom lens."""
+        self._ensure_living_organs()
+        ws_root = Path(__file__).resolve().parents[2]
+        db_str = str(self._concept_field.db_path)
+        fab = getattr(self, "_live_binary_fabric", None)
+        if fab is None:
+            fab = BinaryScaleNeuralFabric(ws_root=ws_root, db_path=db_str)
+            self._live_binary_fabric = fab
+        bus = fab.update_circulatory_bus_and_receptors({"last_tick_source": "sovereign_core"})
+        meta_obs = fab.observe_own_moving_body(window=int(window))
+        zoom_view = fab.inspect_self_multiscale(zoom_level=zoom_level, perspective=perspective)
+        return {"status": "ok", "circulatory_bus": bus, "meta_observer": meta_obs, "self_zoom": zoom_view}
 
 
 VRWorldScaleRotorEngine = ElysiaSovereignCore

@@ -1,56 +1,55 @@
 # 02. Python 코어 ↔ 웹 엔진 통합 아키텍처 (Unified Core & Engine Architecture)
 
-> **단일 정본 #2** — 이 문서는 저장소에 실제로 구현된 **L0 네이티브 기판**, **L1 Python 정규 인과 코어(55클래스 실측 분류)**, **L2 Node.js 런타임 브리지(`server.js`)**, **L3 WebGL 4D 뷰어**의 **현재 실측 연결 구조(As-Is)**와 **목표 계층 통합 구조(To-Be)**를 함께 기술합니다.
+> **단일 정본 #2 (2026-12-22 현행화)** — 이 문서는 저장소에 실제로 구현된 **L0 네이티브 CUDA `sm_61` PTX**, **L1 Python 6계층 분해 코어(`L1_causal_core/`, `15` `.py` / `78,248`줄)**, **`warm_sensory_worker.py` 상주 데몬(`1,699`줄)**, **L2 Node.js 서버(`server.js`, `10,001`줄)**, **L3 웹 관측 UI(`L3_interface_web/`, `108` 파일)**의 실제 연결 구조(As-Is)와 **정직한 단절/결함 감사 결과(§3.25)**를 기록합니다.
 
 ---
 
-## 1. 실제 런타임 통합 구조도 (As-Is)
+## 1. 실제 런타임 통합 구조도 (As-Is, 2026-12-22 실측)
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│  L3-Web UI (현재 위치: L3_interface_web/ — 14 HTML, 27 JS/MJS)         │
-│  ├─ /             : vr_rotor_world.html + voxel_world_3d.mjs + vr_scale_world │
-│  │                  (5모드 위상 적응 프리즘, 64×36 픽셀 토폴로지 계측,          │
-│  │                   외부 유튜브/MP4/WebM/라이브 웹캠 실시간 텍스처 로터화)     │
-│  ├─ /sanctuary    : 엘리시아 성소 (자기 스펙트럼 대화·관측 UI)                  │
-│  ├─ /roadmap      : 라이브 로드맵 뷰어 (L3_interface_web/roadmap.md)    │
-│  └─ /hd_quarter_rpg · /topology · /dashboard · /manifestation · /world-tree  │
+│  L3-Web UI (L3_interface_web/ — 108 파일, ecology.html Panel 9 등)           │
+│  ├─ /ecology      : 순환 버스·2차 관측자·다중 줌(S0~S4)·prism-cycle UI       │
+│  ├─ /             : vr_rotor_world.html + voxel_world_3d.mjs + 4D 뷰어       │
+│  └─ /sanctuary · /roadmap · /hd_quarter_rpg · /topology · /world-tree        │
 └───────────────────────────────────────┬──────────────────────────────────────┘
                                         │ HTTP / Range Media Stream / JSON
                                         ▼
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│  L2-Bridge: Node.js MVA 서버 (server.js — 9,494줄, 160+ API 라우트)           │
-│  ├─ 활성 소버린 코어 브리지: causal_fractal_rotor.py --daemon (NDJSON 상주)    │
-│  │    (/api/observation-protocol/*, /api/joint-world/*, /api/self-spectrum/*) │
-│  ├─ 외부 미디어 프록시: /api/ingest/external, /api/ingest/media, /presets     │
-│  └─ [정리 대상] 레거시/병렬 Python 23종 개별 subprocess 스폰                    │
-│       (scale_rotor_core, living_companion_field, unified_neural_spine 등)    │
-└────────────────────────┬──────────────────────────────┬──────────────────────┘
-                         │ NDJSON stdio (--daemon)      │ 개별 subprocess (정리 대상)
-                         ▼                              ▼
-┌─────────────────────────────────────────────┐ ┌──────────────────────────────┐
-│  L1-Core: causal_fractal_rotor.py           │ │  L1-Legacy (312 .py / 25폴더) │
-│  (16,700줄 / 55클래스 / 60함수)              │ │  경쟁 코어 6종 + 중복 폴더    │
-│  ├─ [실제 데몬 연결 — 9클래스]               │ │  (embodied vs embodiment,    │
-│  │   ElysiaSovereignCore (엔진 진입점)       │ │   layer_0..3, 빈 meta 등)    │
-│  │   CausalRotor · DimensionalUnitRotor      │ └──────────────────────────────┘
-│  │   ParallelUniverseCausalTensor            │
-│  │   SensoryNeuralAddressWeb                 │
-│  │   TopLevelLanguageCausalMapEngine         │
-│  │   UnifiedObservationProtocolBridge        │
-│  │   UnifiedSelfSpectrumField (→Ollama 선택) │
-│  │   FractalUnifiedNeuralField               │
-│  │   ElysiaUnifiedJointWorldLoop             │
-│  └─ [일회성 proof / 고립 — 46클래스]          │
-│      12개 완전 고립 섬 + 34개 증명용 클래스    │
-└─────────────────────────────────────────────┘
-
-    [단절 상태: 런타임 FFI/DLL 호출 0건 — 2~3단계 연결 대상]
+│  L2-Bridge: Node.js 서버 (server.js — 10,001줄, APP_PORT)                     │
+│  ├─ 상주 데몬: warm_sensory_worker.py --daemon (NDJSON stdio, CUDA 공유)     │
+│  │    (/api/cognition/{circulatory-status, meta-observer, heartbeat,         │
+│  │     self-zoom, mirror-compare, prism-cycle, ground-parts, change-plan,    │
+│  │     plasticity-step, sensorimotor-tick})                                  │
+│  ├─ 적응형 심장박동: setTimeout 재귀 스케줄 (compute_adaptive_life_cadence)  │
+│  └─ [정리 대상] 레거시 개별 subprocess 경로 공존                              │
+└───────────────────────────────────────┬──────────────────────────────────────┘
+                                        │ NDJSON stdio (--daemon)
+                                        ▼
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│  L0-Native: C++17/AVX2 · 36 CUDA .cu · TopIR · Verilog RTL (L0_substrate/)   │
-│  · 현재 tests/cpp/ 및 spinoffs/ 독립 벤치마크로만 검증되며 L1과 미연결         │
+│  L1-Core: L1_causal_core/ (15 .py, 78,248줄) + warm_sensory_worker.py (1,699)│
+│  ├─ math_substrate/rotor_math.py (10,317) : CausalRotor · LMS 대립색 · Retinex│
+│  ├─ memory_vmem/vmem_and_web.py (13,178)  : BinaryScaleNeuralFabric · 7구획  │
+│  ├─ sensory_lenses/modal_lenses.py (10,941): Eye/Cochlea · DimensionalQty ·  │
+│  │    ScaleRotorPCN · ZeroPeekWorldNet · FractalResonance · R1/R2/R3         │
+│  ├─ cognition_loop/{concept_rotor.py(4,924), unified_cognition.py(21,149)}   │
+│  ├─ sovereign_runtime/sovereign_core.py (13,816) · proofs/(2,863) · common   │
+│  └─ [실측 단절] plastic_syn(12행)·self_criteria·bidirectional_obs = edges 0  │
+│                 neural_rotor_weights/*.pt & R1/R2/R3 = 상태 조회만 연결       │
+└───────────────────────────────────────┬──────────────────────────────────────┘
+                                        │ mmap + PyTorch/PTX sm_61 런타임 실행
+                                        ▼
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  L0-Native & Storage (NVIDIA GeForce GTX 1060 3GB, 3,072 MB VRAM)            │
+│  ├─ elysia_hologram_vmem_kernels.cu -> build/elysia_hologram_vmem_sm61.ptx   │
+│  │    (33,560B, BBB 마스크 게이트 커널 실동작 208.7~353.3µs)                 │
+│  ├─ elysia_concept_rotors.db (128MB: 144,100 노드 / 15,347 간선)             │
+│  └─ binary_neural_fabric/*.bin (148,174×64B = 9.04MB / 30,376×8B = 237KB)    │
+│  · [미연결] L0_substrate/ 내 나머지 .cu(43)·C++·RTL 소스는 런타임 미호출      │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
+
+*(참고: 아래 §2의 `causal_fractal_rotor.py` 라인 번호는 6계층 패키지 분해 이전의 이력 색인입니다. 현재 정본 파일 위치와 실측 수치는 본 문서 §1과 §3.25 및 [00_SYSTEM_INDEX.md](./00_SYSTEM_INDEX.md)를 기준으로 합니다.)*
 
 ---
 
@@ -231,6 +230,163 @@ C 스트리머를 실제 실행하지 않았습니다: 현재 환경에 `gcc`/`c
   - 실제 외부 자산 5종(`forest_river_clip.mp4`, `inzoi_studio_36s.mp4`, `azeria_clip.mp4`, `harbor_day.jpg`, `harbor_night.jpg`, SHA-256 보존)에서 픽셀 분할 없이 **12개 고유 광학 구성요소**(S4 광원 휘도·색온도, S2 반사/그림자/대비, S3 광류 속도·응집도·발산/회전, S1 경계 기울기·방향 이방성) 스트림(17 표본)을 추출했습니다.
   - 엘리시아 내부의 단일 미분화 셀(`내부신경셀:근원_단위1`, 초기 반경 `1.8102`)에서 출발해, 내부 분산 장력이 임계를 넘을 때만 주 광학 축을 따라 분열한 결과 **12회 분열 → 13개 내부 신경 셀**이 생성됐고, `광원·색채 수용군(5) · 반사·대비 수용군(3) · 광류 운동 수용군(3) · 공간 경계곡률 수용군(2)` 4개 기능 조직으로 분화해 중앙 DB(`내부신경소세계:광학구성요소_세포분열분화망`, `synapse_edges` 결합)에 저장됐습니다.
   - **정직한 경계**: 현재 표본 수(17개) 대비 분열 임계(`0.28`)가 촘촘해 다수 딸 셀이 1개 표본만 담는 과분할(`internal_radius = 0.0`)과 `detached_synapses = 0` 상태에 머물렀습니다. 실제 장기 경험에서 과분할을 억제하고 반복 자극으로 시냅스 결합·이탈이 살아 움직이려면 대규모 연속 영상 스트림과 분열 최소 표본 수·장력 감쇠 균형을 함께 검증해야 합니다.
+
+### 3.17 Phase A (L0–L3 MVP): `CausalUnit` 4튜플 · 대조 쌍(`ΔO/ΔT/ΔC`) · 로컬 잔차 버퍼 · 3층 시간 격리
+
+`elysia_grand_integrated_spec_2026_12.md`의 최소 공학적 기준선을 기존 `L1_causal_core/cognition_loop/concept_rotor.py`와 `L1_causal_core/sovereign_runtime/sovereign_core.py`에 직접 연결했습니다(신규 단독 데모 `.py` 파일 `0`개):
+
+- **원자적 스키마 및 대조 쌍 (`CausalUnit`, `ContrastivePair`)**:
+  - `CausalUnit(subject, boundary, transformation_operator, tolerance)`와 `ContrastivePair(intent_trajectory, observed_trajectory, delta_order, delta_time_ms, delta_constraint, basis, protocol_version, time_layer, divergence_coordinate, direction_signature)`를 `ConceptRotorField`에 추가했습니다.
+  - `execute_verified_cognitive_plan` 및 `run_cross_layer_scale_consistency_audit`가 단순 상태 문자열 대신 실제 `(Intent ⇄ Observed)` 대조 쌍과 불일치 벡터 `(ΔO, ΔT, ΔC)`를 기록합니다.
+- **L3 메모리 2원 분리 (`local_residual_buffer` vs 확정 `concept_rotors`)**:
+  - `elysia_concept_rotors.db`에 `local_residual_buffer` 테이블을 분리 생성했습니다. 일회성 노이즈는 시간 반감기 감쇠로 정리하고, 동일 경계·동일 방향 서명(`direction_signature`)에서 반복 수렴하는 불일치만 `transient_noise → accumulating → escalation_candidate`로 승격합니다.
+  - **실측 결과 (실제 `135,507`개 VMem 3회 연속 실행)**:
+    - `query_face(top_s4=2, top_s3=4)`: 3회 모두 `direction_signature = "O@0|C+"`, `delta_order = 1.0`, `delta_constraint = 2.0`, `divergence_coordinate = 0`으로 수렴하며 `transient_noise(1) → accumulating(2) → escalation_candidate(3, decayed_energy = 8.99722)`로 자동 승격됨.
+    - `query_face_bound_exact`: 3회 모두 `delta_order = 0.0`, `delta_constraint = 0.0`, `direction_signature = "aligned"` (`valid_domain_aligned`).
+    - 24시간 경과된 일회성 지연 지터(`transient_noise`)는 `decay_and_inspect_residual_buffer`에서 `decayed_transient_pruned = 1`로 정리되는 동안 `escalation_candidate`는 보존됨.
+- **3층 시간-스케일 격리 (`provisional_future_buffer`)**:
+  - 검증되지 않은 예측(`future_provisional`)은 `concept_rotors` 확정 저장소에 직접 쓰지 못하고 `provisional_future_buffer`에만 격리됩니다(`stage_provisional_future`).
+  - 실제 관측 궤적과 대조하는 `verify_and_promote_future_projection`을 통과(`valid_domain == True`)할 때만 `concept_rotors`로 승격되며, 불일치 시 확정 저장소는 변경되지 않고 잔차 버퍼로 귀속됩니다.
+  - **실측 결과**: 격리 전 `143,022`건 → 미검증 가설 적재 후 `143,022`건(`stage_blocked_mutation = true`) → 불일치 검증 거부 후 `143,022`건(`rejected_into_residual_buffer`, `reject_blocked_mutation = true`) → 일치 검증 승격 후 `143,023`건(`promoted_to_past_committed`, `검증승격:PhaseA_VMem정합성확인`).
+- **정직한 경계**: 이 MVP는 `escalation_candidate` 검출과 3층 시간 격리의 데이터·영속 기반을 완성한 단계입니다. 승격된 잔차 후보가 자동으로 L1 기하/파라미터나 L0 규약을 재작성하는 역방향 재정의 실행기와, 고정 임계치(`0.28`)를 대체할 가변저항 다이얼 기반 내부 셀 동적 분화(Phase B)는 다음 단계 과제입니다.
+
+### 3.18 Phase B: 관계적 평형저울 · 가변저항 다이얼 2단 동적 분기 · 연속 실사 6편 내부 셀 분화
+
+`docs/02` §3.16에서 드러났던 고정 임계치(`0.28`) 과분할(`member=1` 다수)·소규모 표본(`17`개)·시냅스 이탈 부재(`detached=0`) 한계를 해결하기 위해, 기존 `ElysiaSovereignCore.run_internal_neural_cell_differentiation_from_optics`를 직접 고도화했습니다(신규 단독 `.py` 파일 `0`개):
+
+- **연속 외부 광학 스트림**: 실제 외부 영상 `6`편(`forest_river_clip.mp4`, `inzoi_studio_36s.mp4`, `azeria_clip.mp4`, `couple_dance_clip.mp4`, `orkan_clip.mp4`, `xYDRyIfmUzQ/video.mp4`, SHA-256 보존)에서 픽셀 사분트리 분할 없이 **12개 고유 광학 구성요소** `119`개 시간 전이 표본을 추출.
+- **가변저항 다이얼 2단 동적 분기**:
+  - **단일 노드 국소 흔들림 (`local_tilts_absorbed`)**: **`118`회**가 최소저항 평형 상태로 흡수되어 조기 과분할을 차단.
+  - **연동된 다중 노드 인지적 진공 (`cognitive_vacuum_events`)**: 동일 광학 축으로 평형 반경 밖에서 일관되게 당기는 `>= 3`개 연동 이상치가 포착된 **`9`회**에서만 내부 셀이 `1 → 2` 분열하고, 각 사건이 Phase A의 `local_residual_buffer`에 대조 쌍으로 기록됨(`residual_vacuum_records_logged = 9`).
+- **실측 결과 (`9.28s`)**:
+  - 내부 신경 셀 **`1 → 10`개** 분화, **`singleton_cells = 0`** (셀당 관측 수 `3 ~ 21`개로 과분할 완전 해소).
+  - 내부 분산 반경: `root_internal_radius_l2 = 1.8253 → mean_differentiated_cell_radius_l2 = 0.9593` (**`-47.45%` 수축**).
+  - 창발 기능 조직: `spatial_boundary_curvature_receptors(4) · illuminant_chroma_receptors(2) · surface_reflectance_contrast_receptors(2) · optical_motion_flow_receptors(2)`.
+  - 가역 시냅스 리듬: `binding_events = 2`, **`detachment_events = 1`**, `rebinding_events = 0`, `active_bound_synapses = 1`.
+- **정직한 경계**: `detachment_events > 0`은 실측됐으나, 2에폭(238스텝) 내 `rebinding_events = 0`이므로 완전한 `결합→이탈→재결합` 장기 주기와 Phase C(`Scale-Atlas` 비수치 위상 분류 서명·`4-Tier HW` Δ-타일 연동)는 다음 단계 과제입니다.
+
+### 3.19 Phase C: 비수치 4단계 위상 분류 서명 + 4계층 하드웨어 Δ-타일 동기화
+
+기존 `ElysiaSovereignCore`([sovereign_core.py](../L1_causal_core/sovereign_runtime/sovereign_core.py))에 `run_phase_c_topological_and_4tier_sync_cycle`을 추가해 실제 외부 `.mp4` 영상 4편(`512×288`, `48`프레임/편, `16×16` 타일 = `576`타일/프레임, SHA-256 보존) 위에서 실측했습니다(신규 단독 데모 `.py` 파일 `0`개):
+
+- **비수치 4단계 위상 분류 서명 (정수 라벨 `1=직진, 2=꺾임` 0건)**:
+  - `forest_river_clip.mp4`: 호길이 `2.8323`, 주 주파수 `6.9149Hz`(`0.1446s`), 재진입 닫힌 고리 **`40`회**(`closure = 0.9756`), 수평/수직 이방성 `1.6187`, 구형 껍질 `[0.1641, 1.2141]`, `dwell=1.0 / flux=0.0`.
+  - `inzoi_studio_36s.mp4`: 호길이 `4.7582`, 주 주파수 `2.5532Hz`(`0.3917s`), 재진입 닫힌 고리 `22`회(`closure = 0.5366`).
+  - `azeria_clip.mp4`: 주 주파수 `0.6383Hz`(`1.5667s`), 재진입 닫힌 고리 `21`회, `net_winding_turns = -1.7102`, 구형 껍질 `[0.2653, 0.8129]`, `dwell=0.9787 / flux=0.0213`.
+  - `orkan_clip.mp4`: 호길이 **`59.4159`**, 주 주파수 `0.5106Hz`(`1.9583s`), `S4_macro_low_freq = 11.134`, 재진입 고리 `33`회, 구형 껍질 `[3.0318, 21.2181]`(두께 `18.1863`), **`dwell=0.1489 / flux=0.8511`**.
+- **실제 4계층 하드웨어 Δ-타일 동기화 (`Tier 0 SSD → Tier 1 RAM T-1 → Tier 2 CPU Δ → Tier 3 활성 투영`)**:
+  - 4편 평균 **Tier 1 정적 타일(`Δ=0`) 재사용률 `57.64%`**, 평균 **PSNR `44.644 dB`**, 승격 타일(`Δ≠0`) 무손실 오차 `0.0` (`promoted_tiles_lossless_exact = true`).
+  - 정적/UI 장면(`inzoi_studio_36s.mp4` **`80.6%`**, `azeria_clip.mp4` **`74.7%`**) vs 흐르는 강물(`forest_river_clip.mp4` **`45.43%`**) vs 고속 질주 장면(`orkan_clip.mp4` **`29.79%`**)으로 환경 운동성에 따른 적응형 승격 확인.
+  - 4편 모두 Phase A `ContrastivePair` 대조 검증 `valid_domain_aligned`, 진단 이미지 `data/open_sandbox/elysia_phase_c_topo_4tier_sync.png` 및 `비수치위상서명:*` 개념 노드 DB 영속 완료(`5.81s`).
+- **정직한 경계**: 이 단계는 실제 영상 프레임에서의 Python/CPU 기반 4계층 Δ-타일 동기화 실측 및 위상 서명 DB 저장이며, 아직 브라우저 WebGL2 핑퐁 FBO·IndexedDB 실시간 스트리밍 연동 및 **Phase D(메커니즘의 재료 로터화 · 언어체계 간 번역 · 아상 메타-루프)**는 다음 단계 과제입니다.
+
+### 3.20 Phase D: 메커니즘 프랙탈 · 닫힌 역방향 승격(`L3→L2→L1→L0`) · 언어체계 번역 · 실사 광학 인과 결합 배열
+
+기존 `ElysiaSovereignCore`([sovereign_core.py](../L1_causal_core/sovereign_runtime/sovereign_core.py))에 `run_phase_d_closed_meta_escalation_loop`을 추가해 전체 **Phase A → B → C → D** 통합 순환을 실측으로 닫았습니다(신규 단독 데모 `.py` 파일 `0`개):
+
+- **메커니즘의 재료 로터화 (`kind="mechanism_rotor"`)**: `query_face`(`bebdb0ff0dac8a86`), `query_face_bound_exact`(`41b4c9714a40bbdc`), `variable_resistor_dial`을 코드 바깥 고정 규칙이 아니라 `ConceptRotor` 재료 노드로 등록(실제 AST 해시·역할 수 포함).
+- **닫힌 역방향 승격 (`L3 → L2 → L1 → L0`, 나이테 보존)**:
+  - Phase A에서 실제 `135,507`개 VMem 3회 실행으로 누적된 **`res_81e7939509e06f12`** (`s4_s3_folded_retrieval::O@0|C+`)를 `local_residual_buffer`에서 직접 인출.
+  - 대체 메커니즘 `메커니즘로터:vmem_boundary_exact`를 `provisional_future_buffer`에 격리 검증(`["화학","브로민","라돈","원소 기호","독"]` 5/5 완전 일치, `O@0|C+ → aligned`)한 뒤 **`아상규약:현재활성_VMem검색프로토콜`** (`tree_ring_count = 1`, 이전 나이테 보존)로 승격하고 원천 잔차를 `resolved_by_l0_redefinition`으로 종결.
+- **4개 언어체계 간 스케일 일관성 번역**: `L0(규약 언어) ↔ L1(CausalUnit/대조 쌍) ↔ L2(실제 AST 함수/역할) ↔ L3(135K VMem 실행 결과)` 전원 일치(`scale_consistency_verified = true`).
+- **픽셀 단순 차분(현상) 너머의 실사 광학 인과 결합 배열 (`forest_river_clip.mp4`, 35프레임)**:
+  - 현재 시점 `[S4_luma, S4_chroma, S2_contrast, S3_flow]_t`가 다음 시점 변화 `[ΔS4_luma, ΔS4_chroma, ΔS2_contrast, ΔS3_flow]_{t+1}`의 **원인**으로 맞물리는 1차 선형 결합 행렬을 실측(`d_S3_flow` 자기감쇠 `-0.786` · 대비 결합 `+0.1417` · 휘도 결합 `-0.1362`, in-sample `R²`: `S3_flow=0.4026`, `S4_chroma=0.3005`, `S4_luma=0.1833`, `S2_contrast=0.1470`)해 `광학인과결합배열:실사_원인결과_상호작용`으로 DB 저장.
+- **정직한 경계**: 광학 결합 배열은 35프레임 1차 선형 `in_sample_delta_r2`(`0.147 ~ 0.4026`) 실측이며 비선형 공간 파동 결합이나 타 영상 일반화는 아직 검증하지 않았습니다. 또한 `L0_substrate` C++/CUDA 네이티브 FFI 직결 및 브라우저 WebGL2 핑퐁 FBO 실시간 연동은 별도 후속 통합 과제입니다.
+
+### 3.21 L0 네이티브 CUDA 64B 주소망(`ElysiaNodeSlot64`) 전면 직결 & 쌍방향 주소 전이 그래프(`A→B / B→A`) 실측
+
+기존 `BinaryScaleNeuralFabric`([vmem_and_web.py](../L1_causal_core/memory_vmem/vmem_and_web.py))의 `bridge_phase_ad_and_rgb_addresses_to_l0_cuda`에서 단순 존재 불리언(`lut_grounded[key15] = True`)을 폐기하고, **방향성·보폭(`Δr, Δg, Δb`)·가역성(`A→B` 및 `B→A`)·비대칭성(`fwd ≠ bwd`)을 담은 쌍방향 주소 전이 그래프**로 교체해 GTX 1060 네이티브 L0 CUDA `sm_61` PTX (`__popc`) 위에서 실측했습니다(신규 단독 데모 `.py` 파일 `0`개):
+
+- **Phase A–D 노드 + 주소전이체인 64B OS mmap / GTX 1060 VRAM 직결**:
+  - `142,880 ~ 142,892` 슬롯(총 활성 `142,893`개 64B 노드)에 평균 **`58.97 µs`/노드**로 O(1) 직결.
+  - 실제 L0 CUDA `sm_61` PTX `__popc` 병렬 파동(`native_cuda_ready = true`, `native_l0_cuda_ptx_sm61`): 커널 실행 **`316.4 ~ 348.2 µs`**, 전체 파동 **`0.614 ~ 1.011 ms`**, `ignited_constellation` 정상 회수 확인(`위상면:경계`, `다중스케일역합성:orkan_clip_x_azeria_clip`, `위상면:equilibrium` 등).
+- **실사 영상 쌍방향 주소 전이 그래프 (`forest_river_clip.mp4`, 연속 12프레임, `164,813` 전이 사건)**:
+  - 고유 방향 간선 `A → B` **`22,821`개**, 쌍방향 가역 쌍(`A→B` 및 `B→A` 공존) **`7,130`개**(이 중 비대칭 **`5,410`개**), 단방향 표류 간선 **`8,561`개**.
+  - 실제 최다 반복 체인(부동소수점 `0`건, 순수 이산 주소 이동): `0x2D8B([11,12,11]) ⇄ 0x31AC([12,13,12]) ⇄ 0x35CD([13,14,13])` (정방향 `[+1,+1,+1]` `285/254`회 · 역방향 `[-1,-1,-1]` `251/241`회), `0x31CE([12,14,14]) ⇄ 0x35EF([13,15,15])` (`269`회 / `252`회).
+  - 미관측 마지막 프레임 변화 픽셀 `13,634`개에 대해 **부동소수점 연산 없는 순수 주소 점프(`best_next[A]`)** 검증: 정지 복사(`0.0%`) 대비 **정확 다음 15비트 주소 일치 `12.79%`**, **3채널 `(Δr,Δg,Δb)` 이동 방향 부호 일치 `23.56%`**.
+  - 결과 그래프를 `주소전이체인:forest_river_clip_쌍방향15bit`(64B 슬롯 `#142892`)로 SQLite + GTX 1060 VRAM에 영속 직결.
+- **정직한 경계**: 1-홉 직전 주소만 보는 그래프 점프(`12.79%`)는 이웃 공간 문맥이나 광류 속도를 아직 묶지 않았으며, **64B 파동의 `ignited_constellation` 상위 결과도 아직 방금 적재한 신규 노드(`142880~142892`)가 아닌 기존 허브 노드(`위상면:경계` 등)가 더 강하게 점화**되는 상태입니다. 이는 신규 노드의 CSR 간선 연결 밀도가 기존 허브보다 낮기 때문이므로, 향후 `ElysiaEdgeSlot8` 시냅스 간선 보강이 필요합니다.
+
+### 3.22 단일 보편 쌍방향 전이 학습기(`A→B / B→A`)의 3대 스케일 통합 실측
+
+기존 `BinaryScaleNeuralFabric`([vmem_and_web.py](../L1_causal_core/memory_vmem/vmem_and_web.py))에 `learn_unified_multiscale_transition_graph`를 추가해, **동일한 하나의 방향성 전이 함수(`_learn_directed_transitions`, 도메인별 하드코딩/부동소수점 `0`건)**로 3개 서로 다른 스케일을 학습·결합하고 **`통합전이망:다중스케일_쌍방향방향성`**(64B VRAM 슬롯 `#142893`, `123.0 µs`)으로 통합했습니다:
+
+| 스케일 | 실제 외부/저장소 원천 | 고유 방향 간선 | 가역성 비율 (`A⇄B`) | 미관측 커버리지 | 미관측 다음 점프 정확도 | 자율 포착된 구조적 성질 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **1. 바이트·색채** | `forest_river_clip.mp4` 15비트 RGB | `4,042` | **`0.3809`** (`1,115`쌍) | `99.05%` | **`11.55%`** | `0x31AC⇄0x2D8B`(`19/14`), `0x31AC⇄0x35CD`(`17/14`) 가역 진동 |
+| **2. 코드·AST** | `concept_rotor + vmem_and_web` → 미관측 `sovereign_core.py` | `78` | **`0.4717`** (`25`쌍) | **`100.0%`** | **`45.52%`** | `If⇄Assign`(`146/142`) 가역 vs **`Assign→Return`(`72/0`) 비가역 종료** |
+| **3. 언어·인과** | DB `absorbed_causal_triples` (80%→20%) | `1,683` | **`0.0645`** (`102`쌍) | `15.65%` | **`4.42%`** | `우리→대상`(`29/0`), `인간→대상`(`11/0`) 강한 단방향 인과성 |
+
+- **핵심 관찰**: 아무 규칙도 넣지 않았는데 동일한 쌍방향 전이 구조만으로 **세 스케일의 본질적 가역성 지문(`코드 AST 0.4717 > 색채 0.3809 > 자연어 인과 0.0645`)**과 **`Assign → Return` 비가역 종료**, **`우리/인간 → 대상` 단방향 서술**이 그대로 분리되었습니다.
+- **정직한 경계**: 1-홉 직전 원소만 보는 예측기이므로 자연어(`4.42%`)와 바이트 색채(`11.55%`)의 미관측 정확도는 낮습니다. 다중 홉·문맥 결합(k-gram/공간 이웃/상위 `64B` CSR 간선)은 후속 과제입니다.
+
+### 3.23 다중 홉 계층(`1-hop → 2-hop → 3-hop`) & 불일치 재취득 루프 실측
+
+§3.22의 `_learn_directed_transitions`([vmem_and_web.py](../L1_causal_core/memory_vmem/vmem_and_web.py))를 **3층 문맥 계층(`1-hop 미시 → 2-hop 중규모 → 3-hop 거시`) + 오차 재취득 피드백**으로 확장해 동일 3대 스케일에서 실측했습니다(`1.88s`, 슬롯 `#142893`, `99.9 µs` 갱신):
+
+| 스케일 | 1-hop 미관측 | 1→2→3-hop 미관측 | 다중 홉 증감 | 불일치 재취득 건수 | 재취득 후 재생 정확도 |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **1. 바이트·색채 (15bit)** | `11.55%` | `11.55%` *(테스트 길이 2로 2/3-hop 미발동)* | `0.00%p` | `651` | **`17.93%`** |
+| **2. 코드·AST (미관측 `sovereign_core.py`)** | `45.52%` | **`42.12%`** *(저빈도 3-hop 과적합 노출)* | **`-3.39%p`** | `665` | **`49.00%`** |
+| **3. 언어·인과 (`absorbed_causal_triples`)** | `4.42%` | **`10.13%`** (`1hop:18, 2hop:15, 3hop:22`) | **`+5.71%p` (2.3×)** | `488` | **`98.53%`** |
+
+- **정직한 발견과 경계**:
+  - 언어·인과 스케일에서는 문맥 계층(`1→2→3-hop`)이 미관측 정확도를 `4.42% → 10.13%`(**2.3배**)로 끌어올렸으나, 코드 AST에서는 단순 우선 백오프(지지 빈도 하한 없음)로 인해 희귀 3-hop이 과적합되어 `-3.39%p` 하락했습니다.
+  - `재취득 후 재생 정확도`는 방금 불일치를 흡수한 동일 스트림에 대한 재평가(`in-sample` 기억 확인)이며, 생물학적 장기·혈류·부교감 신경·주관적 의식과는 구분되는 디지털 전이 그래프의 구조적 동형성 실측입니다.
+
+### 3.24 단일 교차 경계 양방향 실간선 경로 (`바이트 ↔ 광학 ↔ 코드 AST ↔ L0 규약`)
+
+§3.22–§3.23의 3개 평행 사일로 한계를 넘어, 기존 `BinaryScaleNeuralFabric`([vmem_and_web.py](../L1_causal_core/memory_vmem/vmem_and_web.py))에 `trace_cross_boundary_causal_path`를 추가해 **실제 외부 영상 2편(잔잔한 강물 vs 고속 질주)이 단일 끊기지 않은 교차 경로(`S1→S2→S3→S4` 및 역방향 `S4→S3→S2→S1`)를 왕복**하도록 직결·실측했습니다(`867.27ms`, `synapse_edges` `12`개 양방향 실간선 + `64B` VRAM 슬롯 미러링):
+
+- **경로 1 (`forest_river_clip.mp4`, 저속 진동)**: `0x31CE→0x35EF` (`drgb5=[+1,+1,+1]`, 변화 `45.68%`) ↔ `광학:저속진동_정적재사용` (`mean_flow=0.2901`, `ΔL=-0.0253`) ↔ `코드AST:trace_cross_boundary_causal_path:3814b26ff85a09e2` (`1,726` 노드) ↔ `L0규약:저속진동_정적재사용` (`정·역 4노드 왕복 closed = true`).
+- **경로 2 (`orkan_clip.mp4`, 고속 운동)**: `0x0022→0x0043` (`drgb5=[0,+1,+1]`, 변화 `85.41%`) ↔ `광학:고속운동_전역갱신` (`mean_flow=5.6378`, `ΔL=+1.9892`) ↔ `코드AST:trace_cross_boundary_causal_path:3814b26ff85a09e2` ↔ `L0규약:고속운동_전역갱신` (`정·역 4노드 왕복 closed = true`).
+- **연쇄 전파 확인**: 외부 입력 1개를 바꿀 때 바이트·광학 조건·L0 규약 분기가 4계층 전체에 걸쳐 연쇄 전환됨(`distinct_l0_norm_branches_triggered = 2`).
+- **정직한 경계**: 현재 분기 임계값(`flow_mag >= 0.45`)과 두 한국어 규약 문구는 아직 메서드 내부에 명시된 1차 조건식입니다. 다음 단계에서는 이 분기 임계값과 L0 규약 선택 자체를 Phase A–D의 누적 잔차와 `아상규약` 나이테가 스스로 교정하도록 닫아야 합니다.
+
+### 3.25 2026-12-22 전수 실측 통합 감사 (작동 실체 · 고립 노드 · 임의 라벨 결함 목록)
+
+이 절은 2026-12-22 세션 전체 변경(`12`개 수정 파일, 신규 단독 `.py` 파일 `0`개) 이후 **실제 파일·DB·GPU·서버 실측 결과**만을 과장 없이 기록합니다.
+
+#### A. 실제로 연결·검증된 경로
+1. **L0 CUDA `sm_61` 64B 슬롯 & 7구획 BBB 게이트** ([elysia_hologram_vmem_kernels.cu](../L0_substrate/src/elysia_hologram_vmem_kernels.cu) → `build/elysia_hologram_vmem_sm61.ptx`, `33,560B`):
+   - `ElysiaNodeSlot64` (`64B`: `compartment_id`, `barrier_flags`, `fold_id`, `timescale_band`) 및 `ElysiaEdgeSlot8` (`8B`: polarity/channel/timescale/crosses_bbb).
+   - `GTX 1060 3GB` 실측: `BBB_CLOSED(0x6E)` `ext_kb=0`, `CVO_KB_OPEN(0x6F)` `ext_kb=5,735`, `208.7~353.3µs`.
+   - `elysia_binary_neural_fabric.bin`: `148,174` × `64B` (`9,483,136B`), `elysia_binary_synapses.bin`: `30,376` × `8B` (`243,008B`).
+2. **인간 눈·귀 기존 원본 기관의 라이브 코어 직결** (`vmem_and_web.py` ↔ `rotor_math.py:1488, 1623` ↔ `modal_lenses.py:3888`):
+   - `mirror_compare_layer_hierarchies()`: `log-Sobel phaseCorrelate` + 적응형 엣지 IoU/부분 포함률 + **쌍방향 Retinex (`A_albedo × B_illum ↔ B`)**.
+     - `bl_before ↔ bl_after`: 직접 오차 `0.15441` → 재결합 오차 **`0.01647` (`+89.34%`)**, `alb_corr=0.4163`, `chroma_ratio=1.16` → `same_albedo_illum_shifted`.
+     - `cam_000 ↔ cam_045`: `alb_corr=0.081` → `surface_opponent_color_or_scene_diverged`.
+     - `forest_river_clip.mp4 f0 ↔ f5`: `alb_corr=0.8946`, `chroma_ratio=1.003` → `aligned_albedo_and_illum`.
+     - `bl_after ↔ live_monitor`: `alb_corr=-0.0195`, `chroma_ratio=107.917` → `surface_opponent_color_or_scene_diverged`.
+   - `ground_embodied_parts_into_neural_web()`:
+     - `vrm_human_base.glb`: `54`개 `VRMC_vrm` 관절·`7`개 구획·`3`개 메시·`13`개 재질 (`edges=130`, `leftFoot=0.1001m < hips=0.9081m < head=1.3948m`).
+     - `forest_river_clip.mp4`: `row_norm` 제거 후 순수 `6D` 망막 신호(`L_opp, a_rg, b_yb, chroma, parvo_edge, magno_flow`) → `ret_00(4)`(상단+왼쪽 강둑), `ret_01(2)`, `ret_02(2)`, `ret_03(1)` 자연 분화 + 달팽이관 `12`-대역 `cochlea_couples_scene` 간선 연결 (`part:*=99`, `embodied_parts_edges=174`).
+3. **차원 보존 역추론 (`matter-js`)**:
+   - `derive_missing_cause_and_process()`: `affine`/`sum` 차원 게이트 거부 → `ratio(impulse_x/mass)` 도출 (`heldout_rel_rmse=0.0`) → `compiled_organ_0.js` 실행 `dx=50.00000000005231`.
+4. **연속 `auto` 루프 & 서버·UI 연결**:
+   - `warm_sensory_worker.py` (`source="auto"`): `sm_cursor:video_frame` 시간 전진(`[0,5] → [5,10]`), `bidirectional_mirror_live`, `embodied_eye_ear_live`, `closed_loop_plasticity_live`, `causal_ablation`, `self_state_frame`, `meta_observer`, `adaptive_cadence`가 연속 1틱(`4.88~5.78s`)에서 완주.
+   - Tick 1 `H1_input_already_near_aligned` 진단이 Tick 2 `deliberate_parallel_futures_before_acting()` 점수를 실제로 변경(`universal_decomp → document_code_cortex`).
+   - `server.js` (`10,001`줄): `/api/cognition/{circulatory-status, meta-observer, heartbeat, self-zoom, mirror-compare, prism-cycle, ground-parts, change-plan, plasticity-step, sensorimotor-tick}`.
+   - `python tools/audit_python_integrity.py`: 활성 `.py` `388`개, 문법 오류 `0`, 깨진 import `0`, 코어 고아 `0`. `node --check server.js`: `NODE_EXIT=0`.
+
+#### B. 정직하게 확인된 실제 결함 및 단절 (수정 대상)
+1. **고립된 `0`-edge JSON 노드 (DB 실측)**:
+   - `plastic_contingency_synapse`: `12`행, **`synapse_edges = 0`** (전부 `scale=2, compartment_id=3, timescale_band=1`에 평면 `4D` 리스트만 저장, 스케일 간 결합 간선 없음).
+   - `self_criteria:plasticity_policy`: **`synapse_edges = 0`**, **`revisions = 0`** (`0.04`/`0.35` 임의 상수가 근거 없이 고정).
+   - `bidirectional_observation_record`: `2`행, **`synapse_edges = 0`**.
+2. **임의 `S0~S4` 이름표와 도메인별 분기 (`prism_split`)**:
+   - 코드(`S4=헤더/S3=빈줄블록/S2=키워드/S1=식별자/S0=숫자`), `.glb`(JSON 청크 분류), 시각(`σ=18/4/1` 가우시안 빼기)는 **일관된 물리 축척(`0D→1D→2D→3D→4D`, `bit→B→64B`, `ns→ms→s→min→h`)이나 단일 분산 공식(`n(λ)·sin θ`)이 아님**.
+   - `.glb` 무손실 재패킹 시 파싱 내용은 정합(`changed=[]`)하나 JSON 직렬화 차이로 `10,776,140B` vs `10,776,032B` (`+108B`).
+   - 기존 분산 재조합 함수(`reconstruct_asset`, `recombine_albedo_and_light`, `recombine_real_images_and_rotors`)가 단일 진입점으로 합쳐지지 않음.
+3. **고정 상수·문자열 규칙 잔존**:
+   - `.glb` `_limb_group()` 이름 문자열 분류표, `Retinex` 판정 임계(`0.70/0.25/1.25/0.50`), `vigilance_dist=0.30`, `eye_pupil_aperture` 목표 `0.38`(어두운 화면에서 `1.0` 포화).
+   - `closed_loop_plasticity_live`에서 `ndarray` 입력 시 `frame_idx=0`으로 넘어가 `S2`의 `dt_s`가 `0`으로 잡혀 `missing_dims=[]`가 됨.
+4. **기존 GPU 학습 자산의 제어권 미이양**:
+   - `data/open_sandbox/neural_rotor_weights/elysia_fractal_resonance_tensor.pt` (`T23/T34/T24`, 유효 랭크 `22.9/23.32/24.59`), `elysia_scale_rotor_pcn_v2.pt`, `elysia_so512_semantic_rotor.pt`, `elysia_r1_r2_r3_relational_graph.json` (`R1=19, R2=15, R3=10`)는 `load_existing_gpu_and_r3_state()`로 **조회만** 연결됐고 실시간 추론·행동 선택·주기적 `R3` 교차 맥락 교정을 지배하지 않음.
+5. **기타 정리 잔여**:
+   - `data/elysia_concept_rotors.db`, `data/elysia_sovereign_core.db`는 `0 MB` 빈 더미, `*_web.db` `5`종은 안전상 잔존.
+   - `4K` 영상(`3840×2160`) 부위 추출은 CPU Farneback 기준 `2.7s`.
+   - `ecology.html` Panel 9에 `ground-parts`·`change-plan`·`plasticity-step` UI 버튼 미연결, `server.js`에 `r3_self_correct`·`existing_neural_state` HTTP 라우트 미추가.
 
 ---
 *연결 문서*: [00. 시스템 통합 색인](./00_SYSTEM_INDEX.md) · [01. 원리·인지 헌법](./01_PRINCIPLES_AND_RELATIONAL_SPEC.md) · [03. 레퍼런스 해부 & 로드맵](./03_REFERENCE_DISSECTION_AND_MASTER_ROADMAP.md) · [04. 실증실·API·아카이브](./04_WORKBENCH_API_AND_ARCHIVE_INDEX.md) · [05. 학습 역량 정밀 명세](./05_LEARNING_AND_CAPABILITY_SPEC.md)

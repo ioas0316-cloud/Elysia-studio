@@ -6526,8 +6526,44 @@ class InternalizedHumanCausalArchitecture:
             wf.setframerate(sr)
             wf.writeframes((full_sig * 32767.0).astype(np.int16).tobytes())
 
-        # Self-Hearing Re-afference: Elysia listens to her OWN vocal-tract wav through her Auditory Prism!
-        reheard = WholeBodySensoryPrismLattice().refract_auditory_prism(wav_path=str(wav_path))
+        # Self-Hearing Re-afference (Resonance Lock, NOT destructive centroid-averaging!):
+        # Listen back to EACH syllable's own vocal-tract segment via Auditory Prism and check
+        # whether the actual glottal/F1/F2 resonators lock onto coherent spectral peaks!
+        prism = WholeBodySensoryPrismLattice()
+        reheard = prism.refract_auditory_prism(wav_path=str(wav_path))
+        syllable_resonances = []
+        locked_targets = 0
+        total_targets = 0
+        for seg_arr, tr in zip(audio_chunks, syl_traces):
+            f1_t, f2_t = tr["vocal_tract_formants_hz"]
+            # Check vowel body (after onset consonant burst) directly in cochlear spectrum
+            n_on = int(0.035 * sr)
+            n_vw = int(0.145 * sr)
+            vow_only = seg_arr[n_on : n_on + n_vw]
+            if len(vow_only) >= 64:
+                spec_v = np.abs(np.fft.rfft(vow_only * np.hanning(len(vow_only)))) + 1e-12
+                freqs_v = np.fft.rfftfreq(len(vow_only), d=1.0 / sr)
+                p_idx = []
+                for ik in np.argsort(-spec_v):
+                    fk = float(freqs_v[ik])
+                    if fk < 50.0:
+                        continue
+                    if all(abs(fk - float(freqs_v[p])) >= 45.0 for p in p_idx):
+                        p_idx.append(int(ik))
+                        if len(p_idx) >= 5:
+                            break
+                peaks_v = sorted(round(float(freqs_v[p]), 1) for p in p_idx)
+                targets = (165.0, float(f1_t), float(f2_t))
+                matched = [any(abs(pk - tg) <= 25.0 for pk in peaks_v) for tg in targets]
+                locked_targets += sum(1 for m in matched if m)
+                total_targets += len(targets)
+                syllable_resonances.append({
+                    "syllable": tr["syllable"],
+                    "intended_resonators_hz": [165.0, float(f1_t), float(f2_t)],
+                    "reheard_peaks_hz": peaks_v,
+                    "resonator_locked": matched,
+                })
+        resonance_lock_ratio = round(locked_targets / max(1, total_targets), 4)
         intended_mean_hz = round(float(np.mean(intended_centroids)), 1) if intended_centroids else 0.0
         heard_centroid_hz = float(reheard.get("spectral_centroid_hz", 0.0))
         reafference_gap_hz = round(abs(heard_centroid_hz - intended_mean_hz), 1)
@@ -6535,10 +6571,680 @@ class InternalizedHumanCausalArchitecture:
             "articulated_phrase": phrase,
             "wav_path": str(wav_path),
             "syllable_tongue_mechanics": syl_traces,
+            "syllable_resonance_locks": syllable_resonances,
+            "resonance_lock_ratio": resonance_lock_ratio,
             "intended_formant_center_hz": intended_mean_hz,
             "self_reheard_auditory_prism": reheard,
             "reafference_gap_hz": reafference_gap_hz,
-            "self_hearing_closed_loop_ok": bool(reheard.get("rms_energy", 0.0) > 0.05 and len(syl_traces) > 0),
+            "self_hearing_closed_loop_ok": bool(reheard.get("rms_energy", 0.0) > 0.05 and resonance_lock_ratio >= 0.9),
+        }
+
+    @classmethod
+    def run_unified_continuous_sensorimotor_loop(
+        cls,
+        video_path: str,
+        wav_path: Optional[str] = None,
+        n_ticks: int = 8,
+        freeze_right_half: bool = False,
+        self_voice_phrase: str = "안녕하세요 엘리시아",
+        self_voice_wav_out: Optional[Path] = None,
+        memory_path: Optional[Path] = None,
+        frame_source: Optional[List[np.ndarray]] = None,
+        active_window_meta: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """
+        단일 연속 감각-주의-선택-원심성-재감각 폐루프 + 영속 경험 학습(런 간 상태 계승):
+          - 감각 고유 결은 각자 보존 (시각: eye_observe_and_circulate / 청각: refract_auditory_prism).
+          - 시간축(t=0..n_ticks-1), 주의 전환(vision <-> audition), 국소 잔차(p90) + 전역 원심성 상쇄,
+            영속 상태(동공·색순응·시선·적응·잔차 EMA·공명 피크 기억)가 다음 실행으로 그대로 이어짐.
+        """
+        import wave as _wave
+        import cv2 as _cv
+        from L1_causal_core.sensory_lenses.modal_lenses import SensorimotorUnitIsomorphismEngine, WholeBodySensoryPrismLattice
+
+        t0 = time.perf_counter()
+        organ = WholeBodySensoryPrismLattice()
+        organ._ensure_living_organ_state()
+
+        # Load persisted lived experience (cross-run growth & adaptation — NO blank reset!)
+        mem: Dict[str, Any] = {
+            "runs_completed": 0,
+            "total_ticks_lived": 0,
+            "running_world_res_ema": None,
+            "running_local_p90_ema": None,
+            "habituated_vision": 0.0,
+            "habituated_audio": 0.0,
+            "learned_audio_peaks_hz": [],
+            "last_video_path": None,
+            "last_eye_gaze_xy": [0.5, 0.5],
+            "last_eye_pupil": float(organ.eye_pupil_aperture),
+            "last_eye_cone_adaptation": [float(v) for v in organ.eye_cone_adaptation],
+        }
+        mem_file = Path(memory_path) if memory_path is not None else None
+        if mem_file is not None and mem_file.exists():
+            try:
+                loaded = json.loads(mem_file.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    mem.update(loaded)
+                organ.eye_pupil_aperture = float(mem.get("last_eye_pupil", organ.eye_pupil_aperture))
+                ca = mem.get("last_eye_cone_adaptation")
+                if isinstance(ca, list) and len(ca) == 3:
+                    organ.eye_cone_adaptation = np.array([float(v) for v in ca], dtype=np.float32)
+                lg = mem.get("last_eye_gaze_xy")
+                if isinstance(lg, list) and len(lg) == 2:
+                    organ.eye_gaze_xy = (float(lg[0]), float(lg[1]))
+            except Exception:
+                pass
+
+        frames: List[np.ndarray] = []
+        fps = 25.0
+        if frame_source is not None and len(frame_source) >= 2:
+            frames = list(frame_source)
+            fps = 10.0
+        else:
+            cap = _cv.VideoCapture(str(video_path))
+            nf = int(cap.get(_cv.CAP_PROP_FRAME_COUNT))
+            fps = float(cap.get(_cv.CAP_PROP_FPS) or 25.0)
+            start_idx = int(nf * 0.2)
+            cap.set(_cv.CAP_PROP_POS_FRAMES, start_idx)
+            for _ in range(max(2, n_ticks + 1)):
+                ok, bgr = cap.read()
+                if not ok or bgr is None:
+                    break
+                frames.append(bgr)
+            cap.release()
+        if len(frames) < 2:
+            return {"status": "missing_or_short_video", "video_path": str(video_path)}
+
+        audio_arr = None
+        aud_sr = 16000
+        if wav_path and os.path.exists(wav_path):
+            with _wave.open(str(wav_path), "rb") as wf:
+                aud_sr = wf.getframerate()
+                sw = wf.getsampwidth()
+                nch = wf.getnchannels()
+                raw = wf.readframes(wf.getnframes())
+                if sw == 2:
+                    audio_arr = np.frombuffer(raw, dtype=np.int16).astype(np.float64) / 32768.0
+                elif sw == 1:
+                    audio_arr = (np.frombuffer(raw, dtype=np.uint8).astype(np.float64) - 128.0) / 128.0
+                if audio_arr is not None and nch > 1:
+                    audio_arr = audio_arr.reshape(-1, nch).mean(axis=1)
+
+        prev_gaze_xy = tuple(float(v) for v in organ.eye_gaze_xy)
+        active_focus = "vision"
+        attention_switches = 0
+        habituated_vision = float(mem.get("habituated_vision", 0.0))
+        habituated_audio = float(mem.get("habituated_audio", 0.0))
+        gaze_history: List[List[float]] = []
+        tick_traces: List[Dict[str, Any]] = []
+        self_voice_checked = False
+        self_voice_result: Optional[Dict[str, Any]] = None
+        known_peaks = set(float(p) for p in (mem.get("learned_audio_peaks_hz") or []))
+        new_peaks_discovered: List[float] = []
+        known_motifs = set(str(m) for m in (mem.get("learned_structural_motifs") or []))
+        new_motifs_discovered: List[str] = []
+        structural_observations: List[Dict[str, Any]] = []
+
+        chunk_len = max(256, int(aud_sr / max(fps, 1.0))) if audio_arr is not None else 0
+        actual_ticks = min(n_ticks, len(frames) - 1)
+
+        for ti in range(actual_ticks):
+            f_prev = frames[ti]
+            f_curr = frames[ti + 1]
+            if freeze_right_half:
+                w_mid = f_prev.shape[1] // 2
+                f_curr = f_curr.copy()
+                f_curr[:, w_mid:, :] = f_prev[:, w_mid:, :]
+
+            # Hierarchical tick-rotor cadence: S_fast every tick, S_meso every 4 ticks, S_macro on final tick
+            tick_scales_active = ["S_fast"]
+            if ti % 4 == 0:
+                tick_scales_active.append("S_meso")
+            if ti == actual_ticks - 1:
+                tick_scales_active.append("S_macro")
+
+            # Optional selective-attention crop from real OS foreground window inside full monitor field
+            f_prev_obs = f_prev
+            f_curr_obs = f_curr
+            if active_window_meta and active_window_meta.get("rect_xywh"):
+                rx, ry, rw, rh = [int(v) for v in active_window_meta["rect_xywh"]]
+                H_m, W_m = f_prev.shape[:2]
+                x0, y0 = max(0, rx), max(0, ry)
+                x1, y1 = min(W_m, rx + max(16, rw)), min(H_m, ry + max(16, rh))
+                if (x1 - x0) >= 64 and (y1 - y0) >= 64:
+                    f_prev_obs = f_prev[y0:y1, x0:x1]
+                    f_curr_obs = f_curr[y0:y1, x0:x1]
+
+            # Compute REAL inter-tick gaze shift in 288x180 retinal space (from prior tick saccade!)
+            if ti > 0:
+                last_g = gaze_history[-1]
+                shift_dx = (last_g[0] - prev_gaze_xy[0]) * 288.0
+                shift_dy = (last_g[1] - prev_gaze_xy[1]) * 180.0
+            else:
+                shift_dx, shift_dy = 0.0, 0.0
+
+            # 1) VISION stays intact inside visual prism (global residual + local p90 residual!)
+            vis_out = organ.eye_observe_and_circulate(
+                f_prev_obs,
+                pair_bgr=f_curr_obs,
+                oculomotor_command_dx_dy=(0.0, 0.0),
+            )
+            new_gaze = [round(float(organ.eye_gaze_xy[0]), 4), round(float(organ.eye_gaze_xy[1]), 4)]
+            gaze_history.append(new_gaze)
+            vis_tel = vis_out.get("efference_copy_telemetry", {})
+            vis_world_res = float(vis_tel.get("world_motion_residual_px", 0.0) or 0.0)
+            vis_local_p90 = float(vis_tel.get("local_active_residual_p90_px", vis_world_res) or 0.0)
+            vis_raw_flow = float(vis_tel.get("retinal_flow_px", 0.0) or 0.0)
+
+            # 2) AUDITION stays intact inside auditory prism (aligned to SAME tick window!)
+            aud_out: Optional[Dict[str, Any]] = None
+            aud_flux = 0.0
+            aud_rms = 0.0
+            aud_peaks: List[float] = []
+            if audio_arr is not None and len(audio_arr) >= 64:
+                s0 = (ti * chunk_len) % max(1, len(audio_arr) - chunk_len)
+                seg = audio_arr[s0 : s0 + min(chunk_len, len(audio_arr) - s0)]
+                if len(seg) >= 64:
+                    aud_out = organ.refract_auditory_prism(wav_path=None, fallback_temporal_series=seg, sample_rate=aud_sr)
+                    aud_flux = float(aud_out.get("temporal_flux", 0.0) or 0.0)
+                    aud_rms = float(aud_out.get("rms_energy", 0.0) or 0.0)
+                    aud_peaks = list(aud_out.get("resonant_peaks_hz") or [])
+                    for pk in aud_peaks[:4]:
+                        rpk = round(float(pk), 0)
+                        if all(abs(rpk - kp) > 25.0 for kp in known_peaks):
+                            known_peaks.add(rpk)
+                            new_peaks_discovered.append(rpk)
+
+            # 3) UNIFIED ATTENTION using BOTH global & local(p90) residual + persisted habituation!
+            vis_drive = max(vis_world_res, vis_local_p90 * 0.65)
+            vis_pull = vis_drive * max(0.25, 1.0 - habituated_vision)
+            aud_pull = (aud_flux * 2.5 + aud_rms * 8.0) * max(0.25, 1.0 - habituated_audio) if aud_out else 0.0
+            chosen_focus = "audition" if aud_pull > vis_pull and aud_out is not None else "vision"
+            if chosen_focus != active_focus:
+                attention_switches += 1
+            active_focus = chosen_focus
+            if active_focus == "vision":
+                habituated_vision = min(0.75, habituated_vision + 0.14)
+                habituated_audio = max(0.0, habituated_audio - 0.12)
+            else:
+                habituated_audio = min(0.75, habituated_audio + 0.14)
+                habituated_vision = max(0.0, habituated_vision - 0.12)
+
+            if (not self_voice_checked) and self_voice_wav_out is not None and (
+                (active_focus == "audition") or (ti == actual_ticks - 1)
+            ):
+                self_voice_result = cls.articulate_korean_vocal_tract_and_rehear(
+                    self_voice_phrase, Path(self_voice_wav_out)
+                )
+                self_voice_checked = True
+
+            # On S_meso ticks (ti % 4 == 0), decompose actual visual field into 3-tier structure
+            # (signed RGB deltas -> connected spatial regions -> inter-region spatial relations!)
+            tick_struct_summary: Optional[Dict[str, Any]] = None
+            if "S_meso" in tick_scales_active:
+                s3 = SensorimotorUnitIsomorphismEngine.observe_3tier_compositional_structure(
+                    f_prev_obs, "visual_rgb", pair_bgr=f_curr_obs,
+                )
+                for rel_item in s3.get("higher_relations", [])[:6]:
+                    motif_sig = "vis:" + "+".join(rel_item.get("relations", []))
+                    if motif_sig not in known_motifs:
+                        known_motifs.add(motif_sig)
+                        new_motifs_discovered.append(motif_sig)
+                tick_struct_summary = {
+                    "region_count": len(s3.get("ordered_units", [])),
+                    "relation_count": len(s3.get("higher_relations", [])),
+                    "sample_regions": s3.get("ordered_units", [])[:3],
+                    "sample_relations": s3.get("higher_relations", [])[:3],
+                    "signed_rgb_up": s3.get("atoms", {}).get("signed_rgb_up"),
+                    "signed_rgb_down": s3.get("atoms", {}).get("signed_rgb_down"),
+                }
+                structural_observations.append({"tick": ti, **tick_struct_summary})
+
+            tick_traces.append({
+                "tick": ti,
+                "tick_scales_active": tick_scales_active,
+                "structural_3tier": tick_struct_summary,
+                "active_focus": active_focus,
+                "vis_pull": round(vis_pull, 3),
+                "aud_pull": round(aud_pull, 3),
+                "gaze_xy": new_gaze,
+                "inter_tick_gaze_shift_px": [round(shift_dx, 2), round(shift_dy, 2)],
+                "retinal_flow_px": round(vis_raw_flow, 3),
+                "world_motion_residual_px": round(vis_world_res, 3),
+                "local_active_residual_p90_px": round(vis_local_p90, 3),
+                "efference_attribution": vis_out.get("efference_copy_attribution"),
+                "aud_rms": round(aud_rms, 4),
+                "aud_flux": round(aud_flux, 4),
+                "aud_peaks_hz": aud_peaks[:4],
+            })
+            prev_gaze_xy = (new_gaze[0], new_gaze[1])
+
+        mean_gaze_x = float(np.mean([g[0] for g in gaze_history])) if gaze_history else 0.0
+        mean_world_res = float(np.mean([t["world_motion_residual_px"] for t in tick_traces])) if tick_traces else 0.0
+        mean_local_p90 = float(np.mean([t["local_active_residual_p90_px"] for t in tick_traces])) if tick_traces else 0.0
+        prev_ema = mem.get("running_local_p90_ema")
+        novelty_surprise = round(abs(mean_local_p90 - float(prev_ema)), 4) if prev_ema is not None else round(mean_local_p90, 4)
+        new_ema = round(mean_local_p90, 4) if prev_ema is None else round(0.6 * float(prev_ema) + 0.4 * mean_local_p90, 4)
+        prev_w_ema = mem.get("running_world_res_ema")
+        new_w_ema = round(mean_world_res, 4) if prev_w_ema is None else round(0.6 * float(prev_w_ema) + 0.4 * mean_world_res, 4)
+
+        # Persist updated living experience straight to disk (MERGE into existing mem so reading memory is preserved!)
+        mem.update({
+            "runs_completed": int(mem.get("runs_completed", 0)) + 1,
+            "total_ticks_lived": int(mem.get("total_ticks_lived", 0)) + actual_ticks,
+            "running_world_res_ema": new_w_ema,
+            "running_local_p90_ema": new_ema,
+            "habituated_vision": round(habituated_vision, 4),
+            "habituated_audio": round(habituated_audio, 4),
+            "learned_audio_peaks_hz": sorted(known_peaks)[:64],
+            "learned_structural_motifs": sorted(known_motifs)[:128],
+            "last_video_path": str(video_path),
+            "last_eye_gaze_xy": gaze_history[-1] if gaze_history else [0.5, 0.5],
+            "last_eye_pupil": round(float(organ.eye_pupil_aperture), 4),
+            "last_eye_cone_adaptation": [round(float(v), 4) for v in organ.eye_cone_adaptation],
+        })
+        if mem_file is not None:
+            mem_file.parent.mkdir(parents=True, exist_ok=True)
+            mem_file.write_text(json.dumps(mem, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        focus_counts = {
+            "vision": sum(1 for t in tick_traces if t["active_focus"] == "vision"),
+            "audition": sum(1 for t in tick_traces if t["active_focus"] == "audition"),
+        }
+        return {
+            "status": "ok",
+            "visual_source": "live_monitor" if frame_source is not None else "video_file",
+            "active_window_meta": active_window_meta,
+            "video_path": str(video_path),
+            "wav_path": str(wav_path) if wav_path else None,
+            "freeze_right_half": bool(freeze_right_half),
+            "ticks_run": actual_ticks,
+            "runs_completed_total": mem["runs_completed"],
+            "total_ticks_lived": mem["total_ticks_lived"],
+            "novelty_surprise_local_p90": novelty_surprise,
+            "new_audio_peaks_discovered": new_peaks_discovered,
+            "known_audio_peaks_total": len(known_peaks),
+            "new_structural_motifs_discovered": new_motifs_discovered,
+            "known_structural_motifs_total": len(known_motifs),
+            "structural_observations": structural_observations,
+            "attention_switches": attention_switches,
+            "focus_counts": focus_counts,
+            "mean_gaze_x": round(mean_gaze_x, 4),
+            "mean_world_motion_residual_px": round(mean_world_res, 4),
+            "mean_local_active_residual_p90_px": round(mean_local_p90, 4),
+            "self_voice_resonance_lock_ratio": (
+                self_voice_result.get("resonance_lock_ratio") if self_voice_result else None
+            ),
+            "gaze_trajectory": gaze_history,
+            "tick_traces": tick_traces,
+            "memory_persisted_to": str(mem_file) if mem_file is not None else None,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+
+    @classmethod
+    def active_read_and_ground_source(
+        cls,
+        target_path: str,
+        modality: str = "auto",
+        memory_path: Optional[Path] = None,
+        db_path: Optional[str] = None,
+        max_chunks: int = 8,
+    ) -> Dict[str, Any]:
+        """
+        인간 독해·학습 원본기전 (단일 3계층 관측기 + 영속 기억 공유):
+          1) 실제 문서(.md/.txt) 또는 실제 코드(.py)를 읽어 `observe_3tier_compositional_structure`로 분해.
+          2) 이미 영속 기억(`learned_vocabulary`, `learned_structural_motifs`)에 있는 것은 매끄럽게 통과하고,
+             처음 보는 낯선 용어/심볼(빈틈)만 능동 재탐색 대상으로 포착.
+          3) 낯선 용어를 실제 DB(`concept_rotors` / `absorbed_causal_triples`)에서 찾아
+             돌아온 실제 정의/문맥을 다시 같은 3계층 관측기로 재관측·연결.
+          4) 끝내 못 찾은 것은 꾸며내지 않고 `unresolved_unknowns`(미지)로 정직하게 남김.
+        """
+        from contextlib import closing as _closing
+        import sqlite3 as _sql
+        from L1_causal_core.sensory_lenses.modal_lenses import SensorimotorUnitIsomorphismEngine
+
+        t0 = time.perf_counter()
+        tp = Path(target_path)
+        if not tp.exists():
+            return {"status": "missing_target", "target_path": str(tp)}
+
+        raw_text = tp.read_text(encoding="utf-8", errors="ignore")
+        if modality == "auto":
+            # Detect structure visually from content — NEVER switch on file extension (.cu/.cpp/.hpp/.py)!
+            has_hangul = any("\uac00" <= ch <= "\ud7a3" for ch in raw_text[:600])
+            has_enclosure = ("{" in raw_text and "}" in raw_text) or any(
+                ln.lstrip().startswith(("def ", "class ", "if ", "for ")) and ln.rstrip().endswith(":")
+                for ln in raw_text.splitlines()[:80]
+            )
+            if has_enclosure:
+                modality = "universal_structure"
+            elif has_hangul:
+                modality = "hangul"
+            else:
+                modality = "english"
+
+        mem_file = Path(memory_path) if memory_path is not None else Path("data/open_sandbox/elysia_sensorimotor_state.json")
+        mem: Dict[str, Any] = {}
+        if mem_file.exists():
+            try:
+                loaded = json.loads(mem_file.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    mem = loaded
+            except Exception:
+                mem = {}
+
+        known_vocab = set(str(v) for v in (mem.get("learned_vocabulary") or []))
+        known_motifs = set(str(m) for m in (mem.get("learned_structural_motifs") or []))
+        unresolved_prev = set(str(u) for u in (mem.get("unresolved_unknowns") or []))
+
+        # Split real external resource into readable units (lines/sentences or full python code snippet)
+        chunks: List[str] = []
+        if modality in ("python_code", "universal_structure"):
+            # Keep full text intact so nested scopes/blocks are never cut mid-body!
+            chunks = [raw_text]
+        else:
+            for ln in raw_text.splitlines():
+                s = ln.strip().lstrip("#*-|>")
+                if len(s) >= 12 and not s.startswith(("```", "http", "---", "===")):
+                    chunks.append(s[:180])
+                    if len(chunks) >= max_chunks:
+                        break
+
+        observed_chunks = []
+        unknown_terms: List[str] = []
+        newly_absorbed_vocab: List[str] = []
+        newly_discovered_motifs: List[str] = []
+        resolved_by_lookup: List[Dict[str, Any]] = []
+        still_unresolved: List[str] = []
+
+        for ch_txt in chunks:
+            s3 = SensorimotorUnitIsomorphismEngine.observe_3tier_compositional_structure(ch_txt, modality)
+            # Extract Tier-2 ordered units & Tier-3 motifs cleanly
+            if modality == "universal_structure":
+                for st in s3.get("ordered_units", []):
+                    h = str(st.get("head", ""))
+                    if h and len(h) <= 40 and h not in known_vocab and h not in unknown_terms:
+                        unknown_terms.append(h)
+                for rel in s3.get("higher_relations", []):
+                    r_tag = f"struct:{str(rel.get('relation', '')).split(':')[0]}"
+                    if r_tag not in known_motifs:
+                        known_motifs.add(r_tag)
+                        newly_discovered_motifs.append(r_tag)
+            elif modality == "python_code":
+                for st in s3.get("ordered_units", []):
+                    tok = str(st.get("stmt_id", "")).split(":", 1)[-1]
+                    if tok and tok not in known_vocab and tok not in unknown_terms:
+                        unknown_terms.append(tok)
+                for rel in s3.get("higher_relations", []):
+                    r_tag = f"code:{str(rel.get('relation', '')).split(':')[0]}"
+                    if r_tag not in known_motifs:
+                        known_motifs.add(r_tag)
+                        newly_discovered_motifs.append(r_tag)
+                # Also extract real symbol names from data_flow edges as lookup candidates
+                for rel in s3.get("higher_relations", []):
+                    r_str = str(rel.get("relation", ""))
+                    if r_str.startswith("data_flow:"):
+                        sym = r_str.split(":", 1)[1]
+                        if sym and sym not in known_vocab and sym not in unknown_terms:
+                            unknown_terms.append(sym)
+            elif modality == "hangul":
+                for u in s3.get("ordered_units", []):
+                    w = str(u.get("eojeol", "")).strip(".,:;()[]\"'`*#<>")
+                    if len(w) >= 2 and w not in known_vocab and w not in unknown_terms:
+                        unknown_terms.append(w)
+                for rel in s3.get("higher_relations", []):
+                    r_tag = f"ko:{rel.get('relational_role')}"
+                    if r_tag not in known_motifs:
+                        known_motifs.add(r_tag)
+                        newly_discovered_motifs.append(r_tag)
+            else:
+                for u in s3.get("ordered_units", []):
+                    w = str(u.get("ordered_sequence", "")).strip(".,:;()[]\"'`")
+                    if len(w) >= 3 and w not in known_vocab and w not in unknown_terms:
+                        unknown_terms.append(w)
+                for rel in s3.get("higher_relations", []):
+                    r_tag = f"en:{rel.get('relational_role')}"
+                    if r_tag not in known_motifs:
+                        known_motifs.add(r_tag)
+                        newly_discovered_motifs.append(r_tag)
+            observed_chunks.append({
+                "tier2_count": len(s3.get("ordered_units", [])),
+                "tier3_count": len(s3.get("higher_relations", [])),
+            })
+
+        # Active lookup with EXACT-FIRST + boundary/domain coherence guard
+        # (eliminates false substring matches like '기판'->'자기판단기준', '네이티브'->'네이티브 아메리칸', 'Expr'->'creative_expression.py'!)
+        import re as _re
+        resolved_db = Path(db_path) if db_path else Path("data/open_sandbox/elysia_concept_rotors.db")
+        lookup_budget = unknown_terms[:16]
+        def _is_clean_match(stem_q: str, cand_id: str, cand_kind: str) -> bool:
+            c_low = cand_id.lower()
+            s_low = stem_q.lower()
+            if c_low == s_low:
+                return True
+            if modality in ("python_code", "universal_structure"):
+                # Code terms must match as whole identifiers/symbols, never buried inside another word!
+                return bool(_re.search(rf"(?<![A-Za-z0-9_]){_re.escape(s_low)}(?![A-Za-z0-9_])", c_low)) and cand_kind in (
+                    "source_code", "code_symbol", "mechanism_rotor", "cross_boundary_ast_code", "method_anatomy_root",
+                )
+            # For Hangul/English prose, reject unrelated proper-noun/substring collisions inside long words!
+            if cand_kind == "open_kb:ko_wikipedia" and c_low != s_low:
+                return False
+            tail = cand_id.split(":", 1)[-1] if ":" in cand_id else cand_id
+            if tail.lower() == s_low:
+                return True
+            # Require whole-token/delimiter boundary match on the tail
+            return bool(_re.search(rf"(?<![가-힣A-Za-z0-9_]){_re.escape(s_low)}(?![가-힣A-Za-z0-9_])", tail.lower()))
+
+        if resolved_db.exists() and lookup_budget:
+            with _closing(_sql.connect(str(resolved_db), timeout=15.0)) as conn:
+                for term in lookup_budget:
+                    stem = term
+                    if modality == "hangul" and len(term) >= 3 and term[-1] in "이가은는을를에의도로와과만도":
+                        stem = term[:-1]
+                    # 1) Exact match first!
+                    row = conn.execute(
+                        "SELECT concept_id, kind, substr(payload_json, 1, 200) FROM concept_rotors WHERE concept_id = ? LIMIT 1",
+                        (stem,),
+                    ).fetchone()
+                    if row is None:
+                        cands = conn.execute(
+                            "SELECT concept_id, kind, substr(payload_json, 1, 200) FROM concept_rotors WHERE concept_id LIKE ? LIMIT 24",
+                            (f"%{stem}%",),
+                        ).fetchall()
+                        for cand in cands:
+                            if _is_clean_match(stem, str(cand[0]), str(cand[1])):
+                                row = cand
+                                break
+                    if row is None and modality != "python_code":
+                        trows = conn.execute(
+                            "SELECT subject, relation, object, predicate FROM absorbed_causal_triples WHERE subject = ? OR object = ? LIMIT 4",
+                            (stem, stem),
+                        ).fetchall()
+                        if trows:
+                            trow = trows[0]
+                            def_str = f"{trow[0]} {trow[1]} {trow[2]} {trow[3]}"
+                            re_obs = SensorimotorUnitIsomorphismEngine.observe_3tier_compositional_structure(def_str, "hangul")
+                            resolved_by_lookup.append({
+                                "unknown_term": term,
+                                "source_table": "absorbed_causal_triples",
+                                "retrieved_context": def_str[:120],
+                                "reobserved_tier3_count": len(re_obs.get("higher_relations", [])),
+                            })
+                            known_vocab.add(term)
+                            newly_absorbed_vocab.append(term)
+                            unresolved_prev.discard(term)
+                            continue
+                    if row is not None:
+                        resolved_by_lookup.append({
+                            "unknown_term": term,
+                            "source_table": "concept_rotors",
+                            "matched_id": str(row[0]),
+                            "matched_kind": str(row[1]),
+                        })
+                        known_vocab.add(term)
+                        newly_absorbed_vocab.append(term)
+                        unresolved_prev.discard(term)
+                    else:
+                        still_unresolved.append(term)
+                        unresolved_prev.add(term)
+
+        # Self-selected next curiosity target from REAL unresolved gap (NOT hardcoded!)
+        next_curiosity_target = still_unresolved[0] if still_unresolved else (sorted(unresolved_prev)[0] if unresolved_prev else None)
+
+        # Persist grown structural memory across modalities!
+        mem["learned_vocabulary"] = sorted(known_vocab)[:512]
+        mem["learned_structural_motifs"] = sorted(known_motifs)[:128]
+        mem["unresolved_unknowns"] = sorted(unresolved_prev)[:128]
+        mem["reading_runs_completed"] = int(mem.get("reading_runs_completed", 0)) + 1
+        mem["last_read_target"] = str(tp.as_posix())
+        mem_file.parent.mkdir(parents=True, exist_ok=True)
+        mem_file.write_text(json.dumps(mem, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        return {
+            "status": "ok",
+            "target_path": str(tp.as_posix()),
+            "modality": modality,
+            "chunks_observed": len(observed_chunks),
+            "unknown_terms_detected": len(unknown_terms),
+            "lookup_attempted": len(lookup_budget),
+            "resolved_by_active_lookup": len(resolved_by_lookup),
+            "unresolved_unknowns_count": len(still_unresolved),
+            "newly_absorbed_vocab_sample": newly_absorbed_vocab[:10],
+            "resolved_lookup_sample": resolved_by_lookup[:5],
+            "unresolved_sample": still_unresolved[:8],
+            "next_curiosity_target": next_curiosity_target,
+            "new_structural_motifs_discovered": newly_discovered_motifs,
+            "known_vocab_total": len(known_vocab),
+            "known_structural_motifs_total": len(known_motifs),
+            "reading_runs_completed": mem["reading_runs_completed"],
+            "memory_persisted_to": str(mem_file),
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+
+    @classmethod
+    def discover_rotation_projection_relation(
+        cls,
+        memory_path: Optional[Path] = None,
+        n_frames: int = 48,
+        mode: str = "ccw",
+    ) -> Dict[str, Any]:
+        """
+        공식 이름('sin', 'cos', 각도 θ)을 관측기에 주지 않고,
+        실제 움직이는 원시 픽셀 프레임(H×W×3)만 `observe_3tier_compositional_structure`로 추적해:
+          1) 수평 x(t) · 수직 y(t)의 지배 주기(FFT)
+          2) x(t)와 y(t) 사이의 위상차(ccw vs cw 부호 반전!)
+          3) 중심 거리 반지름 보존 여부(원 운동 vs 직선 왕복 대조)
+        를 스스로 도출해 공유 영속 메모리(`elysia_sensorimotor_state.json`)에 기록.
+        """
+        import cv2 as _cv
+        from L1_causal_core.sensory_lenses.modal_lenses import SensorimotorUnitIsomorphismEngine
+
+        t0 = time.perf_counter()
+        H, W = 192, 192
+        cx0, cy0 = W // 2, H // 2
+        radius_px = 58
+        base = np.zeros((H, W, 3), dtype=np.uint8)
+        _cv.circle(base, (cx0 + radius_px, cy0), 10, (240, 240, 240), -1)
+
+        # Render raw pixel frames WITHOUT exposing angle/sin/cos to the observer below
+        frames: List[np.ndarray] = []
+        if mode in ("ccw", "cw"):
+            sign = -1.0 if mode == "ccw" else 1.0  # image y points downward
+            deg_step = 360.0 / float(n_frames)
+            for k in range(n_frames):
+                M = _cv.getRotationMatrix2D((cx0, cy0), sign * k * deg_step, 1.0)
+                frames.append(_cv.warpAffine(base, M, (W, H)))
+        else:
+            # Non-circular linear horizontal-only control
+            for k in range(n_frames):
+                shift = int(round(radius_px * math.cos(2.0 * math.pi * k / float(n_frames))))
+                M = np.float32([[1, 0, shift - radius_px], [0, 1, 0]])
+                frames.append(_cv.warpAffine(base, M, (W, H)))
+
+        # OBSERVER ZONE: sees ONLY raw uint8 BGR pixel frames via 3-tier structural observer!
+        xs: List[float] = []
+        ys: List[float] = []
+        for fr in frames:
+            obs = SensorimotorUnitIsomorphismEngine.observe_3tier_compositional_structure(fr, "visual_rgb")
+            regs = obs.get("ordered_units", [])
+            if not regs:
+                continue
+            # Use the largest enclosed boundary region centroid (raw pixels only!)
+            cxy = regs[0]["center_xy"]
+            xs.append(float(cxy[0]))
+            ys.append(float(cxy[1]))
+
+        if len(xs) < 12:
+            return {"status": "insufficient_observed_frames", "observed": len(xs)}
+
+        xa = np.array(xs, dtype=np.float64)
+        ya = np.array(ys, dtype=np.float64)
+        xm = xa - float(np.mean(xa))
+        ym = ya - float(np.mean(ya))
+        x_amp = float(np.std(xm))
+        y_amp = float(np.std(ym))
+
+        # Radial invariance from observed center (xm, ym)
+        r_obs = np.hypot(xm, ym)
+        r_mean = float(np.mean(r_obs))
+        r_cv = float(np.std(r_obs) / max(r_mean, 1e-6))
+
+        # Spectral period & phase lag between horizontal x(t) and vertical y(t)
+        fx = np.fft.rfft(xm)
+        fy = np.fft.rfft(ym)
+        dom_bin = int(np.argmax(np.abs(fx[1:]))) + 1
+        dom_bin_y = int(np.argmax(np.abs(fy[1:]))) + 1 if y_amp > 1e-3 else -1
+        same_period = bool(y_amp > 1e-3 and dom_bin == dom_bin_y)
+        phase_diff_deg = None
+        if same_period:
+            ang_x = np.angle(fx[dom_bin])
+            ang_y = np.angle(fy[dom_bin])
+            diff_rad = math.atan2(math.sin(ang_y - ang_x), math.cos(ang_y - ang_x))
+            phase_diff_deg = round(math.degrees(diff_rad), 2)
+
+        is_orthogonal_circle_pair = bool(
+            same_period
+            and phase_diff_deg is not None
+            and abs(abs(phase_diff_deg) - 90.0) <= 5.0
+            and r_cv <= 0.05
+        )
+        discovered_rel = {
+            "mode_tested": mode,
+            "frames_observed": len(xs),
+            "dominant_cycles_x": dom_bin,
+            "dominant_cycles_y": dom_bin_y,
+            "same_period": same_period,
+            "x_to_y_phase_lag_deg": phase_diff_deg,
+            "radial_coeff_of_variation": round(r_cv, 5),
+            "orthogonal_pair_radius_invariant": is_orthogonal_circle_pair,
+            "discovered_relation_summary": (
+                "two_orthogonal_projections_quarter_cycle_apart_constant_radius"
+                if is_orthogonal_circle_pair
+                else "non_circular_or_1d_projection"
+            ),
+        }
+
+        mem_file = Path(memory_path) if memory_path is not None else Path("data/open_sandbox/elysia_sensorimotor_state.json")
+        mem: Dict[str, Any] = {}
+        if mem_file.exists():
+            try:
+                mem = json.loads(mem_file.read_text(encoding="utf-8"))
+            except Exception:
+                mem = {}
+        invs = list(mem.get("discovered_physical_invariants") or [])
+        invs = [iv for iv in invs if iv.get("mode_tested") != mode]
+        invs.append(discovered_rel)
+        mem["discovered_physical_invariants"] = invs
+        mem_file.parent.mkdir(parents=True, exist_ok=True)
+        mem_file.write_text(json.dumps(mem, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        return {
+            "status": "ok",
+            **discovered_rel,
+            "memory_persisted_to": str(mem_file),
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }
 
     @classmethod

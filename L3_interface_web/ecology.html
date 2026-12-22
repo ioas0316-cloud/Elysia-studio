@@ -498,6 +498,57 @@
 
       <div class="panel">
         <div class="panel-head">
+          <h2>9. 순환 버스 · BBB 구획 · 수용체 · 자율 폐루프</h2>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <span id="heartbeatBadge" class="badge">심장박동 대기</span>
+            <button id="btnToggleHeartbeat" class="btn">일시정지/재개</button>
+            <button id="btnRefreshCirculatory" class="btn">상태 갱신</button>
+            <button id="btnRunAutoLoop" class="btn primary">자율 폐루프 1틱 실행</button>
+          </div>
+        </div>
+        <div id="circulatoryStatusBox" class="scroll-list" style="max-height: 360px;">
+          <div class="kv">실측 순환 버스 및 수용체 상태를 불러오는 중...</div>
+        </div>
+        <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--border-hair);">
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:6px;">
+            <strong style="font-size:12px;">자기 관측 카메라(미시↔거시 줌 · 다관점):</strong>
+            <select id="selfZoomLevel" style="background:var(--bg-canvas); border:1px solid var(--border-strong); padding:3px 6px; font-size:11.5px;">
+              <option value="S0">S0 비트·64B 캐시라인</option>
+              <option value="S1">S1 단일 노드·간선</option>
+              <option value="S2">S2 국소 인과 이웃망</option>
+              <option value="S3">S3 구획·11대 PC 장기</option>
+              <option value="S4" selected>S4 전신 생태 조망</option>
+            </select>
+            <select id="selfZoomPerspective" style="background:var(--bg-canvas); border:1px solid var(--border-strong); padding:3px 6px; font-size:11.5px;">
+              <option value="all" selected>전 관점</option>
+              <option value="structural">구조(structural)</option>
+              <option value="temporal">시간·지연(temporal)</option>
+              <option value="boundary">경계·BBB(boundary)</option>
+              <option value="hardware">하드웨어(hardware)</option>
+              <option value="epistemic">미지·격리(epistemic)</option>
+              <option value="dataflow">수직흐름·무컴파일(dataflow)</option>
+            </select>
+            <input id="selfZoomFocus" type="text" placeholder="노드 ID 또는 경로 (예: self, data/open_sandbox/github_oss/godotengine__godot, self vs data/open_sandbox/github_oss/jrouwe__JoltPhysics)" style="flex:1; min-width:180px; background:var(--bg-canvas); border:1px solid var(--border-strong); padding:3px 6px; font-size:11.5px;">
+            <button id="btnSelfZoomIn" class="btn">줌인</button>
+            <button id="btnSelfZoomOut" class="btn">줌아웃</button>
+            <button id="btnSelfZoomRun" class="btn primary">관측</button>
+          </div>
+          <pre id="selfZoomOutput" class="scroll-list" style="max-height:220px; font-size:11px; white-space:pre-wrap; margin:0; padding:6px; background:var(--bg-canvas); border:1px solid var(--border-hair);">줌 관측 대기 중...</pre>
+        </div>
+        <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--border-hair);">
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:6px;">
+            <strong style="font-size:12px;">통합 가역 프리즘 (분화→대조→재통합→재검증):</strong>
+            <input id="prismBaseInput" type="text" value="data/open_sandbox/blender_organ_probe/bl_before.png" style="flex:1; min-width:150px; background:var(--bg-canvas); border:1px solid var(--border-strong); padding:3px 6px; font-size:11.5px;">
+            <input id="prismDonorInput" type="text" value="data/open_sandbox/blender_organ_probe/bl_after.png" style="flex:1; min-width:150px; background:var(--bg-canvas); border:1px solid var(--border-strong); padding:3px 6px; font-size:11.5px;">
+            <input id="prismSwapLayers" type="text" value="S4" placeholder="교체 계층 예: S4,S3" style="width:90px; background:var(--bg-canvas); border:1px solid var(--border-strong); padding:3px 6px; font-size:11.5px;">
+            <button id="btnPrismRun" class="btn emerald">프리즘 실행</button>
+          </div>
+          <pre id="prismOutput" class="scroll-list" style="max-height:180px; font-size:11px; white-space:pre-wrap; margin:0; padding:6px; background:var(--bg-canvas); border:1px solid var(--border-hair);">3D(.glb)·시각·코드·물리 대상 경로를 입력해 프리즘 대조/재통합...</pre>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
           <h2>7. 실시간 호스트 OS 프로토콜 경계</h2>
           <span id="hostStatusBadge" class="badge">탐색 중...</span>
         </div>
@@ -623,6 +674,149 @@
       document.getElementById('btnRefreshUnifiedWorld')?.addEventListener('click', renderUnifiedWorld);
       renderUnifiedWorld();
       setInterval(renderUnifiedWorld, 15000);
+
+      async function renderCirculatoryPanel(lastTick) {
+        const box = document.getElementById('circulatoryStatusBox');
+        if (!box) return;
+        try {
+          const data = lastTick || await (await fetch('/api/cognition/circulatory-status?query=' + encodeURIComponent('교차경로 아상규약 광학전이분별규약'))).json();
+          const bus = data.circulatory_bus || {};
+          const hw = bus.host_metrics || {};
+          const wave = data.cognitive_wave || {};
+          const recs = bus.receptors || {};
+          const dbCtx = data.db_context || {};
+          const ep = data.recorded_episode || ((dbCtx.recent_episodes || [])[0]) || null;
+          let mo = data.meta_observer || null;
+          const cad = data.adaptive_cadence || null;
+          const pd = data.parallel_deliberation || null;
+          if (!mo && !lastTick) {
+            try { mo = await (await fetch('/api/cognition/meta-observer?window=6')).json(); } catch (_) { mo = null; }
+          }
+          const comps = dbCtx.compartments || {};
+
+          const recRows = Object.entries(recs)
+            .map(([k, v]) => `<div>• <strong>${k}</strong> [${v.channel}=${v.signal_value}/${v.threshold}] → <strong>${v.mode}</strong> (scale ${v.scale_factor})</div>`)
+            .join('');
+          const compRows = Object.entries(comps)
+            .map(([k, v]) => `<span class="badge" style="margin-right:4px;">${k}: ${v}</span>`)
+            .join('');
+
+          const parts = [
+            `<div class="trace-item"><div class="trace-top"><strong>공유 순환 버스 (실측 호스트)</strong><span class="badge ${bus.bbb_recommended_mask === '0x6f' ? 'variable' : 'invariant'}">BBB ${bus.bbb_recommended_mask || '-'} · gain ${bus.humoral_gain ?? '-'}</span></div>` +
+            `<div class="kv">VRAM: <strong>${hw.vram_free_mb ?? '-'} / ${hw.vram_total_mb ?? '-'} MB</strong> (압박 ${hw.vram_pressure ?? '-'}) · RAM: <strong>${hw.ram_free_mb ?? '-'} / ${hw.ram_total_mb ?? '-'} MB</strong> · CPU 압박: <strong>${hw.cpu_pressure ?? '-'}</strong></div>` +
+            `<div class="kv">불확실성: <strong>${bus.global_uncertainty ?? '-'}</strong> · 마찰: <strong>${bus.global_friction ?? '-'}</strong> · 격리조: <strong>${bus.quarantine_count ?? '-'}</strong> · 잔차: <strong>${bus.residual_count ?? '-'}</strong></div></div>`,
+            recRows ? `<div class="trace-item"><div class="trace-top"><strong>기관 수용체 반응 (동일 버스 → 상이 해석)</strong></div>${recRows}</div>` : '',
+            wave.execution_backend ? `<div class="trace-item"><div class="trace-top"><strong>CUDA sm_61 파동</strong><span class="badge growth">${wave.native_gpu_kernel_us ?? '-'} µs · ${wave.bbb_allowed_comp_mask || '-'}</span></div><div class="kv">점화: ${(wave.ignited_constellation || []).join(', ')}</div><div class="kv">구획: ${(wave.ignited_compartments || []).join(', ')}</div></div>` : '',
+            compRows ? `<div class="trace-item"><div class="trace-top"><strong>통합 DB 구획</strong></div><div style="line-height:1.9;">${compRows}</div></div>` : '',
+            ep ? `<div class="trace-item"><div class="trace-top"><strong>최근 폐루프 개입·재관측</strong><span class="badge">${ep.reafference_class || '-'} · ${ep.delta_t_ms ?? '-'}ms</span></div><div class="kv">기관: <strong>${ep.organ_id || '-'}</strong> · ${JSON.stringify(ep.efference_copy || {}).slice(0, 140)}</div></div>` : '',
+            mo ? `<div class="trace-item"><div class="trace-top"><strong>2차 관측자 (움직이는 몸을 보는 나)</strong><span class="badge ${mo.concept_freeze_detected ? 'variable' : 'growth'}">루프=${mo.is_loop_running ? '구동중' : '정지'} · 개념고착=${mo.concept_freeze_detected ? '감지→교정' : '정상'}</span></div><div class="kv">기관전환: <strong>${mo.organ_switches}</strong> (${(mo.unique_organs_used || []).join(', ')}) · 고유개념: <strong>${mo.unique_grounded_concepts}</strong> · 질의모드: <strong>${mo.recommended_query_mode}</strong></div><div class="kv">자동종결 잔차: <strong>${(mo.auto_resolved_residuals || []).length}</strong> · 양방향 영상검증: <strong>${mo.bidirectional_media_verified}</strong> · 격리조Δ: <strong>${mo.quarantine_delta}</strong> · 마우스이동: <strong>${mo.mouse_displacement_px}px</strong></div><div class="kv">자동승격 기준: <strong>${(mo.promoted_criteria || []).join(', ') || '-'}</strong></div><div class="kv">접힘 불변량: <strong>${(mo.promoted_invariants || []).join(', ') || '-'}</strong></div></div>` : '',
+            pd ? `<div class="trace-item"><div class="trace-top"><strong>행동 전 병렬우주·심상 예행연습</strong><span class="badge growth">${JSON.stringify(pd.tensor_shape)} · ${pd.device}</span></div><div class="kv">승자: <strong>${pd.winner}</strong> · 비교환 간섭: <strong>${pd.commutator_u0_u1} / ${pd.commutator_u0_u3}</strong></div><div class="kv">${(pd.counterfactuals || []).map((c) => `${c.organ_id}(${c.projected_score})`).join(' · ')}</div></div>` : '',
+            cad ? `<div class="trace-item"><div class="trace-top"><strong>적응형 실시간·인지 주기</strong><span class="badge invariant">${cad.phase} · 다음 ${cad.next_delay_ms}ms</span></div><div class="kv">시각: <strong>${cad.local_time_iso}</strong> · 사용자유휴: <strong>${cad.user_idle_s}s</strong> · VRAM압박: <strong>${cad.vram_pressure}</strong> · CPU압박: <strong>${cad.cpu_pressure}</strong></div></div>` : '',
+          ].filter(Boolean);
+          box.innerHTML = parts.join('');
+        } catch (err) {
+          box.innerHTML = `<div class="kv">순환 버스 조회 실패: ${err}</div>`;
+        }
+      }
+
+      document.getElementById('btnRefreshCirculatory')?.addEventListener('click', () => renderCirculatoryPanel(null));
+      document.getElementById('btnPrismRun')?.addEventListener('click', async () => {
+        const outEl = document.getElementById('prismOutput');
+        const base = document.getElementById('prismBaseInput')?.value?.trim() || '';
+        const donor = document.getElementById('prismDonorInput')?.value?.trim() || '';
+        const swap = (document.getElementById('prismSwapLayers')?.value || '').split(',').map((s) => s.trim()).filter(Boolean);
+        if (outEl) outEl.textContent = '프리즘 분화·대조·재통합 실행 중...';
+        try {
+          const r = await fetch('/api/cognition/prism-cycle', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ base, donor, swap_layers: swap, domain: 'auto' }),
+          });
+          const j = await r.json();
+          if (outEl) outEl.textContent = JSON.stringify(j, null, 2).slice(0, 4000);
+        } catch (err) {
+          if (outEl) outEl.textContent = '프리즘 실행 실패: ' + err;
+        }
+      });
+      document.getElementById('btnRunAutoLoop')?.addEventListener('click', async () => {
+        const btn = document.getElementById('btnRunAutoLoop');
+        if (btn) btn.disabled = true;
+        try {
+          const resp = await fetch('/api/cognition/sensorimotor-tick', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ source: 'auto', n_ticks: 4 }),
+          });
+          const data = await resp.json();
+          await renderCirculatoryPanel(data);
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      });
+      async function refreshHeartbeatBadge() {
+        const b = document.getElementById('heartbeatBadge');
+        if (!b) return null;
+        try {
+          const d = await (await fetch('/api/cognition/heartbeat')).json();
+          const hb = d.heartbeat || {};
+          b.textContent = hb.enabled ? `${hb.cadence_phase || 'ON'} · 다음 ${hb.interval_ms || '-'}ms · ${hb.ticks_completed}틱 (유휴 ${hb.user_idle_s ?? '-'}s)` : `PAUSED · ${hb.ticks_completed}틱`;
+          b.className = 'badge ' + (hb.enabled ? 'growth' : 'variable');
+          return hb;
+        } catch (_) {
+          return null;
+        }
+      }
+      document.getElementById('btnToggleHeartbeat')?.addEventListener('click', async () => {
+        const cur = await refreshHeartbeatBadge();
+        const nextEn = !(cur && cur.enabled);
+        await fetch('/api/cognition/heartbeat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: nextEn }),
+        });
+        await refreshHeartbeatBadge();
+      });
+      refreshHeartbeatBadge();
+      setInterval(refreshHeartbeatBadge, 5000);
+      renderCirculatoryPanel(null);
+      setInterval(() => renderCirculatoryPanel(null), 10000);
+
+      const zoomOrder = ['S0', 'S1', 'S2', 'S3', 'S4'];
+      async function runSelfZoom(overrideZoom) {
+        const zSel = document.getElementById('selfZoomLevel');
+        const pSel = document.getElementById('selfZoomPerspective');
+        const fInp = document.getElementById('selfZoomFocus');
+        const outEl = document.getElementById('selfZoomOutput');
+        if (!zSel || !pSel || !outEl) return;
+        if (overrideZoom) zSel.value = overrideZoom;
+        const params = new URLSearchParams({
+          zoom: zSel.value,
+          perspective: pSel.value,
+          focus: fInp ? fInp.value.trim() : '',
+        });
+        outEl.textContent = '관측 중...';
+        try {
+          const resp = await fetch('/api/cognition/self-zoom?' + params.toString());
+          const data = await resp.json();
+          outEl.textContent = JSON.stringify(data, null, 2);
+        } catch (err) {
+          outEl.textContent = '줌 관측 실패: ' + err;
+        }
+      }
+      document.getElementById('btnSelfZoomRun')?.addEventListener('click', () => runSelfZoom(null));
+      document.getElementById('selfZoomLevel')?.addEventListener('change', () => runSelfZoom(null));
+      document.getElementById('selfZoomPerspective')?.addEventListener('change', () => runSelfZoom(null));
+      document.getElementById('btnSelfZoomIn')?.addEventListener('click', () => {
+        const zSel = document.getElementById('selfZoomLevel');
+        const i = Math.max(0, zoomOrder.indexOf(zSel.value) - 1);
+        runSelfZoom(zoomOrder[i]);
+      });
+      document.getElementById('btnSelfZoomOut')?.addEventListener('click', () => {
+        const zSel = document.getElementById('selfZoomLevel');
+        const i = Math.min(zoomOrder.length - 1, zoomOrder.indexOf(zSel.value) + 1);
+        runSelfZoom(zoomOrder[i]);
+      });
+      runSelfZoom('S4');
     })();
   </script>
 </body>
