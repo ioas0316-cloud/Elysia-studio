@@ -18,8 +18,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import sys
+import threading
+import time
 import traceback
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 THIS_DIR = Path(__file__).resolve().parent
 L1_ROOT = THIS_DIR.parents[1]
@@ -52,6 +54,120 @@ _DEFAULT_DB_PATH = _WS_ROOT / "data" / "open_sandbox" / "elysia_concept_rotors.d
 _WARM_FABRIC = None
 _TICK_COUNTER = 0
 
+# === ASYNCHRONOUS MULTI-TIMESCALE ORGAN BUS (docs/07) ===
+# Fast sensory/spinal-reflex thread runs independently of slow central cortex ticks!
+_ORGAN_GPU_LOCK = threading.Lock()
+_NERVE_LOCK = threading.Lock()
+_FAST_STOP_EVENT = threading.Event()
+_FAST_ORGAN_THREAD: Optional[threading.Thread] = None
+_FAST_TICK_COUNT = 0
+_FAST_INTERVAL_MS = 450
+_FAST_VIDEO_PATH: Optional[str] = None
+_LATEST_NERVE_PACKET: Optional[Dict[str, Any]] = None
+_EFFERENT_DIRECTIVE: Dict[str, Any] = {"attention_video_path": None, "requested_focus": "default_stream"}
+
+# === INDEPENDENT AUDITORY-VASCULAR ORGAN THREAD (tau_mid, docs/07) ===
+_VASC_LOCK = threading.Lock()
+_VASC_STOP_EVENT = threading.Event()
+_VASC_THREAD: Optional[threading.Thread] = None
+_VASC_TICK_COUNT = 0
+_VASC_INTERVAL_MS = 1200
+_LATEST_AUDITORY_VASCULAR: Optional[Dict[str, Any]] = None
+
+
+def _run_auditory_vascular_loop() -> None:
+    global _VASC_TICK_COUNT, _LATEST_AUDITORY_VASCULAR
+    default_vp = str(_WS_ROOT / "data/open_sandbox/youtube_multimodal/nature_env/forest_river_clip.mp4")
+    while not _VASC_STOP_EVENT.is_set():
+        t_start = time.perf_counter()
+        try:
+            fab = _get_warm_fabric()
+            with _NERVE_LOCK:
+                vp = str(_EFFERENT_DIRECTIVE.get("attention_video_path") or _FAST_VIDEO_PATH or default_vp)
+            vpkt = fab.digest_auditory_vascular_packet(video_path=vp)
+            with _VASC_LOCK:
+                _VASC_TICK_COUNT += 1
+                vpkt["vascular_tick_count"] = _VASC_TICK_COUNT
+                _LATEST_AUDITORY_VASCULAR = vpkt
+        except Exception as _exc:
+            with _VASC_LOCK:
+                _LATEST_AUDITORY_VASCULAR = {"schema": "AuditoryVascularPacket.v1", "status": "error", "error": str(_exc), "timestamp": time.time()}
+        elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+        _VASC_STOP_EVENT.wait(timeout=max(0.1, (_VASC_INTERVAL_MS - elapsed_ms) / 1000.0))
+
+
+def _start_auditory_vascular_loop(interval_ms: int = 1200) -> Dict[str, Any]:
+    global _VASC_THREAD, _VASC_INTERVAL_MS
+    _VASC_INTERVAL_MS = max(400, int(interval_ms))
+    if _VASC_THREAD is not None and _VASC_THREAD.is_alive():
+        return {"status": "already_running", "interval_ms": _VASC_INTERVAL_MS, "vascular_tick_count": _VASC_TICK_COUNT}
+    _VASC_STOP_EVENT.clear()
+    _VASC_THREAD = threading.Thread(target=_run_auditory_vascular_loop, name="elysia_auditory_vascular_loop", daemon=True)
+    _VASC_THREAD.start()
+    return {"status": "started", "interval_ms": _VASC_INTERVAL_MS}
+
+
+def _stop_auditory_vascular_loop() -> Dict[str, Any]:
+    global _VASC_THREAD
+    _VASC_STOP_EVENT.set()
+    th = _VASC_THREAD
+    if th is not None and th.is_alive():
+        th.join(timeout=5.0)
+    _VASC_THREAD = None
+    return {"status": "stopped", "vascular_tick_count": _VASC_TICK_COUNT}
+
+
+def _run_fast_organ_loop() -> None:
+    global _FAST_TICK_COUNT, _LATEST_NERVE_PACKET
+    default_vp = str(_WS_ROOT / "data/open_sandbox/youtube_multimodal/nature_env/forest_river_clip.mp4")
+    while not _FAST_STOP_EVENT.is_set():
+        t_start = time.perf_counter()
+        try:
+            fab = _get_warm_fabric()
+            with _NERVE_LOCK:
+                eff = dict(_EFFERENT_DIRECTIVE)
+                vp = str(eff.get("attention_video_path") or _FAST_VIDEO_PATH or default_vp)
+            with _VASC_LOCK:
+                av_pkt = dict(_LATEST_AUDITORY_VASCULAR) if isinstance(_LATEST_AUDITORY_VASCULAR, dict) else None
+            with _ORGAN_GPU_LOCK:
+                pkt = fab.digest_fast_organs_to_nerve_tract(
+                    video_path=vp, grid=(3, 3), efferent_directive=eff,
+                    auditory_vascular_packet=av_pkt, persist_to_db=True,
+                )
+            with _NERVE_LOCK:
+                _FAST_TICK_COUNT += 1
+                pkt["fast_tick_count"] = _FAST_TICK_COUNT
+                _LATEST_NERVE_PACKET = pkt
+        except Exception as _exc:
+            with _NERVE_LOCK:
+                _LATEST_NERVE_PACKET = {"schema": "OrganNervePacket.v1", "status": "fast_loop_error", "error": str(_exc), "timestamp": time.time()}
+        elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+        wait_s = max(0.05, (_FAST_INTERVAL_MS - elapsed_ms) / 1000.0)
+        _FAST_STOP_EVENT.wait(timeout=wait_s)
+
+
+def _start_fast_organ_loop(interval_ms: int = 450, video_path: Optional[str] = None) -> Dict[str, Any]:
+    global _FAST_ORGAN_THREAD, _FAST_INTERVAL_MS, _FAST_VIDEO_PATH
+    _FAST_INTERVAL_MS = max(120, int(interval_ms))
+    if video_path:
+        _FAST_VIDEO_PATH = str(video_path)
+    if _FAST_ORGAN_THREAD is not None and _FAST_ORGAN_THREAD.is_alive():
+        return {"status": "already_running", "interval_ms": _FAST_INTERVAL_MS, "fast_tick_count": _FAST_TICK_COUNT}
+    _FAST_STOP_EVENT.clear()
+    _FAST_ORGAN_THREAD = threading.Thread(target=_run_fast_organ_loop, name="elysia_fast_organ_reflex", daemon=True)
+    _FAST_ORGAN_THREAD.start()
+    return {"status": "started", "interval_ms": _FAST_INTERVAL_MS, "video_path": _FAST_VIDEO_PATH}
+
+
+def _stop_fast_organ_loop() -> Dict[str, Any]:
+    global _FAST_ORGAN_THREAD
+    _FAST_STOP_EVENT.set()
+    th = _FAST_ORGAN_THREAD
+    if th is not None and th.is_alive():
+        th.join(timeout=5.0)
+    _FAST_ORGAN_THREAD = None
+    return {"status": "stopped", "fast_tick_count": _FAST_TICK_COUNT}
+
 
 def _get_warm_fabric():
     global _WARM_FABRIC
@@ -61,6 +177,7 @@ def _get_warm_fabric():
         from L1_causal_core.memory_vmem.vmem_and_web import BinaryScaleNeuralFabric
         _WARM_FABRIC = BinaryScaleNeuralFabric(_WS_ROOT, str(_DEFAULT_DB_PATH))
         _WARM_FABRIC.ensure_biological_compartment_schema()
+        _WARM_FABRIC.ensure_layer_purpose_charter()
     return _WARM_FABRIC
 
 
@@ -162,17 +279,6 @@ def handle_action(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
             label=payload.get("label"),
             persist_to_db=bool(payload.get("persist_to_db", True)),
         )
-    if action == "prism_cycle":
-        fab = _get_warm_fabric()
-        return fab.run_universal_prism_cycle(
-            base=payload.get("base"),
-            donor=payload.get("donor"),
-            swap_layers=payload.get("swap_layers"),
-            domain=str(payload.get("domain") or "auto"),
-            base_frame_idx=int(payload.get("base_frame_idx") or 0),
-            donor_frame_idx=int(payload.get("donor_frame_idx") or 0),
-            save_visual_path=payload.get("save_visual_path"),
-        )
     if action == "ground_parts":
         fab = _get_warm_fabric()
         g = payload.get("grid") or [3, 3]
@@ -183,38 +289,117 @@ def handle_action(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
             frame_b=int(payload.get("frame_b") or 10),
             persist_to_db=bool(payload.get("persist_to_db", True)),
         )
-    if action == "change_plan":
-        fab = _get_warm_fabric()
-        return fab.derive_change_plan_from_neural_diff(
-            current_target=payload.get("current"),
-            goal_or_observed=payload.get("goal"),
-            frame_a=int(payload.get("frame_a") or 0),
-            frame_b=int(payload.get("frame_b") or 0),
-            persist_to_db=bool(payload.get("persist_to_db", True)),
-        )
-    if action == "plasticity_step":
-        fab = _get_warm_fabric()
-        return fab.run_neural_contingency_plasticity_step(
-            base=payload.get("base"),
-            goal=payload.get("goal"),
-            domain=str(payload.get("domain") or "auto"),
-            explore=bool(payload.get("explore", True)),
-            lr=float(payload.get("lr") or 0.45),
-            reset_synapses=bool(payload.get("reset_synapses", False)),
-            persist_to_db=bool(payload.get("persist_to_db", True)),
-        )
-    if action == "r3_self_correct":
-        fab = _get_warm_fabric()
-        return fab.observe_and_self_correct_r3(
-            train_base=payload.get("train_base"),
-            train_goal=payload.get("train_goal"),
-            cross_base=payload.get("cross_base"),
-            domain=str(payload.get("domain") or "auto"),
-            lr=float(payload.get("lr") or 0.6),
-            persist_to_db=bool(payload.get("persist_to_db", True)),
-        )
     if action == "existing_neural_state":
-        return _get_warm_fabric().load_existing_gpu_and_r3_state()
+        with _ORGAN_GPU_LOCK:
+            return _get_warm_fabric().load_existing_gpu_and_r3_state()
+    if action == "start_fast_organ_loop":
+        r_fast = _start_fast_organ_loop(
+            interval_ms=int(payload.get("interval_ms") or 450),
+            video_path=payload.get("video_path"),
+        )
+        r_vasc = _start_auditory_vascular_loop(interval_ms=int(payload.get("vascular_interval_ms") or 1200)) if payload.get("with_auditory_vascular", True) else None
+        return {**r_fast, "auditory_vascular": r_vasc}
+    if action == "stop_fast_organ_loop":
+        r_f = _stop_fast_organ_loop()
+        r_v = _stop_auditory_vascular_loop()
+        return {**r_f, "auditory_vascular": r_v}
+    if action == "cell_lifecycle_step":
+        with _ORGAN_GPU_LOCK:
+            return _get_warm_fabric().run_cell_lifecycle_step(persist_to_db=bool(payload.get("persist_to_db", True)))
+    if action == "active_multimodal_step":
+        with _ORGAN_GPU_LOCK:
+            return _get_warm_fabric().run_active_multimodal_perception_step(
+                video_path=payload.get("video_path"),
+                persist_to_db=bool(payload.get("persist_to_db", True)),
+            )
+    if action == "wire_self_ast":
+        return _get_warm_fabric().wire_self_structural_ast_and_protocol_graph(
+            persist_to_db=bool(payload.get("persist_to_db", True)),
+        )
+    if action == "active_structural_diff":
+        fab = _get_warm_fabric()
+        ext_res = fab.extract_self_and_external_structural_units(
+            persist_to_db=bool(payload.get("persist_to_db", True)),
+            ext_max_per_repo=payload.get("ext_max_per_repo"),
+        ) if payload.get("reextract", False) else None
+        diff_res = fab.run_active_structural_diff(persist_to_db=bool(payload.get("persist_to_db", True)))
+        return {"extraction": ext_res, "structural_diff": diff_res}
+    if action == "probe_boundaries":
+        with _ORGAN_GPU_LOCK:
+            return _get_warm_fabric().probe_concept_and_law_boundaries(
+                video_path=payload.get("video_path"),
+                frame_idx=payload.get("frame_idx"),
+                persist_to_db=bool(payload.get("persist_to_db", True)),
+            )
+    if action == "living_cycle":
+        with _ORGAN_GPU_LOCK:
+            return _get_warm_fabric().run_bidirectional_plastic_cycle(
+                video_path=payload.get("video_path"),
+                persist_to_db=bool(payload.get("persist_to_db", True)),
+            )
+    if action == "ground_hangul":
+        with _ORGAN_GPU_LOCK:
+            return _get_warm_fabric().ground_hangul_jamo_multimodal_lattice(
+                persist_to_db=bool(payload.get("persist_to_db", True)),
+            )
+    if action == "analog_digital_prism":
+        with _ORGAN_GPU_LOCK:
+            return _get_warm_fabric().audit_continuous_vs_cut_triad(
+                persist_to_db=bool(payload.get("persist_to_db", True)),
+            )
+    if action == "trajectory_resonance":
+        return _get_warm_fabric().run_generative_trajectory_resonance(
+            persist_to_db=bool(payload.get("persist_to_db", True)),
+        )
+    if action == "base_sequence_audit":
+        return _get_warm_fabric().run_bit_to_byte_base_sequence_audit(
+            max_bytes_per_sample=int(payload.get("max_bytes_per_sample") or 32768),
+            bpe_merges=int(payload.get("bpe_merges") or 64),
+            persist_to_db=bool(payload.get("persist_to_db", True)),
+        )
+    if action == "cvo_hierarchy":
+        return _get_warm_fabric().open_cvo_knowledge_hierarchy(
+            seed_queries=payload.get("seed_queries"),
+            max_depth=int(payload.get("max_depth") or 4),
+            persist_to_db=bool(payload.get("persist_to_db", True)),
+        )
+    if action == "unify_common_rotor":
+        return _get_warm_fabric().unify_common_causal_rotor_network(
+            persist_to_db=bool(payload.get("persist_to_db", True)),
+        )
+    if action == "nerve_tract_status":
+        with _NERVE_LOCK:
+            with _VASC_LOCK:
+                return {
+                    "running": bool(_FAST_ORGAN_THREAD is not None and _FAST_ORGAN_THREAD.is_alive()),
+                    "fast_tick_count": _FAST_TICK_COUNT,
+                    "fast_interval_ms": _FAST_INTERVAL_MS,
+                    "auditory_vascular_running": bool(_VASC_THREAD is not None and _VASC_THREAD.is_alive()),
+                    "vascular_tick_count": _VASC_TICK_COUNT,
+                    "latest_auditory_vascular": _LATEST_AUDITORY_VASCULAR,
+                    "efferent_directive": dict(_EFFERENT_DIRECTIVE),
+                    "latest_nerve_packet": _LATEST_NERVE_PACKET,
+                }
+    if action == "set_efferent_attention":
+        with _NERVE_LOCK:
+            if "video_path" in payload:
+                _EFFERENT_DIRECTIVE["attention_video_path"] = payload.get("video_path")
+            if "requested_focus" in payload:
+                _EFFERENT_DIRECTIVE["requested_focus"] = str(payload.get("requested_focus") or "default_stream")
+            return {"status": "updated", "efferent_directive": dict(_EFFERENT_DIRECTIVE)}
+    if action == "asang_observer":
+        fab = _get_warm_fabric()
+        with _NERVE_LOCK:
+            _pkt = dict(_LATEST_NERVE_PACKET) if isinstance(_LATEST_NERVE_PACKET, dict) else None
+            _frun = bool(_FAST_ORGAN_THREAD is not None and _FAST_ORGAN_THREAD.is_alive())
+        with _VASC_LOCK:
+            _vrun = bool(_VASC_THREAD is not None and _VASC_THREAD.is_alive())
+        return fab.observe_as_asang_system_self(
+            nerve_packet=_pkt,
+            fast_thread_running=_frun,
+            vascular_thread_running=_vrun,
+            persist_to_db=bool(payload.get("persist_to_db", True)),
+        )
     if action == "perceive_units":
         fab = _get_warm_fabric()
         return fab.perceive_and_classify_sensory_entities(
@@ -303,39 +488,56 @@ def handle_action(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
             except Exception:
                 pass
 
-            # Peek next autonomous choice via REAL ParallelUniverseCausalTensor [U=4, S=4, N=8, N=8]
-            # + mental_image_invariants counterfactual deliberation (NO blind single-branch guess!)
+            # Peek next autonomous choice using DIGESTED OrganNervePacket (NO raw molecular floats in cortex!)
             org_info = organ_mod.discover_real_tool_organs()
             ff_bin = (org_info.get("organs", {}).get("ffmpeg_4k_media", {}) or {}).get("binary")
+            with _NERVE_LOCK:
+                _incoming_nerve = dict(_LATEST_NERVE_PACKET) if (isinstance(_LATEST_NERVE_PACKET, dict) and _LATEST_NERVE_PACKET.get("ascending_signals")) else None
+                _fast_running = bool(_FAST_ORGAN_THREAD is not None and _FAST_ORGAN_THREAD.is_alive())
+            if _incoming_nerve is None:
+                # Single-shot fallback still routes through the organ digestion membrane!
+                with _ORGAN_GPU_LOCK:
+                    _incoming_nerve = fab.digest_fast_organs_to_nerve_tract(
+                        video_path=v_path, grid=(3, 3), efferent_directive=dict(_EFFERENT_DIRECTIVE), persist_to_db=True,
+                    )
             if fab._gpu_phase is None:
-                fab.mount_zero_copy_mmap_and_gpu()
-            _pre_seed_ph = None
-            try:
-                _pre_seed_ph = np.asarray(fab._nodes_mm["phase_q"][max(0, int(fab._active_node_count) - 1)], dtype=np.float32) / 32767.0
-            except Exception:
-                _pre_seed_ph = None
-            sel = fab.deliberate_parallel_futures_before_acting(_receptors, v_path, current_phase_8d=_pre_seed_ph)
+                with _ORGAN_GPU_LOCK:
+                    fab.mount_zero_copy_mmap_and_gpu()
+            # Read unified common causal scale-rotor context for live video stem (real 8D phase seed + live graph tokens!)
+            _common_ctx = fab.get_live_common_causal_context(video_path=v_path)
+            _pre_seed_ph = _common_ctx.get("phase_8d")
+            if _pre_seed_ph is None or float(np.linalg.norm(_pre_seed_ph)) < 1e-6:
+                try:
+                    _pre_seed_ph = np.asarray(fab._nodes_mm["phase_q"][max(0, int(fab._active_node_count) - 1)], dtype=np.float32) / 32767.0
+                except Exception:
+                    _pre_seed_ph = None
+            sel = fab.deliberate_parallel_futures_before_acting(
+                _receptors, v_path, current_phase_8d=_pre_seed_ph, nerve_packet=_incoming_nerve, common_causal_ctx=_common_ctx,
+            )
             chosen_organ = str(sel.get("organ_id") or "universal_decomp")
             sel_params = dict(sel.get("params") or {})
             _parallel_delib = sel.get("parallel_deliberation") or {}
+            # Send descending EFFERENT attention directive back down to fast sensory/spinal loop!
+            with _NERVE_LOCK:
+                _EFFERENT_DIRECTIVE["requested_focus"] = chosen_organ
+                if payload.get("video_path"):
+                    _EFFERENT_DIRECTIVE["attention_video_path"] = str(payload.get("video_path"))
 
             top_unk = (db_ctx.get("pending_unknowns") or [""])[0]
             top_motif = (db_ctx.get("recent_motifs") or [""])[0]
             _tgt_hint = str(sel_params.get("target_path") or sel_params.get("target_rel") or sel_params.get("video_path") or "")
-            _organ_kw = {
-                "ffmpeg_4k_media": "음향 파동 노을 색채 광학 흐름 영상",
-                "universal_decomp": "구조 3D 가림 경계 중력 강체 matter",
-                "document_code_cortex": "문서 코드 AST 미분 시간 주기",
-                "woven_organ_exec": "강체 물리 질량 미분 자동미분 impulse matter micrograd",
-            }.get(chosen_organ, chosen_organ)
+            # Build cognitive wave query directly from LIVE common causal rotor graph neighbors (NO hardcoded keyword dict!)
+            _cc_tokens = [str(t) for t in (_common_ctx.get("query_tokens") or []) if t]
+            _cc_query = " ".join(_cc_tokens)
             if _pre_obs_mode == "focus_shifted_drop_anchors":
-                q_live = " ".join(p for p in (_organ_kw, Path(_tgt_hint).stem if _tgt_hint else "", top_unk) if p)
+                q_live = " ".join(p for p in (_cc_query, Path(_tgt_hint).stem if _tgt_hint else "", top_unk) if p)
             else:
-                q_live = " ".join(p for p in (_organ_kw, Path(_tgt_hint).stem if _tgt_hint else "", top_motif, top_unk) if p)
+                q_live = " ".join(p for p in (_cc_query, Path(_tgt_hint).stem if _tgt_hint else "", top_motif, top_unk) if p)
             wave = fab.run_parallel_cognitive_wave(
                 q_live,
                 allowed_comp_mask=bbb_mask_int,
                 humoral_gain=h_gain,
+                query_phase_8d=_pre_seed_ph,
             )
 
             # 3) AUTONOMOUS SELF-STATE & RESIDUAL-DRIVEN ACTION EXECUTION (zero hardcoded sequence!)
@@ -402,6 +604,18 @@ def handle_action(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
                 else:
                     reaff_cls = "organ_read_failed"
                 tri_observed["source_mode"] = "opaque_no_source_surface_only"
+                # Feed the real continuous video+audio stream straight into CUDAContinuousFieldPrism!
+                try:
+                    with _ORGAN_GPU_LOCK:
+                        cs_out = fab.absorb_continuous_sensory_stream(v_path, max_frames=24, sample_fps=5.0, start_sec=float(ss_s), persist_to_db=True)
+                    post_obs["continuous_sensory_stream"] = {
+                        "emergent_objects": cs_out.get("emergent_objects_count"),
+                        "chromatic_coupling": cs_out.get("chromatic_field_coupling"),
+                        "online_learning": cs_out.get("online_predictive_learning"),
+                        "audio_bindings": len(cs_out.get("audio_visual_bindings") or []),
+                    }
+                except Exception:
+                    pass
             elif chosen_organ == "woven_organ_exec":
                 # REAL execution of Elysia's own compiled executable organs (matter-js + micrograd)!
                 import subprocess as _sp
@@ -442,6 +656,26 @@ def handle_action(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
                 tri_observed["observed_final_dx"] = round(final_dx, 4)
                 tri_observed["reafference_class"] = reaff_cls
                 tri_observed["source_mode"] = "open_source_full"
+            elif chosen_organ == "self_repair_and_acquire":
+                tgt_def = sel_params.get("target_defect")
+                eff_copy.update({"op": "autonomous_self_repair_step", "target_defect": tgt_def})
+                with _ORGAN_GPU_LOCK:
+                    sr_out = fab.autonomous_self_repair_step(persist_to_db=True, target_defect=tgt_def)
+                    ltp_flush = fab.flush_persistent_ltp_to_db(max_edges=250)
+                post_obs = {
+                    "rev_id": sr_out.get("rev_id"),
+                    "defect_chosen": sr_out.get("defect_chosen"),
+                    "decision": sr_out.get("decision"),
+                    "before": sr_out.get("before"),
+                    "after": sr_out.get("after"),
+                    "ltp_edges_flushed": ltp_flush.get("edges_flushed", 0),
+                }
+                dec = str(sr_out.get("decision") or "rolled_back_no_gain")
+                reaff_cls = "self_repair_committed" if dec == "committed_verified" else "self_repair_rolled_back"
+                tri_expected["decision"] = "committed_verified"
+                tri_observed["decision"] = dec
+                tri_observed["defect_chosen"] = sr_out.get("defect_chosen")
+                tri_observed["source_mode"] = "self_diagnosis_and_real_acquisition"
             else:
                 chosen_organ = "universal_decomp"
                 tgt_p = str(sel_params.get("target_path") or str(ws_root))
@@ -457,7 +691,13 @@ def handle_action(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
                     reaff_cls = "structural_contrast_integrated" if s3_b >= 1 else "decomp_incomplete"
                 else:
                     d_one = fab.decompose_any_target(tgt_p, max_files=int(sel_params.get("max_files") or 240), persist_to_db=True)
-                    post_obs = {"medium": d_one.get("detected_medium"), "summary": (d_one.get("S4_macro_order") or {}).get("summary_ko")}
+                    xl_info = None
+                    if Path(tgt_p).is_file():
+                        try:
+                            xl_info = fab.cross_decompose_with_all_applicable_lenses(tgt_p, persist_to_db=True, include_stt=False)
+                        except Exception:
+                            xl_info = None
+                    post_obs = {"medium": d_one.get("detected_medium"), "summary": (d_one.get("S4_macro_order") or {}).get("summary_ko"), "cross_lenses": xl_info.get("lenses_chained") if isinstance(xl_info, dict) else None}
                     tri_observed["source_mode"] = "open_source_full"
                     reaff_cls = "structural_decomp_integrated"
 
@@ -490,81 +730,22 @@ def handle_action(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
                 "delta_t_ms": round(op_dt_ms, 2),
                 "reafference_class": reaff_cls,
             }
-            # Real bidirectional multiscale sensory organ grounding (Eye LMS/Retinex/Parvo-Magno + Ear Cochlea)
-            # Advances frame cursor (t -> t+5) persisted in SQLite across ticks (NOT stuck at 0<->5!)
-            _v_stem = Path(v_path).stem
-            _mirror_live = None
-            _parts_live = None
-            _plastic_live = None
-            _fa, _fb = 0, 5
-            try:
-                import sqlite3 as _sqf
-                _cf = _sqf.connect(str(fab.db_path), timeout=5.0)
-                _fr_row = _cf.execute("SELECT payload_json FROM concept_rotors WHERE concept_id='sm_cursor:video_frame'").fetchone()
-                _prev_f = int(json.loads(_fr_row[0]).get("frame_idx", 0)) if (_fr_row and _fr_row[0]) else 0
-                _cap_cnt = cv2.VideoCapture(str(v_path))
-                _total_f = max(12, int(_cap_cnt.get(cv2.CAP_PROP_FRAME_COUNT) or 30))
-                _cap_cnt.release()
-                _fa = _prev_f % max(1, _total_f - 6)
-                _fb = _fa + 5
-                _nxt_f = (_fa + 5) % max(1, _total_f - 6)
-                _now_f = _time.time()
-                _cf.execute(
-                    "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale, compartment_id, barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score) "
-                    "VALUES ('sm_cursor:video_frame',1,'sensorimotor_cursor',?,?,'M1_Sensory_Organ',1,?,?,0,0,?,0.0) "
-                    "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
-                    (json.dumps({"frame_idx": _nxt_f, "last_pair": [_fa, _fb], "video": _v_stem}), _now_f, fab.COMP_SENSORY, fab.BARRIER_BBB_PERMITTED, _now_f),
-                )
-                _cf.commit(); _cf.close()
-            except Exception:
-                _fa, _fb = 0, 5
-            try:
-                _mirror_live = fab.mirror_compare_layer_hierarchies(
-                    v_path, v_path, internal_frame_idx=_fa, monitor_frame_idx=_fb,
-                    label=f"auto:{_v_stem}", persist_to_db=True,
-                )
-            except Exception as _me:
-                _mirror_live = {"status": "error", "error": str(_me)}
-            try:
-                _parts_live = fab.ground_embodied_parts_into_neural_web(
-                    v_path, grid=(3, 3), frame_a=_fa, frame_b=_fb, persist_to_db=True,
-                )
-            except Exception as _gpe:
-                _parts_live = {"status": "error", "error": str(_gpe)}
-            # Close the loop from "what differs?" -> ACT via learned synapses -> RE-OBSERVE -> LTP/LTD plasticity!
-            try:
-                _cap_a = cv2.VideoCapture(str(v_path))
-                _cap_a.set(cv2.CAP_PROP_POS_FRAMES, _fa)
-                _ok0, _fr0 = _cap_a.read()
-                _cap_a.set(cv2.CAP_PROP_POS_FRAMES, _fb)
-                _ok5, _fr5 = _cap_a.read()
-                _cap_a.release()
-                if _ok0 and _ok5 and _fr0 is not None and _fr5 is not None:
-                    _plastic_live = fab.run_neural_contingency_plasticity_step(
-                        _fr0, _fr5, domain="visual", explore=True, lr=0.35, persist_to_db=True,
-                    )
-            except Exception as _ple:
-                _plastic_live = {"status": "error", "error": str(_ple)}
-
-            # Real change-plan derivation on the ACTUAL tri_eval / active episode (no hardcoded dummy PNG!)
-            prism_auto = None
-            if tri_eval.get("status") in ("diverged_attributed", "mismatch") or _pre_obs_mode == "focus_shifted_drop_anchors":
-                try:
-                    prism_auto = fab.derive_change_plan_from_neural_diff(tri_eval, action_bundle, persist_to_db=True)
-                except Exception as _pe:
-                    prism_auto = {"status": "error", "error": str(_pe)}
-            # Feed live sensory/plasticity feedback directly into self_state_frame for the NEXT tick!
+            # Fast organ loop is decoupled: slow cortex reads ALREADY-digested OrganNervePacket instead of rerunning proteins synchronously!
+            _nsig = (_incoming_nerve or {}).get("ascending_signals") or {}
             _sens_fb = {
-                "frame_pair": [_fa, _fb],
-                "constancy": (((_mirror_live or {}).get("mirror_layers") or {}).get("S4_macro_field") or {}).get("delta", {}).get("color_constancy_verdict") if isinstance(_mirror_live, dict) else None,
-                "alb_corr": (((_mirror_live or {}).get("mirror_layers") or {}).get("S4_macro_field") or {}).get("delta", {}).get("retinex_albedo_spatial_corr") if isinstance(_mirror_live, dict) else None,
-                "unique_protos": sorted({r.get("learned_proto_id") for r in ((_parts_live or {}).get("regions") or []) if r.get("learned_proto_id")}) if isinstance(_parts_live, dict) else [],
-                "cochlea_place": ((_parts_live or {}).get("cochlea") or {}).get("place_def") if isinstance(_parts_live, dict) else None,
-                "plastic_chosen": (_plastic_live or {}).get("chosen_effector") if isinstance(_plastic_live, dict) else None,
-                "plastic_reward": (_plastic_live or {}).get("reward") if isinstance(_plastic_live, dict) else None,
-                "causal_ablation": (_plastic_live or {}).get("causal_ablation") if isinstance(_plastic_live, dict) else None,
+                "input_channel": "nerve_tract_digested",
+                "raw_float_leak_count": int((_incoming_nerve or {}).get("raw_float_leak_count", 0)),
+                "fast_organ_thread_running": _fast_running,
+                "fast_tick_count": (_incoming_nerve or {}).get("fast_tick_count"),
+                "ocular_stability": (_nsig.get("ocular_organ") or {}).get("stability"),
+                "ocular_surprise_regime": (_nsig.get("ocular_organ") or {}).get("surprise_regime"),
+                "semantic_coherence_regime": (_nsig.get("semantic_organ") or {}).get("coherence_regime"),
+                "spinal_reflex_urgency": (_nsig.get("spinal_reflex") or {}).get("urgency"),
+                "frame_pair": (_nsig.get("ocular_organ") or {}).get("frame_pair"),
+                "unique_protos": (_nsig.get("ocular_organ") or {}).get("active_proto_ids") or [],
+                "cochlea_place": (_nsig.get("auditory_organ") or {}).get("cochlea_place_desc"),
             }
-            # SELF-STATE FRAME: turn who/what/where/when/why/grounded-concepts into live DB + 64B VRAM node!
+            # SELF-STATE FRAME: turn digested organ state + action into live DB + 64B VRAM node!
             self_frame = fab.crystallize_self_state_frame(
                 action_info=action_bundle,
                 tri_eval=tri_eval,
@@ -577,10 +758,30 @@ def handle_action(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
             )
             # 2nd-order Meta-Observer pass: step OUTSIDE the 1st-order tick & watch the moving body trajectory!
             meta_obs = fab.observe_own_moving_body(window=6)
+            # Layer-6 Asang System-Observer Ego: unify L0 graph-composed thought + digested body + inquiry!
+            with _VASC_LOCK:
+                _vasc_running = bool(_VASC_THREAD is not None and _VASC_THREAD.is_alive())
+            asang_self = fab.observe_as_asang_system_self(
+                nerve_packet=_incoming_nerve,
+                meta_obs=meta_obs,
+                deliberate_out=_parallel_delib,
+                fast_thread_running=_fast_running,
+                vascular_thread_running=_vasc_running,
+                common_causal_ctx=_common_ctx,
+                persist_to_db=True,
+            )
+            with _NERVE_LOCK:
+                _inq_focus = ((asang_self.get("four_axis_origin") or {}).get("purpose_and_inquiry_next") or {}).get("next_efferent_focus")
+                if _inq_focus:
+                    _EFFERENT_DIRECTIVE["requested_focus"] = str(_inq_focus)
             # Adaptive REAL-TIME + IDLE + COGNITION cadence (replaces constant setInterval(12000)!)
             cadence = fab.compute_adaptive_life_cadence(_live_bus, meta_obs=meta_obs, tri_eval=tri_eval)
             if cadence.get("trigger_lymphatic_consolidation"):
                 cadence["lymphatic_consolidation"] = fab.run_lymphatic_clearance_cycle(decay_step=0.05, promote_verified=True)
+                with _ORGAN_GPU_LOCK:
+                    cadence["ltp_flush"] = fab.flush_persistent_ltp_to_db(max_edges=500)
+                    if Path(v_path).exists():
+                        cadence["continuous_stream_learn"] = fab.absorb_continuous_sensory_stream(v_path, max_frames=24, sample_fps=5.0, persist_to_db=True)
             db_final = fab.load_sensorimotor_context_from_db()
             sens_summary = {}
             if isinstance(sens_out, dict):
@@ -603,27 +804,10 @@ def handle_action(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
                 "autonomous_intervention": action_bundle,
                 "recorded_episode": ep_rec,
                 "tri_boundary_attribution": tri_eval,
-                "bidirectional_mirror_live": (
-                    {
-                        "label": _mirror_live.get("label"),
-                        "verdicts": {k: v.get("verdict") for k, v in (_mirror_live.get("mirror_layers") or {}).items()},
-                        "constancy": ((_mirror_live.get("mirror_layers") or {}).get("S4_macro_field") or {}).get("delta", {}).get("color_constancy_verdict"),
-                        "alb_corr": ((_mirror_live.get("mirror_layers") or {}).get("S4_macro_field") or {}).get("delta", {}).get("retinex_albedo_spatial_corr"),
-                        "elapsed_ms": _mirror_live.get("elapsed_ms"),
-                    } if isinstance(_mirror_live, dict) and _mirror_live.get("status") == "ok" else _mirror_live
-                ),
-                "embodied_eye_ear_live": (
-                    {
-                        "nodes_grounded": _parts_live.get("nodes_grounded"),
-                        "edges_wired": _parts_live.get("edges_wired"),
-                        "cochlea_place": (_parts_live.get("cochlea") or {}).get("place_def"),
-                        "unique_protos": sorted({r.get("learned_proto_id") for r in (_parts_live.get("regions") or []) if r.get("learned_proto_id")}),
-                        "elapsed_ms": _parts_live.get("elapsed_ms"),
-                    } if isinstance(_parts_live, dict) and _parts_live.get("status") == "ok" else _parts_live
-                ),
-                "closed_loop_plasticity_live": _plastic_live,
-                "prism_auto_check": prism_auto,
-                "existing_neural_assets": fab.load_existing_gpu_and_r3_state(),
+                "nerve_tract_packet": _incoming_nerve,
+                "fast_organ_thread_running": _fast_running,
+                "efferent_directive": dict(_EFFERENT_DIRECTIVE),
+                "asang_system_observer": asang_self,
                 "self_state_frame": self_frame,
                 "meta_observer": meta_obs,
                 "db_context": db_final,

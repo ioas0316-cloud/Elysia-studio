@@ -6329,16 +6329,6 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    if (method === 'POST' && pathname === '/api/cognition/prism-cycle') {
-      const body = await readJsonBody(req);
-      try {
-        const result = await warmSensory.call('prism_cycle', body || {}, 30000);
-        return sendJson(res, 200, result);
-      } catch (pErr) {
-        return sendJson(res, 502, { status: 'error', message: pErr instanceof Error ? pErr.message : '가역 프리즘 순환 실패' });
-      }
-    }
-
     if (method === 'POST' && pathname === '/api/cognition/ground-parts') {
       const body = await readJsonBody(req);
       try {
@@ -6346,26 +6336,6 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, result);
       } catch (gpErr) {
         return sendJson(res, 502, { status: 'error', message: gpErr instanceof Error ? gpErr.message : '부위·영역 신경망 배선 실패' });
-      }
-    }
-
-    if (method === 'POST' && pathname === '/api/cognition/change-plan') {
-      const body = await readJsonBody(req);
-      try {
-        const result = await warmSensory.call('change_plan', body || {}, 30000);
-        return sendJson(res, 200, result);
-      } catch (cpErr) {
-        return sendJson(res, 502, { status: 'error', message: cpErr instanceof Error ? cpErr.message : '변경 계획 도출 실패' });
-      }
-    }
-
-    if (method === 'POST' && pathname === '/api/cognition/plasticity-step') {
-      const body = await readJsonBody(req);
-      try {
-        const result = await warmSensory.call('plasticity_step', body || {}, 30000);
-        return sendJson(res, 200, result);
-      } catch (plErr) {
-        return sendJson(res, 502, { status: 'error', message: plErr instanceof Error ? plErr.message : '시냅스 가소성 학습 스텝 실패' });
       }
     }
 
@@ -6377,6 +6347,156 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, result);
       } catch (sErr) {
         return sendJson(res, 502, { status: 'error', message: sErr instanceof Error ? sErr.message : '연속 감각-주의 루프 실패' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/cognition/fast-organ-loop') {
+      const body = await readJsonBody(req);
+      const op = String((body && body.op) || 'start');
+      const actionMap = { start: 'start_fast_organ_loop', stop: 'stop_fast_organ_loop', efferent: 'set_efferent_attention' };
+      const act = actionMap[op];
+      if (!act) return sendJson(res, 400, { status: 'error', message: 'op must be start|stop|efferent' });
+      try {
+        const result = await warmSensory.call(act, body || {}, 15000);
+        return sendJson(res, 200, result);
+      } catch (fErr) {
+        return sendJson(res, 502, { status: 'error', message: fErr instanceof Error ? fErr.message : '비동기 감각·반사 기관 제어 실패' });
+      }
+    }
+
+    if (method === 'GET' && pathname === '/api/cognition/nerve-tract') {
+      try {
+        const result = await warmSensory.call('nerve_tract_status', {}, 15000);
+        return sendJson(res, 200, result);
+      } catch (nErr) {
+        return sendJson(res, 502, { status: 'error', message: nErr instanceof Error ? nErr.message : '신경다발 상태 조회 실패' });
+      }
+    }
+
+    if (method === 'GET' && pathname === '/api/cognition/asang-observer') {
+      try {
+        const result = await warmSensory.call('asang_observer', { persist_to_db: parsed.searchParams.get('persist') !== 'false' }, 20000);
+        return sendJson(res, 200, result);
+      } catch (aErr) {
+        return sendJson(res, 502, { status: 'error', message: aErr instanceof Error ? aErr.message : '아상 시스템 관측 자아 조회 실패' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/cognition/active-multimodal') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await warmSensory.call('active_multimodal_step', {
+          video_path: body && body.video_path ? String(body.video_path) : null,
+          persist_to_db: !(body && body.persist_to_db === false),
+        }, 120000);
+        return sendJson(res, 200, result);
+      } catch (mmErr) {
+        return sendJson(res, 502, { status: 'error', message: mmErr instanceof Error ? mmErr.message : '능동 멀티모달 시선·탐색 실패' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/cognition/structural-diff') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await warmSensory.call('active_structural_diff', {
+          reextract: Boolean(body && body.reextract),
+          ext_max_per_repo: (body && body.ext_max_per_repo) ? Number(body.ext_max_per_repo) : null,
+          persist_to_db: !(body && body.persist_to_db === false),
+        }, 120000);
+        return sendJson(res, 200, result);
+      } catch (sdErr) {
+        return sendJson(res, 502, { status: 'error', message: sdErr instanceof Error ? sdErr.message : '자기기준 구조 차분 실행 실패' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/cognition/probe-boundaries') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await warmSensory.call('probe_boundaries', {
+          video_path: body && body.video_path ? String(body.video_path) : null,
+          frame_idx: (body && body.frame_idx !== undefined && body.frame_idx !== null) ? Number(body.frame_idx) : null,
+          persist_to_db: !(body && body.persist_to_db === false),
+        }, 120000);
+        return sendJson(res, 200, result);
+      } catch (bpErr) {
+        return sendJson(res, 502, { status: 'error', message: bpErr instanceof Error ? bpErr.message : '경계 분별 탐색 실패' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/cognition/living-cycle') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await warmSensory.call('living_cycle', {
+          video_path: body && body.video_path ? String(body.video_path) : null,
+          persist_to_db: !(body && body.persist_to_db === false),
+        }, 120000);
+        return sendJson(res, 200, result);
+      } catch (lcErr) {
+        return sendJson(res, 502, { status: 'error', message: lcErr instanceof Error ? lcErr.message : '쌍방향 가소성 순환 실패' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/cognition/ground-hangul') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await warmSensory.call('ground_hangul', {
+          persist_to_db: !(body && body.persist_to_db === false),
+        }, 120000);
+        return sendJson(res, 200, result);
+      } catch (hgErr) {
+        return sendJson(res, 502, { status: 'error', message: hgErr instanceof Error ? hgErr.message : '한글 실감각 자형·음향 접지 실패' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/cognition/analog-digital-prism') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await warmSensory.call('analog_digital_prism', {
+          persist_to_db: !(body && body.persist_to_db === false),
+        }, 120000);
+        return sendJson(res, 200, result);
+      } catch (adErr) {
+        return sendJson(res, 502, { status: 'error', message: adErr instanceof Error ? adErr.message : '연속 파형↔절단 요약본 분별 실패' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/cognition/trajectory-resonance') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await warmSensory.call('trajectory_resonance', {
+          persist_to_db: !(body && body.persist_to_db === false),
+        }, 120000);
+        return sendJson(res, 200, result);
+      } catch (trErr) {
+        return sendJson(res, 502, { status: 'error', message: trErr instanceof Error ? trErr.message : '생성 궤적 공명 검증 실패' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/cognition/base-sequence-audit') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await warmSensory.call('base_sequence_audit', {
+          max_bytes_per_sample: (body && body.max_bytes_per_sample) ? Number(body.max_bytes_per_sample) : 32768,
+          bpe_merges: (body && body.bpe_merges) ? Number(body.bpe_merges) : 64,
+          persist_to_db: !(body && body.persist_to_db === false),
+        }, 120000);
+        return sendJson(res, 200, result);
+      } catch (bsErr) {
+        return sendJson(res, 502, { status: 'error', message: bsErr instanceof Error ? bsErr.message : '비트→바이트 염기서열 감사 실패' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/cognition/cvo-hierarchy') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await warmSensory.call('cvo_hierarchy', {
+          seed_queries: (body && Array.isArray(body.seed_queries)) ? body.seed_queries : null,
+          max_depth: (body && body.max_depth) ? Number(body.max_depth) : 4,
+          persist_to_db: !(body && body.persist_to_db === false),
+        }, 60000);
+        return sendJson(res, 200, result);
+      } catch (cvErr) {
+        return sendJson(res, 502, { status: 'error', message: cvErr instanceof Error ? cvErr.message : 'CVO KB 계층 개방 실패' });
       }
     }
 

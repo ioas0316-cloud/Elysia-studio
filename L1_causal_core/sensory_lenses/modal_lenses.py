@@ -3363,6 +3363,351 @@ class CUDAContinuousFieldPrism:
             }
             return out_np, stats
 
+    def perceive_and_learn_continuous_stream(
+        self,
+        frames: np.ndarray,
+        audio_bands: Optional[np.ndarray] = None,
+        state_path: Optional[Path] = None,
+        lr: float = 0.15,
+        ridge: float = 0.05,
+        persist_state: bool = True,
+    ) -> Dict[str, Any]:
+        """ONE unified continuous sensory-perceptual field (zero hardcoded object names,
+        zero color string thresholds, zero separate per-feature tool silos):
+          1) Converts raw RGB stream I(x,y,c,t) -> physical cone opponent manifold (L*, a*, b*)
+             + GPU coarse-to-fine motion field (vx, vy) on the SAME spatial-temporal grid.
+          2) Discovers emergent objects strictly from spatiotemporal co-variation (common fate)
+             vs torn boundary discontinuities across 4-neighbors.
+          3) Discovers where raw R, G, B channels CO-VARY TOGETHER (shared illumination / neutral
+             coupling) vs SEPARATE (material/chromatic divergence) both IN TIME inside each object
+             and ACROSS every emergent object boundary.
+          4) Binds synchronized audio log-frequency bands to whichever emergent visual objects
+             co-vary with them in time (leaving independent sounds separated).
+          5) Performs real online predictive-error learning (delta/LMS rule on persistent W_dyn)
+             over [0..t_split) and measures honest held-out RMSE on unseen future [t_split..T-1]."""
+        import torch.nn.functional as F
+        from L1_causal_core.math_substrate.rotor_math import OpponentChromaticSpectrumManifold
+
+        fr_np = np.asarray(frames, dtype=np.float32)
+        if fr_np.ndim != 4 or fr_np.shape[0] < 8 or fr_np.shape[-1] != 3:
+            raise ValueError(f"Expected [T>=8, H, W, 3] frames in [0,1], got {fr_np.shape}")
+        fr_np = np.clip(fr_np, 0.0, 1.0)
+        T, H_in, W_in, _ = fr_np.shape
+
+        # Compute physical cone opponent coordinates (L*, a*=R-G, b*=Y-B) for the whole stream
+        opp = OpponentChromaticSpectrumManifold.srgb_to_opponent_rotor(fr_np)
+        lab_np = np.stack([opp["L"], opp["a"], opp["b"]], axis=-1).astype(np.float32)  # [T, H, W, 3]
+
+        # Downsample cleanly to continuous relational grid (h=18, w=32 -> 576 coupled cells)
+        h_g, w_g = 18, 32
+        with torch.no_grad():
+            rgb_t = torch.from_numpy(fr_np).to(self.device).permute(0, 3, 1, 2)  # [T, 3, H, W]
+            lab_t = torch.from_numpy(lab_np).to(self.device).permute(0, 3, 1, 2)  # [T, 3, H, W]
+            rgb_g = F.adaptive_avg_pool2d(rgb_t, (h_g, w_g))  # [T, 3, h, w]
+            lab_g = F.adaptive_avg_pool2d(lab_t, (h_g, w_g))  # [T, 3, h, w]
+            lum_g = lab_g[:, 0:1]  # [T, 1, h, w]
+
+            # GPU optical flow between consecutive stream steps t -> t+1
+            vx_list = []
+            vy_list = []
+            for t_i in range(T - 1):
+                vx_i, vy_i = self._lk_scale(lum_g[t_i:t_i + 1], lum_g[t_i + 1:t_i + 2], ksize=5)
+                vx_list.append(vx_i[0])
+                vy_list.append(vy_i[0])
+            vx_t = torch.stack(vx_list, dim=0)  # [T-1, 1, h, w]
+            vy_t = torch.stack(vy_list, dim=0)  # [T-1, 1, h, w]
+
+            # Raw 6-channel state s(t) = [R, G, B, L*, a*, b*] and delta ds(t) = s(t+1) - s(t)
+            s_t = torch.cat([rgb_g, lab_g], dim=1)  # [T, 6, h, w]
+            ds_t = s_t[1:] - s_t[:-1]  # [T-1, 6, h, w]
+
+            # === 1. SPATIOTEMPORAL 4-NEIGHBOR CO-VARIATION & TORN BOUNDARIES ===
+            # Temporal fate vector per cell: [dL*, da*, db*, vx, vy] over all steps T-1
+            fate = torch.cat([ds_t[:, 3:6], vx_t * 0.2, vy_t * 0.2], dim=1)  # [T-1, 5, h, w]
+            fate_flat = fate.reshape(T - 1, 5, h_g, w_g).permute(2, 3, 0, 1).reshape(h_g, w_g, -1)  # [h, w, (T-1)*5]
+            fate_c = fate_flat - fate_flat.mean(dim=-1, keepdim=True)
+            fate_n = torch.linalg.norm(fate_c, dim=-1, keepdim=True).clamp(min=1e-6)
+            fate_u = fate_c / fate_n
+
+            # Static mean chromatic/luminance appearance for boundary step contrast
+            app_m = lab_g.mean(dim=0).permute(1, 2, 0)  # [h, w, 3]
+            vel_m = torch.cat([vx_t.mean(dim=0), vy_t.mean(dim=0)], dim=0).permute(1, 2, 0)  # [h, w, 2]
+
+            # Vectorized horizontal (p, right) and vertical (p, down) neighbor affinities
+            h_corr = (fate_u[:, :-1] * fate_u[:, 1:]).sum(dim=-1)
+            v_corr = (fate_u[:-1, :] * fate_u[1:, :]).sum(dim=-1)
+            h_app_d = torch.linalg.norm(app_m[:, :-1] - app_m[:, 1:], dim=-1)
+            v_app_d = torch.linalg.norm(app_m[:-1, :] - app_m[1:, :], dim=-1)
+            h_vel_d = torch.linalg.norm(vel_m[:, :-1] - vel_m[:, 1:], dim=-1)
+            v_vel_d = torch.linalg.norm(vel_m[:-1, :] - vel_m[1:, :], dim=-1)
+
+            med_app = float(torch.cat([h_app_d.reshape(-1), v_app_d.reshape(-1)]).median().item()) + 1e-4
+            med_vel = float(torch.cat([h_vel_d.reshape(-1), v_vel_d.reshape(-1)]).median().item()) + 1e-4
+            aff_h = 0.45 * torch.clamp(h_corr, -1.0, 1.0) + 0.35 * torch.exp(-h_app_d / med_app) + 0.20 * torch.exp(-h_vel_d / med_vel)
+            aff_v = 0.45 * torch.clamp(v_corr, -1.0, 1.0) + 0.35 * torch.exp(-v_app_d / med_app) + 0.20 * torch.exp(-v_vel_d / med_vel)
+
+            all_aff = torch.cat([aff_h.reshape(-1), aff_v.reshape(-1)])
+            aff_thr = float(all_aff.median().item())
+            aff_h_np = aff_h.detach().cpu().numpy()
+            aff_v_np = aff_v.detach().cpu().numpy()
+
+            # === 2. EMERGENT LOCAL R↔B SPATIAL LINKAGE VS SEPARATION FIELD ===
+            # In every 3x3 neighborhood across the frame, measure corr(R, B) directly from pixels!
+            R_m = rgb_g[:, 0:1].mean(dim=0, keepdim=True)  # [1, 1, h, w]
+            B_m = rgb_g[:, 2:3].mean(dim=0, keepdim=True)  # [1, 1, h, w]
+            G_m = rgb_g[:, 1:2].mean(dim=0, keepdim=True)  # [1, 1, h, w]
+            def _local_corr_map(a_t: "torch.Tensor", b_t: "torch.Tensor") -> np.ndarray:
+                ma = F.avg_pool2d(a_t, 3, stride=1, padding=1)
+                mb = F.avg_pool2d(b_t, 3, stride=1, padding=1)
+                va = (F.avg_pool2d(a_t * a_t, 3, stride=1, padding=1) - ma * ma).clamp(min=0.0)
+                vb = (F.avg_pool2d(b_t * b_t, 3, stride=1, padding=1) - mb * mb).clamp(min=0.0)
+                cv_ab = F.avg_pool2d(a_t * b_t, 3, stride=1, padding=1) - ma * mb
+                denom = torch.sqrt(va * vb).clamp(min=1e-6)
+                return torch.clamp(cv_ab / denom, -1.0, 1.0)[0, 0].detach().cpu().numpy()
+
+            rb_spatial_corr_map = _local_corr_map(R_m, B_m)
+            rg_spatial_corr_map = _local_corr_map(R_m, G_m)
+            gb_spatial_corr_map = _local_corr_map(G_m, B_m)
+            sig_r = float(2.0 / max(math.sqrt(max(4, T - 1)), 1.0))
+
+            # Global temporal R↔G↔B co-variation across the whole scene
+            rgb_t_np = rgb_g.detach().cpu().numpy()  # [T, 3, h, w]
+            ds_np = ds_t.detach().cpu().numpy()      # [T-1, 6, h, w]
+            lab_m_np = lab_g.mean(dim=0).permute(1, 2, 0).detach().cpu().numpy()
+            rgb_m_np = rgb_g.mean(dim=0).permute(1, 2, 0).detach().cpu().numpy()
+            vx_m_np = vx_t.mean(dim=0)[0].detach().cpu().numpy()
+            vy_m_np = vy_t.mean(dim=0)[0].detach().cpu().numpy()
+
+            def _safe_corr(x_v: np.ndarray, y_v: np.ndarray) -> float:
+                x0 = x_v - x_v.mean()
+                y0 = y_v - y_v.mean()
+                den = float(np.linalg.norm(x0) * np.linalg.norm(y0))
+                return round(float(np.dot(x0, y0) / den), 4) if den > 1e-8 else 0.0
+
+            global_dRGB = ds_np[:, 0:3].mean(axis=(2, 3))  # [T-1, 3]
+            global_temporal_rgb_corr = {
+                "R_B": _safe_corr(global_dRGB[:, 0], global_dRGB[:, 2]),
+                "R_G": _safe_corr(global_dRGB[:, 0], global_dRGB[:, 1]),
+                "G_B": _safe_corr(global_dRGB[:, 1], global_dRGB[:, 2]),
+            }
+
+            # === 3. ONLINE PREDICTIVE-ERROR LEARNING (persistent W_dyn on GPU!) ===
+            # Features x(t) = [R, G, B, L*, a*, b*, vx, vy, 1.0] (D=9) -> target ds(t) (O=6)
+            ones_t = torch.ones((T - 1, 1, h_g, w_g), device=self.device, dtype=s_t.dtype)
+            X_all = torch.cat([s_t[:-1], vx_t, vy_t, ones_t], dim=1)  # [T-1, 9, h, w]
+            X_seq = X_all.permute(0, 2, 3, 1).reshape(T - 1, h_g * w_g, 9)
+            Y_seq = ds_t.permute(0, 2, 3, 1).reshape(T - 1, h_g * w_g, 6)
+
+            t_split = max(3, int((T - 1) * 0.6))
+            X_test = X_seq[t_split:]
+            Y_test = Y_seq[t_split:]
+
+            rmse_static = float(torch.sqrt(torch.mean(Y_test * Y_test)).item())
+            prior_seen = 0
+            W_dyn = torch.zeros((9, 6), device=self.device, dtype=torch.float32)
+            rgb_cov_ema = np.eye(3, dtype=np.float32)
+            if state_path is not None and Path(state_path).exists():
+                try:
+                    ck = torch.load(str(state_path), map_location=self.device, weights_only=True)
+                    if isinstance(ck, dict) and "W_dyn" in ck and tuple(ck["W_dyn"].shape) == (9, 6):
+                        W_dyn = ck["W_dyn"].to(self.device, dtype=torch.float32).clone()
+                        prior_seen = int(ck.get("samples_seen", 0))
+                    if isinstance(ck, dict) and "rgb_cov_ema" in ck:
+                        rgb_cov_ema = np.asarray(ck["rgb_cov_ema"], dtype=np.float32)
+                except Exception:
+                    pass
+
+            rmse_before_online = float(torch.sqrt(torch.mean((Y_test - torch.matmul(X_test, W_dyn)) ** 2)).item())
+            W_work = W_dyn.clone()
+            # Sequential online delta/Hebbian update over past [0..t_split) ONLY (no future peeking!)
+            for t_i in range(t_split):
+                xt = X_seq[t_i]  # [M, 9]
+                yt = Y_seq[t_i]  # [M, 6]
+                err = yt - torch.matmul(xt, W_work)  # [M, 6]
+                # Normalized damped delta step per frame (bounded, stable online plasticity)
+                norm_x = float(torch.mean(torch.sum(xt * xt, dim=-1)).item()) + ridge
+                grad_step = torch.matmul(xt.T, err) / float(xt.shape[0])
+                W_work = (1.0 - 0.01) * W_work + (float(lr) / norm_x) * grad_step
+
+            rmse_after_online = float(torch.sqrt(torch.mean((Y_test - torch.matmul(X_test, W_work)) ** 2)).item())
+            finite_ok = bool(torch.isfinite(W_work).all().item())
+            accepted_update = bool(finite_ok and rmse_after_online <= rmse_before_online + 1e-6)
+            W_final = W_work if accepted_update else W_dyn
+
+            # Update persistent RGB co-variation EMA from raw temporal differences
+            cur_cov = np.cov(global_dRGB.T).astype(np.float32) if global_dRGB.shape[0] >= 3 else np.zeros((3, 3), dtype=np.float32)
+            if np.isfinite(cur_cov).all():
+                rgb_cov_ema = 0.85 * rgb_cov_ema + 0.15 * cur_cov if prior_seen > 0 else cur_cov
+
+            if persist_state and state_path is not None and finite_ok:
+                sp = Path(state_path)
+                sp.parent.mkdir(parents=True, exist_ok=True)
+                torch.save(
+                    {
+                        "W_dyn": W_final.detach().cpu(),
+                        "rgb_cov_ema": torch.from_numpy(rgb_cov_ema),
+                        "samples_seen": prior_seen + (int(t_split) if accepted_update else 0),
+                        "last_rmse_static": rmse_static,
+                        "last_rmse_after": rmse_after_online,
+                    },
+                    str(sp),
+                )
+
+        # === 4. EXTRACT EMERGENT OBJECTS & ADJACENT BOUNDARY CHROMATIC SPLITS ===
+        parent = list(range(h_g * w_g))
+        def _find(u: int) -> int:
+            while parent[u] != u:
+                parent[u] = parent[parent[u]]
+                u = parent[u]
+            return u
+        def _union(u: int, v: int) -> None:
+            ru, rv = _find(u), _find(v)
+            if ru != rv:
+                parent[rv] = ru
+
+        for y in range(h_g):
+            for x in range(w_g):
+                u = y * w_g + x
+                if x + 1 < w_g and aff_h_np[y, x] >= aff_thr:
+                    _union(u, y * w_g + (x + 1))
+                if y + 1 < h_g and aff_v_np[y, x] >= aff_thr:
+                    _union(u, (y + 1) * w_g + x)
+
+        clusters: Dict[int, List[Tuple[int, int]]] = {}
+        for y in range(h_g):
+            for x in range(w_g):
+                r = _find(y * w_g + x)
+                clusters.setdefault(r, []).append((y, x))
+
+        # Keep largest coherent emergent regions (min 6 cells ~1% of field)
+        sorted_c = sorted([(r, pts) for r, pts in clusters.items() if len(pts) >= 6], key=lambda kv: -len(kv[1]))[:8]
+        obj_map = np.full((h_g, w_g), -1, dtype=np.int32)
+        objects: List[Dict[str, Any]] = []
+        obj_motion_env: List[np.ndarray] = []
+        obj_dRGB_env: List[np.ndarray] = []
+
+        for idx_o, (_, pts) in enumerate(sorted_c):
+            ys = np.array([p[0] for p in pts], dtype=np.int32)
+            xs = np.array([p[1] for p in pts], dtype=np.int32)
+            obj_map[ys, xs] = idx_o
+            o_dRGB = ds_np[:, 0:3, ys, xs].mean(axis=2)  # [T-1, 3]
+            o_dmag = np.linalg.norm(ds_np[:, 3:6, ys, xs], axis=1).mean(axis=1)  # [T-1]
+            r_rb_t = _safe_corr(o_dRGB[:, 0], o_dRGB[:, 2])
+            r_rg_t = _safe_corr(o_dRGB[:, 0], o_dRGB[:, 1])
+            r_gb_t = _safe_corr(o_dRGB[:, 1], o_dRGB[:, 2])
+            rb_regime = (
+                "coupled_together" if r_rb_t >= sig_r
+                else ("opposed_divergent" if r_rb_t <= -sig_r else "independent_or_static")
+            )
+            objects.append({
+                "obj_id": f"O{idx_o}",
+                "cells": len(pts),
+                "area_pct": round(100.0 * len(pts) / float(h_g * w_g), 2),
+                "bbox_uv": [round(float(xs.min()) / w_g, 3), round(float(ys.min()) / h_g, 3), round(float(xs.max() + 1) / w_g, 3), round(float(ys.max() + 1) / h_g, 3)],
+                "mean_rgb": [round(float(v), 4) for v in rgb_m_np[ys, xs].mean(axis=0)],
+                "mean_lab": [round(float(v), 4) for v in lab_m_np[ys, xs].mean(axis=0)],
+                "mean_flow_xy": [round(float(vx_m_np[ys, xs].mean()), 4), round(float(vy_m_np[ys, xs].mean()), 4)],
+                "temporal_change_energy": round(float(o_dmag.mean()), 5),
+                "temporal_rgb_corr": {"R_B": r_rb_t, "R_G": r_rg_t, "G_B": r_gb_t},
+                "rb_temporal_regime": rb_regime,
+            })
+            obj_motion_env.append(o_dmag)
+            obj_dRGB_env.append(o_dRGB)
+
+        # Adjacent emergent object boundaries -> luminance-only (R&B move same) vs chromatic split (R&B diverge)!
+        adj_pairs = set()
+        for y in range(h_g):
+            for x in range(w_g):
+                oi = int(obj_map[y, x])
+                if oi < 0:
+                    continue
+                if x + 1 < w_g and obj_map[y, x + 1] >= 0 and int(obj_map[y, x + 1]) != oi:
+                    a, b = sorted((oi, int(obj_map[y, x + 1])))
+                    adj_pairs.add((a, b))
+                if y + 1 < h_g and obj_map[y + 1, x] >= 0 and int(obj_map[y + 1, x]) != oi:
+                    a, b = sorted((oi, int(obj_map[y + 1, x])))
+                    adj_pairs.add((a, b))
+
+        boundaries: List[Dict[str, Any]] = []
+        for oi, oj in sorted(adj_pairs)[:12]:
+            d_rgb = np.array(objects[oi]["mean_rgb"]) - np.array(objects[oj]["mean_rgb"])
+            d_r, d_g, d_b = float(d_rgb[0]), float(d_rgb[1]), float(d_rgb[2])
+            t_corr_oi_oj = _safe_corr(obj_motion_env[oi], obj_motion_env[oj])
+            if d_r * d_b < 0.0 or abs(d_r - d_b) > abs(d_r + d_b) * 0.5:
+                b_kind = "chromatic_rb_separated_boundary"
+            else:
+                b_kind = "luminance_or_shared_rb_boundary"
+            boundaries.append({
+                "pair": [objects[oi]["obj_id"], objects[oj]["obj_id"]],
+                "boundary_kind": b_kind,
+                "delta_rgb": [round(d_r, 4), round(d_g, 4), round(d_b, 4)],
+                "temporal_motion_corr": t_corr_oi_oj,
+            })
+
+        # === 5. CROSS-MODAL AUDIO BAND <-> EMERGENT OBJECT CO-VARIATION BINDING ===
+        audio_bindings: List[Dict[str, Any]] = []
+        if audio_bands is not None:
+            ab = np.asarray(audio_bands, dtype=np.float32)
+            if ab.ndim == 2 and ab.shape[0] >= 4:
+                n_sync = min(ab.shape[0], T - 1)
+                d_aud = np.diff(ab[:n_sync], axis=0) if n_sync >= 3 else ab[:n_sync]
+                for oi in range(len(objects)):
+                    o_sig = obj_motion_env[oi][: d_aud.shape[0]]
+                    if d_aud.shape[0] < 3 or o_sig.size != d_aud.shape[0]:
+                        continue
+                    best_b = -1
+                    best_abs = 0.0
+                    best_r = 0.0
+                    for b_i in range(d_aud.shape[1]):
+                        rv = _safe_corr(o_sig, d_aud[:, b_i])
+                        if abs(rv) > best_abs:
+                            best_abs = abs(rv)
+                            best_r = rv
+                            best_b = b_i
+                    if best_b >= 0 and best_abs >= sig_r:
+                        audio_bindings.append({
+                            "obj_id": objects[oi]["obj_id"],
+                            "bound_audio_band_idx": int(best_b),
+                            "temporal_corr": best_r,
+                            "binding": "coupled_with_audio_band",
+                        })
+
+        rb_linked_pct = round(100.0 * float((rb_spatial_corr_map >= 0.5).mean()), 2)
+        rb_sep_pct = round(100.0 * float((rb_spatial_corr_map <= -0.2).mean()), 2)
+        return {
+            "status": "ok",
+            "device": self.device,
+            "frames_processed": int(T),
+            "grid_hw": [h_g, w_g],
+            "affinity_median_threshold": round(aff_thr, 4),
+            "emergent_objects_count": len(objects),
+            "emergent_objects": objects,
+            "adjacent_boundaries": boundaries,
+            "chromatic_field_coupling": {
+                "global_temporal_rgb_corr": global_temporal_rgb_corr,
+                "significance_corr_floor": round(sig_r, 4),
+                "spatial_rb_linked_area_pct": rb_linked_pct,
+                "spatial_rb_separated_area_pct": rb_sep_pct,
+                "spatial_rg_mean_corr": round(float(rg_spatial_corr_map.mean()), 4),
+                "spatial_gb_mean_corr": round(float(gb_spatial_corr_map.mean()), 4),
+                "spatial_rb_mean_corr": round(float(rb_spatial_corr_map.mean()), 4),
+            },
+            "audio_visual_bindings": audio_bindings,
+            "online_predictive_learning": {
+                "train_steps": int(t_split),
+                "unseen_future_steps": int(T - 1 - t_split),
+                "prior_samples_seen": prior_seen,
+                "total_samples_seen": prior_seen + (int(t_split) if accepted_update else 0),
+                "unseen_rmse_static_no_learning": round(rmse_static, 6),
+                "unseen_rmse_before_this_video": round(rmse_before_online, 6),
+                "unseen_rmse_after_online_update": round(rmse_after_online, 6),
+                "gain_vs_static_pct": round(100.0 * (rmse_static - rmse_after_online) / max(rmse_static, 1e-8), 2),
+                "gain_vs_before_pct": round(100.0 * (rmse_before_online - rmse_after_online) / max(rmse_before_online, 1e-8), 2),
+                "update_accepted": accepted_update,
+            },
+        }
+
+
 
 class WholeBodySensoryPrismLattice:
     """

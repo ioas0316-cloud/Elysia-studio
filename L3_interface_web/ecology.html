@@ -535,16 +535,6 @@
           </div>
           <pre id="selfZoomOutput" class="scroll-list" style="max-height:220px; font-size:11px; white-space:pre-wrap; margin:0; padding:6px; background:var(--bg-canvas); border:1px solid var(--border-hair);">줌 관측 대기 중...</pre>
         </div>
-        <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--border-hair);">
-          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:6px;">
-            <strong style="font-size:12px;">통합 가역 프리즘 (분화→대조→재통합→재검증):</strong>
-            <input id="prismBaseInput" type="text" value="data/open_sandbox/blender_organ_probe/bl_before.png" style="flex:1; min-width:150px; background:var(--bg-canvas); border:1px solid var(--border-strong); padding:3px 6px; font-size:11.5px;">
-            <input id="prismDonorInput" type="text" value="data/open_sandbox/blender_organ_probe/bl_after.png" style="flex:1; min-width:150px; background:var(--bg-canvas); border:1px solid var(--border-strong); padding:3px 6px; font-size:11.5px;">
-            <input id="prismSwapLayers" type="text" value="S4" placeholder="교체 계층 예: S4,S3" style="width:90px; background:var(--bg-canvas); border:1px solid var(--border-strong); padding:3px 6px; font-size:11.5px;">
-            <button id="btnPrismRun" class="btn emerald">프리즘 실행</button>
-          </div>
-          <pre id="prismOutput" class="scroll-list" style="max-height:180px; font-size:11px; white-space:pre-wrap; margin:0; padding:6px; background:var(--bg-canvas); border:1px solid var(--border-hair);">3D(.glb)·시각·코드·물리 대상 경로를 입력해 프리즘 대조/재통합...</pre>
-        </div>
       </div>
 
       <div class="panel">
@@ -720,24 +710,6 @@
       }
 
       document.getElementById('btnRefreshCirculatory')?.addEventListener('click', () => renderCirculatoryPanel(null));
-      document.getElementById('btnPrismRun')?.addEventListener('click', async () => {
-        const outEl = document.getElementById('prismOutput');
-        const base = document.getElementById('prismBaseInput')?.value?.trim() || '';
-        const donor = document.getElementById('prismDonorInput')?.value?.trim() || '';
-        const swap = (document.getElementById('prismSwapLayers')?.value || '').split(',').map((s) => s.trim()).filter(Boolean);
-        if (outEl) outEl.textContent = '프리즘 분화·대조·재통합 실행 중...';
-        try {
-          const r = await fetch('/api/cognition/prism-cycle', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ base, donor, swap_layers: swap, domain: 'auto' }),
-          });
-          const j = await r.json();
-          if (outEl) outEl.textContent = JSON.stringify(j, null, 2).slice(0, 4000);
-        } catch (err) {
-          if (outEl) outEl.textContent = '프리즘 실행 실패: ' + err;
-        }
-      });
       document.getElementById('btnRunAutoLoop')?.addEventListener('click', async () => {
         const btn = document.getElementById('btnRunAutoLoop');
         if (btn) btn.disabled = true;

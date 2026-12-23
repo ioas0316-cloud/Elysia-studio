@@ -23,7 +23,7 @@
 
 ### A. 활성 정규 코어 웹 페이지 & API (2026-12-22 실측 기준)
 - **주요 웹 페이지**:
-  - `/ecology` (`L3_interface_web/ecology.html`): Panel 9 순환 버스·7구획 BBB·2차 메타관측자·다중 줌(`S0~S4`)·`prism-cycle` UI
+  - `/ecology` (`L3_interface_web/ecology.html`): Panel 9 순환 버스·7구획 BBB·2차 메타관측자·다중 줌(`S0~S4`) UI (`prism-cycle` UI 2026-12-23 제거)
   - `/` (`vr_rotor_world.html`): 4D 실사 미디어 로터 오픈월드 (4스케일 + 외부 영상/유튜브/웹캠 + 5모드 위상 적응 프리즘)
   - `/sanctuary`: 엘리시아 성소 (자기 스펙트럼 대화·관측 인터페이스)
   - `/roadmap`: 통합 진화 로드맵 뷰어 (`L3_interface_web/roadmap.md` 실시간 렌더링)
@@ -37,10 +37,7 @@
 | `/api/cognition/heartbeat` | `GET` / `POST` | 적응형 실시간·유휴·인지 `setTimeout` 심장박동 조회/제어 |
 | `/api/cognition/self-zoom` | `GET` | `S0~S4` × 7관점(`all/structural/temporal/boundary/hardware/epistemic/dataflow`) 자기 조망 |
 | `/api/cognition/mirror-compare` | `GET` | 계층 거울 대조 (`log-Sobel phaseCorrelate` + 쌍방향 `Retinex`) |
-| `/api/cognition/prism-cycle` | `POST` | `prism_split → prism_diff → prism_recombine → 재통과 검증` (visual/code/physics/glb3d) |
-| `/api/cognition/ground-parts` | `POST` | `.glb` 관절·재질 / `.mp4` `LMS`·`Magno/Parvo`·달팽이관 DB 배선 |
-| `/api/cognition/change-plan` | `POST` | 계층 차이 기반 변경 계획 도출(`neural_change_plan`) |
-| `/api/cognition/plasticity-step` | `POST` | `plastic_syn` 가소성 스텝 + `H1~H4` 반사실 원인 분리(`causal_ablation`) |
+| `/api/cognition/ground-parts` | `POST` | `.glb` 관절(기구학적 트리 토폴로지 그룹)·재질 / `.mp4` `LMS`·`Magno/Parvo`·달팽이관 DB 배선 |
 | `/api/cognition/sensorimotor-tick` | `POST` | `source='auto'` 단일 통합 폐루프 1틱 실행 |
 
 - **기존 소버린/미디어 REST API**:
@@ -56,7 +53,7 @@
 
 데몬 명령 `op: number_process_trace`는 `left`, `right`, 선택적 `symbols`를 받아 위치값 덧셈의 자리별 원천·올림 과정·결과·재관측 흔적을 반환합니다. 이는 숫자 프로토콜의 제한된 첫 추적 경로이며, 전체 관측 프로토콜의 완성을 뜻하지 않습니다.
 
-- **미연결 워커 액션 (`server.js` HTTP 라우트 미추가)**: `warm_sensory_worker.py`의 `r3_self_correct`, `existing_neural_state`, `perceive_units`, `derive_process` 액션은 워커 내부에만 노출됨.
+- **미연결 워커 액션 (`server.js` HTTP 라우트 미추가)**: `warm_sensory_worker.py`의 `existing_neural_state`, `perceive_units`, `derive_process` 액션은 워커 내부에만 노출됨. (`prism_cycle`, `change_plan`, `plasticity_step`, `r3_self_correct`는 `docs/06` `§6`/`§9.7` 정합성 정리에 따라 2026-12-23 제거됨.)
 
 ### B. 레거시 / 병렬 실험 API (통합·아카이브 대상)
 현재 `server.js`에서 `warm_sensory_worker.py` 외 별도 Python 스크립트를 개별 스폰하는 경로들입니다:
@@ -94,4 +91,4 @@
 | `PROJECT_MAP.md` | 기존 디렉토리 카탈로그 및 테스트표 | `00_SYSTEM_INDEX.md` · `README.md` |
 
 ---
-*연결 문서*: [프로젝트 개요 (`README.md`)](../README.md) · [00. 시스템 통합 색인](./00_SYSTEM_INDEX.md) · [01. 원리·인지 헌법](./01_PRINCIPLES_AND_RELATIONAL_SPEC.md) · [02. 통합 아키텍처](./02_UNIFIED_CORE_AND_ENGINE_ARCHITECTURE.md) · [03. 레퍼런스 해부 & 로드맵](./03_REFERENCE_DISSECTION_AND_MASTER_ROADMAP.md) · [05. 학습 역량 정밀 명세](./05_LEARNING_AND_CAPABILITY_SPEC.md)
+*연결 문서*: [프로젝트 개요 (`README.md`)](../README.md) · [00. 시스템 통합 색인](./00_SYSTEM_INDEX.md) · [01. 원리·인지 헌법](./01_PRINCIPLES_AND_RELATIONAL_SPEC.md) · [02. 통합 아키텍처](./02_UNIFIED_CORE_AND_ENGINE_ARCHITECTURE.md) · [03. 레퍼런스 해부 & 로드맵](./03_REFERENCE_DISSECTION_AND_MASTER_ROADMAP.md) · [05. 학습 역량 정밀 명세](./05_LEARNING_AND_CAPABILITY_SPEC.md) · [06. 언어 최상위 질서 통합 명세서](./06_LANGUAGE_TOP_ORDER_CAUSAL_PROTOCOL_SPEC.md)
