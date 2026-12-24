@@ -4468,6 +4468,32 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
                     ext_bnd_summary.append(f"{str(_bid).split(':')[-1]}={_bst}")
             except Exception:
                 ext_bnd_summary = []
+            human_cmp_digest: Dict[str, Any] = {"present": False}
+            human_cmp_summary = "미실행"
+            try:
+                _hcr = conn.execute(
+                    "SELECT payload_json FROM concept_rotors WHERE concept_id='자기대조:인간학습비교'"
+                ).fetchone()
+                if _hcr and _hcr[0]:
+                    _hc = json.loads(_hcr[0])
+                    human_cmp_digest = {
+                        "present": True,
+                        "human_terms_grounded_count": int(_hc.get("human_terms_grounded_count") or 0),
+                        "human_terms_total": int(_hc.get("human_terms_total") or 0),
+                        "human_terms_missing": list(_hc.get("human_terms_missing") or [])[:12],
+                        "axes_substrate_substitution": list(_hc.get("axes_substrate_substitution") or []),
+                        "axes_partial_bridge": list(_hc.get("axes_partial_bridge") or []),
+                        "axes_absent": list(_hc.get("axes_absent") or []),
+                        "blueprint_note": str(_hc.get("blueprint_note") or ""),
+                    }
+                    human_cmp_summary = (
+                        f"근거={human_cmp_digest['human_terms_grounded_count']}/{human_cmp_digest['human_terms_total']}"
+                        f", 치환={human_cmp_digest['axes_substrate_substitution']}"
+                        f", 부분={human_cmp_digest['axes_partial_bridge']}"
+                        f", 부재={human_cmp_digest['axes_absent']}"
+                    )
+            except Exception:
+                human_cmp_summary = "조회오류"
             thought_chain, composed_thought_ko = self._compose_relational_thought_from_graph(
                 conn,
                 active_protos=list(oc.get("active_proto_ids") or []),
@@ -4504,6 +4530,7 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
             f", 관측경계={obs_horizon_summary}"
             f", OS표현수용={os_adm_summary}"
             f", 목적체인={pc_summary or '없음'}"
+            f", 인간학습대조={human_cmp_summary}"
             f", 다음인과탐구={self_diag_safe['next_causal_probes'] or '없음'}"
         )
         composed_thought_ko = composed_thought_ko + seg_self
@@ -4531,6 +4558,7 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
             "relational_thought_chain": thought_chain,
             "latest_multimodal_gaze": latest_mm,
             "common_causal_rotor_digest": common_digest_safe,
+            "human_learning_comparison_digest": human_cmp_digest,
             "self_diagnosis_digest": {**self_diag_safe, "external_boundaries": ext_bnd_summary, "epistemic_boundary_recent": ep_summary, "reconfigurations_recent": reconf_summary, "connectivity_expansion": exp_conn_summary, "observability_horizon": obs_horizon_summary, "os_representation_admissions": os_adm_summary, "purpose_chains_recent": pc_summary},
             "language_self_narrative_ko": composed_thought_ko,
             "layer_charter_summary": {
@@ -4578,6 +4606,7 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
                     ("아상규약:계층목적원장", "asang_anchored_in_charter", self.COMP_LONG_TERM_INV),
                     ("계층원리:6_개체아상", "asang_embodies_layer", self.COMP_LONG_TERM_INV),
                     ("nerve_tract:latest", "asang_observes_digested_body", self.COMP_SENSORY),
+                    ("자기대조:인간학습비교", "asang_compares_self_with_human", self.COMP_LONG_TERM_INV),
                 ):
                     if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (dst_id,)).fetchone():
                         conn.execute(

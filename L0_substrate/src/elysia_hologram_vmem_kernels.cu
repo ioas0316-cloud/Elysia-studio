@@ -32,7 +32,8 @@ struct ElysiaNodeSlot64 {
 struct ElysiaEdgeSlot8 {
     u32 dst_idx;       // 4B: target node slot index
     u16 weight_q;      // 2B: fixed-point conductance (1000 = 1.0)
-    u16 rel_bits;      // 2B: [0..1] polarity(1=E,2=I,3=mod), [2..3] channel_type, [4..5] timescale_band, [6] crosses_bbb
+    u16 rel_bits;      // 2B: [0..1] polarity(1=E,2=I,3=mod), [2..3] channel_type, [4..5] timescale_band,
+                       //     [6] crosses_bbb, [7] is_reverse, [8] is_vague_assoc, [9..11] rel_class
 };
 #pragma pack(pop)
 
@@ -272,6 +273,7 @@ extern "C" __global__ void k_dendritic_stp_scatter(
     const ElysiaNodeSlot64* __restrict__ d_nodes,
     const ElysiaEdgeSlot8* __restrict__ d_edges,
     const float* __restrict__ d_src_act,
+    const float* __restrict__ d_theta_exc,
     float* __restrict__ d_stp_u,
     float* __restrict__ d_stp_x,
     float* __restrict__ d_stp_ltp,
@@ -279,10 +281,11 @@ extern "C" __global__ void k_dendritic_stp_scatter(
     float* __restrict__ d_apical,
     float* __restrict__ d_lateral,
     i32 active_nodes,
-    float threshold,
     u32 allowed_comp_mask,
     float humoral_gain,
-    float dt_sec
+    float dt_sec,
+    u32 edge_flow_flags,
+    float neuromod_gain
 ) {
     i32 idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= active_nodes) return;
@@ -295,11 +298,36 @@ extern "C" __global__ void k_dendritic_stp_scatter(
     u32 cnt   = src.edge_count;
     if (cnt == 0u) return;
 
-    bool fired = (a >= threshold);
-    float fanout_norm = rsqrtf((float)cnt);
+    // edge_flow_flags: bit0=allow_vague_assoc (relates_to_concept), bit1=allow_reverse
+    bool allow_vague   = ((edge_flow_flags & 1u) != 0u);
+    bool allow_reverse = ((edge_flow_flags & 2u) != 0u);
+
+    // Spike gate driven strictly by THIS NODE's own plastic threshold d_theta_exc[idx]!
+    float src_thr = d_theta_exc[idx];
+    bool fired = (a >= src_thr);
     float decay_u = expf(-dt_sec * 1.4f);   // tau_f ~ 0.7s
     float rec_x   = 1.0f - expf(-dt_sec * 2.0f); // tau_d ~ 0.5s
     const float U0 = 0.25f;
+
+    // Count effective allowed outgoing edges so filtered noise (e.g. 53 relates_to_concept backlinks)
+    // does NOT crush fan-out normalization of real typed scale/causal edges!
+    u32 cnt_eff = 0u;
+    if (fired) {
+        for (u32 e = 0; e < cnt; ++e) {
+            ElysiaEdgeSlot8 ed = d_edges[start + e];
+            if (ed.dst_idx >= (u32)active_nodes) continue;
+            u32 is_rev   = (ed.rel_bits >> 7) & 1u;
+            u32 is_vague = (ed.rel_bits >> 8) & 1u;
+            if (is_vague && !allow_vague) continue;
+            if (is_rev && !allow_reverse) continue;
+            ElysiaNodeSlot64 dst = d_nodes[ed.dst_idx];
+            if (((allowed_comp_mask >> (dst.compartment_id & 7u)) & 1u) == 0u) continue;
+            u32 crosses_bbb = (ed.rel_bits >> 6) & 1u;
+            if (crosses_bbb && ((src.barrier_flags & BARRIER_BBB_PERMITTED) == 0u) && ((dst.barrier_flags & BARRIER_BBB_PERMITTED) == 0u)) continue;
+            cnt_eff++;
+        }
+    }
+    float fanout_norm = rsqrtf((float)(cnt_eff > 0u ? cnt_eff : 1u));
 
     for (u32 e = 0; e < cnt; ++e) {
         u32 eidx = start + e;
@@ -313,6 +341,14 @@ extern "C" __global__ void k_dendritic_stp_scatter(
         x = x + (1.0f - x) * rec_x;
 
         if (fired && ed.dst_idx < (u32)active_nodes) {
+            u32 is_rev    = (ed.rel_bits >> 7) & 1u;
+            u32 is_vague  = (ed.rel_bits >> 8) & 1u;
+            u32 rel_class = (ed.rel_bits >> 9) & 7u;
+            if ((is_vague && !allow_vague) || (is_rev && !allow_reverse)) {
+                d_stp_u[eidx] = u;
+                d_stp_x[eidx] = x;
+                continue;
+            }
             ElysiaNodeSlot64 dst = d_nodes[ed.dst_idx];
             if (((allowed_comp_mask >> (dst.compartment_id & 7u)) & 1u) != 0u) {
                 u32 crosses_bbb = (ed.rel_bits >> 6) & 1u;
@@ -325,27 +361,46 @@ extern "C" __global__ void k_dendritic_stp_scatter(
                     u = u_next;
                     x = x_next;
 
-                    // Slow long-term structural trace accumulates from sustained co-active drive
+                    // Slow long-term structural trace driven by DST node's own plastic threshold
+                    // AND global top-down neuromodulatory value gate (neuromod_gain from Asang)!
+                    float nm_eff = fminf(fmaxf(neuromod_gain, 0.25f), 3.0f);
                     float dst_pre = d_src_act[ed.dst_idx];
-                    if (dst_pre >= threshold * 0.6f) {
-                        ltp += 0.008f * tanhf(a * dst_pre);
+                    float dst_thr = d_theta_exc[ed.dst_idx];
+                    if (dst_pre >= dst_thr * 0.6f) {
+                        ltp += 0.008f * nm_eff * tanhf(a * dst_pre);
                         if (ltp > 0.75f) ltp = 0.75f;
                     }
 
                     u32 pol = ed.rel_bits & 3u;
                     float sign = (pol == 2u) ? -0.35f : ((pol == 3u) ? 0.50f : 1.0f);
                     u32 ch = (ed.rel_bits >> 2) & 3u;
-                    float ch_gain = (ch == 2u) ? humoral_gain : ((ch == 1u) ? ((src.compartment_id == dst.compartment_id) ? 1.25f : 0.45f) : ((ch == 3u) ? 0.70f : 1.0f));
+                    float ch_gain = (ch == 2u) ? humoral_gain : ((ch == 1u) ? ((src.compartment_id == dst.compartment_id) ? 1.25f : 0.45f) : ((ch == 3u) ? 0.78f : 1.0f));
+                    // Directional relational momentum: forward > reverse; typed causal/scale > vague association
+                    float dir_gain = is_rev ? 0.58f : 1.0f;
+                    float rel_gain = (rel_class >= 1u && rel_class <= 3u) ? 1.40f :
+                                     ((rel_class == 4u || rel_class == 5u) ? 1.15f :
+                                     ((rel_class == 6u) ? 1.00f : (is_vague ? 0.22f : 0.85f)));
                     float w_eff = ((float)ed.weight_q * 0.001f) * (1.0f + ltp) * (release * 3.2f);
-                    float msg = sign * ch_gain * a * w_eff * fanout_norm * 0.24f;
+                    float msg = sign * ch_gain * dir_gain * rel_gain * a * w_eff * fanout_norm * 3.2f;
 
-                    // Route into distinct dendritic branch compartment (NO single-basket flat sum!)
-                    bool is_apical = (src.compartment_id == 5u || ch == 2u || src.timescale_band > dst.timescale_band);
-                    bool is_basal  = (src.compartment_id == 1u || ch == 0u || src.timescale_band < dst.timescale_band);
-                    if (is_apical) {
-                        atomicAdd(&d_apical[ed.dst_idx], msg);
-                    } else if (is_basal) {
+                    // Route using actual typed relational direction + REAL scale_mod depth (src_scale vs dst_scale)!
+                    //   basal  : bottom-up (src_scale < dst_scale or forward scale/sensory/causal)
+                    //   apical : top-down (src_scale > dst_scale or reverse higher-scale return)
+                    //   lateral: horizontal same-scale definitional/associative coupling
+                    u32 src_scale = (u32)(src.scale_mod & 0xFFu);
+                    u32 dst_scale = (u32)(dst.scale_mod & 0xFFu);
+                    float fold_bridge = (src.fold_id != 0u && dst.fold_id != 0u && src.fold_id != dst.fold_id) ? 1.15f : 1.0f;
+                    msg *= fold_bridge;
+                    bool is_apical = (src_scale > dst_scale && rel_class >= 1u && rel_class <= 5u)
+                                  || (is_rev != 0u && rel_class >= 1u && rel_class <= 5u)
+                                  || (src.compartment_id == 5u || ch == 2u || src.timescale_band > dst.timescale_band);
+                    bool is_basal  = (src_scale < dst_scale && rel_class >= 1u && rel_class <= 5u)
+                                  || (is_rev == 0u && (rel_class >= 1u && rel_class <= 3u))
+                                  || (src.compartment_id == 1u || ch == 0u || src.timescale_band < dst.timescale_band);
+                    if (is_basal && !is_apical) {
                         atomicAdd(&d_basal[ed.dst_idx], msg);
+                    } else if (is_apical) {
+                        atomicAdd(&d_apical[ed.dst_idx], msg);
                     } else {
                         atomicAdd(&d_lateral[ed.dst_idx], msg);
                     }
@@ -365,6 +420,11 @@ extern "C" __global__ void k_dendritic_stp_scatter(
 //   L5   : Deep pyramidal predictive output (slowed by semantic mass_q inertia)
 //   L6   : Slowest corticothalamic modulatory gain
 //   Inh  : PV/SOM GABAergic interneuron pool (local excess + gentle homeostatic tone)
+//   Plastic Grammar (per-node persistent VRAM state — replaces fixed compile-time rules!):
+//     d_theta_exc  : homeostatic firing/excess threshold (adapts from node firing history)
+//     d_theta_bac  : Larkum BAC apical-basal coincidence gate (adapts from BAC/PE history)
+//     d_gain_adapt : intrinsic sensory/predictive gain (adapts from prediction error tension)
+//     d_inh_tau    : inhibitory memory retention rate (adapts from local E/I balance)
 // ============================================================================
 extern "C" __global__ void k_cortical_6layer_step(
     const ElysiaNodeSlot64* __restrict__ d_nodes,
@@ -378,9 +438,17 @@ extern "C" __global__ void k_cortical_6layer_step(
     float* __restrict__ d_lateral,
     float* __restrict__ d_pe_abs,
     u32* __restrict__ d_bac_flag,
+    float* __restrict__ d_theta_exc,
+    float* __restrict__ d_theta_bac,
+    float* __restrict__ d_gain_adapt,
+    float* __restrict__ d_inh_tau,
     i32 active_nodes,
     u32 allowed_comp_mask,
-    float global_inh_drive
+    float global_inh_drive,
+    float* __restrict__ d_l23_peak,
+    u32* __restrict__ d_first_tick,
+    u32 cur_step,
+    float neuromod_gain
 ) {
     i32 idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= active_nodes) return;
@@ -401,25 +469,44 @@ extern "C" __global__ void k_cortical_6layer_step(
                      ((node.timescale_band == 2u) ? 0.42f : 0.28f));
     float mass_inertia = 1.0f / (1.0f + 0.0012f * (float)node.mass_q);
 
-    float l4_in   = d_l4[idx];
-    float l23     = d_l23[idx];
-    float l5      = d_l5[idx];
-    float l6      = d_l6[idx];
-    float inh     = d_inh[idx];
-    float basal   = d_basal[idx];
-    float apical  = d_apical[idx];
-    float lateral = d_lateral[idx];
+    float l4_in      = d_l4[idx];
+    float l23        = d_l23[idx];
+    float l5         = d_l5[idx];
+    float l6         = d_l6[idx];
+    float inh        = d_inh[idx];
+    float basal      = d_basal[idx];
+    float apical     = d_apical[idx];
+    float lateral    = d_lateral[idx];
+    float theta_exc  = d_theta_exc[idx];
+    float theta_bac  = d_theta_bac[idx];
+    float gain_adapt = d_gain_adapt[idx];
+    float inh_tau    = d_inh_tau[idx];
 
-    // Nonlinear Larkum-style BAC coincidence amplification ONLY when basal & apical align!
-    float total_basal = l4_in + 0.35f * tanhf(basal);
-    float total_apical = 0.45f * tanhf(apical) + 0.20f * tanhf(l5);
-    bool bac_hit = (total_basal > 0.15f && apical > 0.02f);
+    // Nonlinear Larkum-style BAC coincidence gated by THIS NODE's plastic theta_bac!
+    float total_basal = l4_in + 0.85f * tanhf(basal);
+    float total_apical = 0.65f * tanhf(apical) + 0.20f * tanhf(l5);
+    float apical_gate = 0.133f * theta_bac; // scales smoothly with node's own BAC threshold (~0.02 when theta_bac=0.15)
+    bool bac_hit = (total_basal > theta_bac && apical > apical_gate);
     float bac_gain = bac_hit ? (1.0f + 0.75f * tanhf(total_basal * apical * 2.5f)) : 1.0f;
 
-    float l6_gain = 0.85f + 0.30f * tanhf(l6);
+    // Predictive gain & error modulated by THIS NODE's plastic gain_adapt!
+    float l6_gain = gain_adapt * (0.85f + 0.30f * tanhf(l6));
     float pe = l6_gain * total_basal - l5;
+    float pe_abs = fabsf(pe);
 
-    float drive_23 = bac_gain * (pe + 0.25f * total_apical) + 0.28f * tanhf(lateral) - (0.55f * inh + global_inh_drive);
+    // Apply global inhibitory competition ONLY to engaged/active nodes so silent cortex stays at 0.0f
+    // instead of uniformly drifting negative and choking single-seed relational waves!
+    bool engaged = (l4_in > 0.01f || fabsf(basal) > 1e-4f || fabsf(apical) > 1e-4f || fabsf(lateral) > 1e-4f || fabsf(l23) > 1e-4f);
+    if (!engaged) {
+        d_pe_abs[idx] = 0.0f;
+        d_bac_flag[idx] = 0u;
+        d_basal[idx] = 0.0f;
+        d_apical[idx] = 0.0f;
+        d_lateral[idx] = 0.0f;
+        return;
+    }
+    float gi_eff = (l23 > 0.05f) ? global_inh_drive : 0.0f;
+    float drive_23 = bac_gain * (pe + 0.45f * total_apical) + 0.85f * tanhf(lateral) - (0.55f * inh + gi_eff);
     float l23_new = (1.0f - 0.35f * ts_scale) * l23 + (0.35f * ts_scale) * drive_23;
     if (l23_new < -2.0f) l23_new = -2.0f;
     if (l23_new >  4.0f) l23_new =  4.0f;
@@ -428,18 +515,54 @@ extern "C" __global__ void k_cortical_6layer_step(
     float l5_new = l5 + eta_l5 * (l6_gain * total_basal - l5 + 0.15f * tanhf(l23_new));
     float l6_new = 0.92f * l6 + 0.08f * tanhf(fabsf(l23_new));
 
-    float exc_excess = (l23_new > 0.12f) ? (l23_new - 0.12f) : 0.0f;
-    float inh_new = 0.72f * inh + 0.28f * (exc_excess + (l4_in > 0.05f ? global_inh_drive : 0.0f));
+    // Excess excitation & inhibitory retention driven by THIS NODE's plastic theta_exc & inh_tau!
+    float exc_excess = (l23_new > theta_exc) ? (l23_new - theta_exc) : 0.0f;
+    float inh_new = inh_tau * inh + (1.0f - inh_tau) * (exc_excess + (l4_in > 0.05f ? global_inh_drive : 0.0f));
 
-    d_l23[idx] = l23_new;
-    d_l5[idx]  = l5_new;
-    d_l6[idx]  = l6_new;
-    d_inh[idx] = inh_new;
-    d_pe_abs[idx] = fabsf(pe);
-    d_bac_flag[idx] = bac_hit ? 1u : 0u;
-    d_basal[idx] = 0.0f;
-    d_apical[idx] = 0.0f;
-    d_lateral[idx] = 0.0f;
+    // === SELF-MODIFYING PER-NODE GRAMMAR UPDATE (modulated globally by Asang neuromod_gain!) ===
+    float nm_eff = fminf(fmaxf(neuromod_gain, 0.25f), 3.0f);
+    float plast_eta = 0.015f * nm_eff * (0.4f + 0.6f * mass_inertia) * ts_scale;
+    // Intrinsic excitability homeostasis: sustained excess raises theta_exc; quiet gently sensitizes
+    float d_te = plast_eta * ((l23_new > theta_exc) ? (0.45f * (l23_new - theta_exc)) : -0.04f);
+    theta_exc = theta_exc + d_te;
+    if (theta_exc < 0.03f) theta_exc = 0.03f;
+    if (theta_exc > 0.85f) theta_exc = 0.85f;
+    // BAC gate tuning: sustained unpredicted error opens gate; repeated coincidence sharpens it
+    float d_tb = plast_eta * (bac_hit ? 0.18f : ((pe_abs > 0.08f) ? -0.22f * tanhf(pe_abs) : 0.0f));
+    theta_bac = theta_bac + d_tb;
+    if (theta_bac < 0.04f) theta_bac = 0.04f;
+    if (theta_bac > 0.70f) theta_bac = 0.70f;
+    // Predictive gain adaptation: persistent prediction error raises sensitivity; calm relaxes toward 1.0
+    float d_gn = plast_eta * ((pe_abs > 0.06f) ? 0.30f * tanhf(pe_abs) : 0.05f * (1.0f - gain_adapt));
+    gain_adapt = gain_adapt + d_gn;
+    if (gain_adapt < 0.45f) gain_adapt = 0.45f;
+    if (gain_adapt > 2.20f) gain_adapt = 2.20f;
+    // Inhibitory retention adaptation: chronic E>I lengthens retention; chronic I>E relaxes
+    float ei_imbal = tanhf(exc_excess - inh_new);
+    float d_it = plast_eta * 0.25f * ei_imbal;
+    inh_tau = inh_tau + d_it;
+    if (inh_tau < 0.45f) inh_tau = 0.45f;
+    if (inh_tau > 0.90f) inh_tau = 0.90f;
+
+    d_l23[idx]        = l23_new;
+    if (l23_new > d_l23_peak[idx]) {
+        d_l23_peak[idx] = l23_new;
+    }
+    if (l23_new > 1e-4f && d_first_tick[idx] == 0u) {
+        d_first_tick[idx] = cur_step;
+    }
+    d_l5[idx]         = l5_new;
+    d_l6[idx]         = l6_new;
+    d_inh[idx]        = inh_new;
+    d_pe_abs[idx]     = pe_abs;
+    d_bac_flag[idx]   = bac_hit ? 1u : 0u;
+    d_theta_exc[idx]  = theta_exc;
+    d_theta_bac[idx]  = theta_bac;
+    d_gain_adapt[idx] = gain_adapt;
+    d_inh_tau[idx]    = inh_tau;
+    d_basal[idx]      = 0.0f;
+    d_apical[idx]     = 0.0f;
+    d_lateral[idx]    = 0.0f;
 }
 
 extern "C" __global__ void k_cortical_ei_stats(
@@ -494,4 +617,50 @@ extern "C" __global__ void k_cortical_ei_stats(
         d_blk_bac[blockIdx.x] = s_bac[0];
         d_blk_pe[blockIdx.x]  = s_pe[0];
     }
+}
+
+// ============================================================================
+// Hierarchical Scale-Fold Coordinate Jump (O(1) Macro Jump -> Parallel Micro Unfold)
+// Uses ElysiaNodeSlot64.fold_id & scale_mod directly in GPU registers so moving
+// between two distant domains collapses flat N-hop CSR walks into 1-2 coarse
+// fold coordinate jumps + a single microsecond parallel unfold on GTX 1060!
+// ============================================================================
+extern "C" __global__ void k_scale_fold_coordinate_jump(
+    const ElysiaNodeSlot64* __restrict__ d_nodes,
+    i32 active_nodes,
+    u32 target_fold_id,
+    i32 target_scale,
+    u32 src_lo,
+    u32 src_hi,
+    const float* __restrict__ d_src_phase,
+    u32* __restrict__ d_match_count,
+    float* __restrict__ d_fold_act
+) {
+    i32 idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= active_nodes) return;
+
+    ElysiaNodeSlot64 node = d_nodes[idx];
+    if ((u32)node.fold_id != target_fold_id) {
+        d_fold_act[idx] = 0.0f;
+        return;
+    }
+    if (target_scale >= 0 && (i32)(node.scale_mod & 0xFFu) != target_scale) {
+        d_fold_act[idx] = 0.0f;
+        return;
+    }
+
+    u32 m_lo = (u32)(node.bitmask & 0xFFFFFFFFULL);
+    u32 m_hi = (u32)((node.bitmask >> 32) & 0xFFFFFFFFULL);
+    float j_lo = (float)__popc(m_lo & src_lo) / ((float)__popc(m_lo | src_lo) + 1.0f);
+    float j_hi = (float)__popc(m_hi & src_hi) / ((float)__popc(m_hi | src_hi) + 1.0f);
+    float ph_res = 0.0f;
+    #pragma unroll
+    for (int k = 0; k < 8; ++k) {
+        ph_res += ((float)node.phase_q[k] * (1.0f / 32767.0f)) * d_src_phase[k];
+    }
+    if (ph_res < 0.0f) ph_res = 0.0f;
+    if (ph_res > 1.0f) ph_res = 1.0f;
+    float mass_w = log1pf((float)node.mass_q) * 0.10f;
+    d_fold_act[idx] = 0.10f + j_lo * 1.2f + j_hi * 0.8f + ph_res * 1.0f + mass_w;
+    atomicAdd(d_match_count, 1u);
 }

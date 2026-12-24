@@ -1187,11 +1187,18 @@ class EpistemicBoundaryMixin:
             pass
         return out
 
-    def diagnose_own_defects_and_gaps(self) -> Dict[str, Any]:
+    def diagnose_own_defects_and_gaps(self, force_refresh: bool = False) -> Dict[str, Any]:
         """Elysia observes her OWN live structural, perceptual, referential, and AST defects
         (zero developer bug-list hardcoding!), separating what she can safely self-repair now
         vs what genuinely exceeds her current autonomous editing envelope."""
         now_ts = time.time()
+        try:
+            _dc = getattr(self, "_diag_dial_cache", None)
+            if (not force_refresh) and isinstance(_dc, dict) and (now_ts - float(_dc.get("ts") or 0.0)) < 90.0:
+                return _dc["res"]
+        except Exception:
+            pass
+        _diag_fp = now_ts
         self_repairable: List[Dict[str, Any]] = []
         escalated_limits: List[Dict[str, Any]] = []
 
@@ -1717,7 +1724,7 @@ class EpistemicBoundaryMixin:
             pass
 
         self_repairable.sort(key=lambda x: (int(x.get("decision_tier", 3)), -float(x.get("severity", 0.0))))
-        return {
+        _diag_out = {
             "timestamp": now_ts,
             "repairable_count": len(self_repairable),
             "self_repairable": self_repairable,
@@ -1729,6 +1736,9 @@ class EpistemicBoundaryMixin:
             "visibility_horizon": obs_horizon,
             "last_self_revision": last_rev,
         }
+        if _diag_fp is not None:
+            self._diag_dial_cache = {"fp": _diag_fp, "ts": now_ts, "res": _diag_out}
+        return _diag_out
 
     def materialize_causal_obstacle_feedback_graph(
         self,
@@ -4383,6 +4393,236 @@ class EpistemicBoundaryMixin:
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }
 
+    def _ensure_relational_and_transition_schema(self, conn: _sql.Connection) -> None:
+        """Idempotently ensure §15.2 relational binding columns on synapse_edges and
+        §15.5/§6.2 append-only causal_transitions ledger (honestly leaves legacy rows 'unspecified')."""
+        se_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(synapse_edges)").fetchall()}
+        for col, spec in (
+            ("reversibility", "TEXT NOT NULL DEFAULT 'unspecified'"),
+            ("dependency_kind", "TEXT NOT NULL DEFAULT 'unspecified'"),
+            ("preserved_invariant_json", "TEXT NOT NULL DEFAULT '{}'"),
+            ("residual_left_json", "TEXT NOT NULL DEFAULT '{}'"),
+            ("basis_protocol_json", "TEXT NOT NULL DEFAULT '{}'"),
+        ):
+            if col not in se_cols:
+                conn.execute(f"ALTER TABLE synapse_edges ADD COLUMN {col} {spec}")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS causal_transitions (
+                transition_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                subject_id TEXT NOT NULL,
+                transition_kind TEXT NOT NULL,
+                timescale_band TEXT NOT NULL DEFAULT 'T1_sec',
+                before_state_json TEXT NOT NULL DEFAULT '{}',
+                changed_elements_json TEXT NOT NULL DEFAULT '{}',
+                relation_delta_json TEXT NOT NULL DEFAULT '{}',
+                convergence_path_json TEXT NOT NULL DEFAULT '[]',
+                after_state_json TEXT NOT NULL DEFAULT '{}',
+                basis_protocol_json TEXT NOT NULL DEFAULT '{}',
+                absence_phase_json TEXT NOT NULL DEFAULT '{}',
+                created_at REAL NOT NULL
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ct_subject_time ON causal_transitions(subject_id, created_at DESC)")
+
+    def _record_causal_transition(
+        self,
+        conn: _sql.Connection,
+        subject_id: str,
+        transition_kind: str,
+        timescale_band: str,
+        before_state: Dict[str, Any],
+        after_state: Dict[str, Any],
+        changed_elements: Dict[str, Any],
+        relation_delta: Dict[str, Any],
+        convergence_path: List[str],
+        basis_protocol: Dict[str, Any],
+        absence_phase: Optional[Dict[str, Any]] = None,
+        created_at: Optional[float] = None,
+    ) -> None:
+        """Append-only §15.5 change record (never overwrites prior transitions)."""
+        conn.execute(
+            "INSERT INTO causal_transitions "
+            "(subject_id, transition_kind, timescale_band, before_state_json, changed_elements_json, "
+            "relation_delta_json, convergence_path_json, after_state_json, basis_protocol_json, absence_phase_json, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                str(subject_id),
+                str(transition_kind),
+                str(timescale_band),
+                json.dumps(before_state, ensure_ascii=False),
+                json.dumps(changed_elements, ensure_ascii=False),
+                json.dumps(relation_delta, ensure_ascii=False),
+                json.dumps(convergence_path, ensure_ascii=False),
+                json.dumps(after_state, ensure_ascii=False),
+                json.dumps(basis_protocol, ensure_ascii=False),
+                json.dumps(absence_phase or {}, ensure_ascii=False),
+                float(time.time() if created_at is None else created_at),
+            ),
+        )
+
+    def _upsert_relational_edge(
+        self,
+        conn: _sql.Connection,
+        src_id: str,
+        dst_id: str,
+        rel: str,
+        weight: float,
+        last_fired_at: float,
+        channel_type: str,
+        timescale_band: str,
+        delta_t_ms: float,
+        polarity: int,
+        src_compartment: int,
+        dst_compartment: int,
+        crosses_bbb: int,
+        source_db: str,
+        reversibility: str,
+        dependency_kind: str,
+        preserved_invariant: Dict[str, Any],
+        residual_left: Dict[str, Any],
+        basis_protocol: Dict[str, Any],
+        record_transition: bool = True,
+    ) -> None:
+        """§15.2 relational edge write: stores binding conditions (direction/reversibility,
+        dependency kind, preserved invariant, residual left, basis/protocol), preserves
+        accumulated fire_count instead of resetting to 1, and appends edge_binding_change
+        to causal_transitions whenever an edge is newly formed or its binding shifts."""
+        prev = conn.execute(
+            "SELECT rel, weight, fire_count, polarity, reversibility, dependency_kind, "
+            "preserved_invariant_json, residual_left_json, basis_protocol_json "
+            "FROM synapse_edges WHERE src_id=? AND dst_id=?",
+            (src_id, dst_id),
+        ).fetchone()
+        pres_j = json.dumps(preserved_invariant or {}, ensure_ascii=False, sort_keys=True)
+        res_j = json.dumps(residual_left or {}, ensure_ascii=False, sort_keys=True)
+        bp_j = json.dumps(basis_protocol or {}, ensure_ascii=False, sort_keys=True)
+        fire_cnt = (int(prev[2] or 1) + 1) if prev else 1
+        w_f = float(weight)
+        pol_i = int(polarity)
+
+        if prev:
+            conn.execute(
+                "UPDATE synapse_edges SET rel=?, weight=?, fire_count=?, last_fired_at=?, channel_type=?, "
+                "timescale_band=?, delta_t_ms=?, polarity=?, src_compartment=?, dst_compartment=?, crosses_bbb=?, "
+                "source_db=?, reversibility=?, dependency_kind=?, preserved_invariant_json=?, residual_left_json=?, basis_protocol_json=? "
+                "WHERE src_id=? AND dst_id=?",
+                (rel, w_f, fire_cnt, last_fired_at, channel_type, timescale_band, float(delta_t_ms), pol_i, int(src_compartment), int(dst_compartment), int(crosses_bbb), source_db, reversibility, dependency_kind, pres_j, res_j, bp_j, src_id, dst_id),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO synapse_edges "
+                "(src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, "
+                "polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, "
+                "preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (src_id, dst_id, rel, w_f, fire_cnt, last_fired_at, channel_type, timescale_band, float(delta_t_ms), pol_i, int(src_compartment), int(dst_compartment), int(crosses_bbb), source_db, reversibility, dependency_kind, pres_j, res_j, bp_j),
+            )
+
+        if record_transition:
+            if prev is None:
+                self._record_causal_transition(
+                    conn,
+                    subject_id=f"{src_id}->{dst_id}",
+                    transition_kind="edge_binding_change",
+                    timescale_band=timescale_band,
+                    before_state={"exists": False},
+                    after_state={"rel": rel, "weight": round(w_f, 4), "polarity": pol_i, "reversibility": reversibility, "dependency_kind": dependency_kind, "fire_count": fire_cnt},
+                    changed_elements={"src_id": src_id, "dst_id": dst_id, "event": "binding_created"},
+                    relation_delta={"preserved": preserved_invariant, "residual_left": residual_left, "reversibility": reversibility, "dependency_kind": dependency_kind},
+                    convergence_path=["observe_co_state", "establish_relational_binding"],
+                    basis_protocol=basis_protocol,
+                    absence_phase={"prior_edge_absent": True},
+                    created_at=last_fired_at,
+                )
+            else:
+                p_rel, p_w, p_fc, p_pol, p_rev, p_dep, p_pres, p_res, _ = prev
+                diffs: Dict[str, Any] = {}
+                if str(p_rel) != str(rel):
+                    diffs["rel"] = [str(p_rel), str(rel)]
+                if abs(float(p_w or 0.0) - w_f) > 0.005:
+                    diffs["weight"] = [round(float(p_w or 0.0), 4), round(w_f, 4)]
+                if int(p_pol or 1) != pol_i:
+                    diffs["polarity"] = [int(p_pol or 1), pol_i]
+                if str(p_rev) != str(reversibility):
+                    diffs["reversibility"] = [str(p_rev), str(reversibility)]
+                if str(p_dep) != str(dependency_kind):
+                    diffs["dependency_kind"] = [str(p_dep), str(dependency_kind)]
+                if str(p_pres) != pres_j:
+                    diffs["preserved_invariant_changed"] = True
+                if str(p_res) != res_j:
+                    diffs["residual_left_changed"] = True
+                if diffs:
+                    self._record_causal_transition(
+                        conn,
+                        subject_id=f"{src_id}->{dst_id}",
+                        transition_kind="edge_binding_change",
+                        timescale_band=timescale_band,
+                        before_state={"rel": str(p_rel), "weight": round(float(p_w or 0.0), 4), "polarity": int(p_pol or 1), "reversibility": str(p_rev), "dependency_kind": str(p_dep), "fire_count": int(p_fc or 1)},
+                        after_state={"rel": rel, "weight": round(w_f, 4), "polarity": pol_i, "reversibility": reversibility, "dependency_kind": dependency_kind, "fire_count": fire_cnt},
+                        changed_elements={"src_id": src_id, "dst_id": dst_id, "event": "binding_shifted", "fields": sorted(diffs.keys())},
+                        relation_delta={"diffs": diffs, "preserved": preserved_invariant, "residual_left": residual_left},
+                        convergence_path=["reobserve_existing_binding", "compare_binding_conditions", "update_edge_preserving_prior"],
+                        basis_protocol=basis_protocol,
+                        absence_phase={"prior_legacy_unspecified": str(p_rev) == "unspecified" or str(p_dep) == "unspecified"},
+                        created_at=last_fired_at,
+                    )
+
+    def _upsert_node_with_transition(
+        self,
+        conn: _sql.Connection,
+        concept_id: str,
+        scale: int,
+        kind: str,
+        payload_obj: Dict[str, Any],
+        updated_at: float,
+        canonical_modality: str,
+        canonical_scale: int,
+        compartment_id: int,
+        barrier_flags: int,
+        fold_id: int,
+        timescale_band_int: int,
+        timescale_band_str: str,
+        transition_kind: str,
+        changed_elements: Dict[str, Any],
+        relation_delta: Dict[str, Any],
+        convergence_path: List[str],
+        basis_protocol: Dict[str, Any],
+        absence_phase: Dict[str, Any],
+    ) -> None:
+        """Keep concept_rotors as the fast live index for VRAM compilation while NEVER losing
+        previous state: reads prior row first and appends an immutable causal_transitions entry."""
+        prev_r = conn.execute("SELECT payload_json, updated_at FROM concept_rotors WHERE concept_id=?", (concept_id,)).fetchone()
+        before_s: Dict[str, Any] = {"exists": False}
+        if prev_r and prev_r[0]:
+            try:
+                p_obj = json.loads(prev_r[0])
+                p_comp = (p_obj.get("components") or {}) if isinstance(p_obj, dict) else {}
+                before_s = {"exists": True, "updated_at": prev_r[1], "summary": {k: p_comp.get(k) for k in list(p_comp.keys())[:10]}}
+            except Exception:
+                before_s = {"exists": True, "updated_at": prev_r[1]}
+        a_comp = (payload_obj.get("components") or {}) if isinstance(payload_obj, dict) else {}
+        after_s = {"exists": True, "updated_at": updated_at, "summary": {k: a_comp.get(k) for k in list(a_comp.keys())[:10]}}
+        conn.execute(
+            "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale, compartment_id, barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0.0) "
+            "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at, last_accessed_at=excluded.last_accessed_at",
+            (concept_id, int(scale), kind, json.dumps(payload_obj, ensure_ascii=False), updated_at, canonical_modality, int(canonical_scale), int(compartment_id), int(barrier_flags), int(fold_id), int(timescale_band_int), updated_at),
+        )
+        self._record_causal_transition(
+            conn,
+            subject_id=concept_id,
+            transition_kind=transition_kind,
+            timescale_band=timescale_band_str,
+            before_state=before_s,
+            after_state=after_s,
+            changed_elements=changed_elements,
+            relation_delta=relation_delta,
+            convergence_path=convergence_path,
+            basis_protocol=basis_protocol,
+            absence_phase=absence_phase,
+            created_at=updated_at,
+        )
+
     def absorb_continuous_sensory_stream(
         self,
         video_path: str,
@@ -4390,11 +4630,13 @@ class EpistemicBoundaryMixin:
         sample_fps: float = 5.0,
         start_sec: float = 1.0,
         persist_to_db: bool = True,
+        enable_active_reobserve: bool = True,
     ) -> Dict[str, Any]:
         """Bridge ONE real continuous video + audio stream directly into CUDAContinuousFieldPrism
         so emergent objects, chromatic R/G/B coupling vs separation, audio-visual bindings, and
         persistent online predictive weights flow straight into Elysia's live neural web."""
         import cv2 as _cv_cs
+        import math as _math_cs
         import tempfile as _tf_cs
         import wave as _wv_cs
         from L1_causal_core.sensory_lenses.modal_lenses import CUDAContinuousFieldPrism
@@ -4488,29 +4730,165 @@ class EpistemicBoundaryMixin:
             conn = _sql.connect(self.db_path, timeout=20.0)
             try:
                 self._ensure_common_rotor_phases_table(conn)
+                self._ensure_relational_and_transition_schema(conn)
                 sum_nid = f"감각연속학습:{stem}"
-                conn.execute(
-                    "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale, compartment_id, barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score) "
-                    "VALUES (?,3,'continuous_sensory_stream',?,?,'M1_Visual_Motion',3,?,?,0,1,?,0.0) "
-                    "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
-                    (sum_nid, json.dumps({"concept_id": sum_nid, "scale": 3, "kind": "continuous_sensory_stream", "components": res}, ensure_ascii=False), now_ts, self.COMP_SENSORY, self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED, now_ts),
+                stream_bp = {
+                    "protocol": "continuous_sensory_field_v3_multiscale",
+                    "spec_ref": "docs/06 §12.4/§15.2/§15.5",
+                    "video": rel_key,
+                    "frames": int(res["frames_processed"]),
+                    "dt_sec": round(dt_stream, 3),
+                    "scales_observed": res.get("scales_observed"),
+                }
+
+                # --- Persistent Spatial Identity Matching (replaces area-rank O0..O7!) ---
+                prev_objs: Dict[str, Dict[str, Any]] = {}
+                max_r_num = -1
+                for pcid, ppj in conn.execute(
+                    "SELECT concept_id, payload_json FROM concept_rotors WHERE kind='emergent_sensory_object' AND concept_id LIKE ?",
+                    (f"감각객체:{stem}:R%",),
+                ).fetchall():
+                    m_rn = re.search(r":R(\d+)$", str(pcid))
+                    if m_rn:
+                        max_r_num = max(max_r_num, int(m_rn.group(1)))
+                        pc_d = (json.loads(ppj).get("components") or {}) if ppj else {}
+                        if isinstance(pc_d.get("bbox_uv"), list) and len(pc_d["bbox_uv"]) == 4:
+                            prev_objs[str(pcid)] = pc_d
+
+                def _bbox_iou(b1: List[float], b2: List[float]) -> float:
+                    ix0, iy0 = max(b1[0], b2[0]), max(b1[1], b2[1])
+                    ix1, iy1 = min(b1[2], b2[2]), min(b1[3], b2[3])
+                    inter = max(0.0, ix1 - ix0) * max(0.0, iy1 - iy0)
+                    a1 = max(1e-6, (b1[2] - b1[0]) * (b1[3] - b1[1]))
+                    a2 = max(1e-6, (b2[2] - b2[0]) * (b2[3] - b2[1]))
+                    return inter / max(a1 + a2 - inter, 1e-6)
+
+                cand_pairs: List[Tuple[float, int, str, float, float, float]] = []
+                for idx_new, obj in enumerate(res["emergent_objects"]):
+                    nb = obj["bbox_uv"]
+                    nc = obj.get("centroid_uv") or [0.5 * (nb[0] + nb[2]), 0.5 * (nb[1] + nb[3])]
+                    nlab = np.array(obj["mean_lab"], dtype=np.float32)
+                    for pcid, pcomp in prev_objs.items():
+                        pb = pcomp["bbox_uv"]
+                        pc = pcomp.get("centroid_uv") or [0.5 * (pb[0] + pb[2]), 0.5 * (pb[1] + pb[3])]
+                        plab = np.array(pcomp.get("mean_lab") or [0.0, 0.0, 0.0], dtype=np.float32)
+                        iou_v = _bbox_iou(nb, pb)
+                        cdist = float(_math_cs.hypot(nc[0] - pc[0], nc[1] - pc[1]))
+                        ldist = float(np.linalg.norm(nlab - plab))
+                        if iou_v >= 0.15 or (cdist <= 0.22 and ldist <= 0.22):
+                            score = 0.65 * iou_v + 0.35 * _math_cs.exp(-ldist / 0.25)
+                            cand_pairs.append((score, idx_new, pcid, iou_v, cdist, ldist))
+
+                cand_pairs.sort(key=lambda x: -x[0])
+                matched_new: Dict[int, Tuple[str, float, float, float]] = {}
+                used_prev: set = set()
+                for sc_v, idx_new, pcid, iou_v, cdist, ldist in cand_pairs:
+                    if idx_new not in matched_new and pcid not in used_prev:
+                        matched_new[idx_new] = (pcid, iou_v, cdist, ldist)
+                        used_prev.add(pcid)
+
+                id_remap: Dict[str, str] = {}
+                obj_identity_meta: List[Dict[str, Any]] = []
+                for idx_new, obj in enumerate(res["emergent_objects"]):
+                    raw_id = obj["obj_id"]
+                    if idx_new in matched_new:
+                        pcid, iou_v, cdist, ldist = matched_new[idx_new]
+                        stable_tag = pcid.split(":")[-1]
+                        obj["identity_event"] = "tracked_persistent"
+                        obj["match_iou"] = round(iou_v, 3)
+                        obj["centroid_shift_uv"] = round(cdist, 3)
+                        obj["lab_shift"] = round(ldist, 3)
+                    else:
+                        max_r_num += 1
+                        stable_tag = f"R{max_r_num:02d}"
+                        obj["identity_event"] = "newly_emerged"
+                    obj["obj_id"] = stable_tag
+                    id_remap[raw_id] = stable_tag
+                    obj_identity_meta.append({"obj_id": stable_tag, "event": obj["identity_event"], "bbox_uv": obj["bbox_uv"]})
+
+                absent_prev_ids = sorted(pcid.split(":")[-1] for pcid in prev_objs if pcid not in used_prev)
+                for bd in res["adjacent_boundaries"]:
+                    bd["pair"] = [id_remap.get(bd["pair"][0], bd["pair"][0]), id_remap.get(bd["pair"][1], bd["pair"][1])]
+                for ab_i in res["audio_visual_bindings"]:
+                    ab_i["obj_id"] = id_remap.get(ab_i["obj_id"], ab_i["obj_id"])
+                for dp_i in (res.get("discovered_protocols") or []):
+                    dp_i["a"] = id_remap.get(dp_i["a"], dp_i["a"])
+                    dp_i["b"] = id_remap.get(dp_i["b"], dp_i["b"])
+                    lag_ms_val = round(float(dp_i["optimal_lag_steps"]) * dt_stream * 1000.0, 1)
+                    dp_i["optimal_lag_ms"] = lag_ms_val
+                    su = dp_i.get("scale_unit_schema")
+                    if isinstance(su, dict):
+                        su["time_unit"] = "ms"
+                        su["lag_value"] = lag_ms_val
+                        sp_txt = f" | 공간거리 {su['spatial_dist_uv']:.3f} uv" if su.get("spatial_dist_uv") is not None else ""
+                        sl_txt = (
+                            f"ΔB/ΔA={su['slope_B_per_A']:+.4f} [{su['gain_unit_b_per_a']}]"
+                            if su.get("slope_B_per_A") is not None else "ΔB/ΔA=측정불가"
+                        )
+                        cf_d = dp_i.get("counterfactual_absence_shift") or {}
+                        dp_i["linguistic_proposition"] = (
+                            f"{dp_i['a']}[{su['unit_a']}] ↔ {dp_i['b']}[{su['unit_b']}] : {dp_i['protocol_class']} | "
+                            f"시차 {lag_ms_val} ms{sp_txt} | {sl_txt} | "
+                            f"필요·충분 {dp_i.get('contingency_topology')} | "
+                            f"반사실 ({cf_d.get('dir_a_to_b')},{cf_d.get('dir_b_to_a')}) | "
+                            f"전환 {len(dp_i.get('regime_switches') or [])}회"
+                        )
+                res["identity_tracking"] = {
+                    "tracked_persistent_count": sum(1 for x in obj_identity_meta if x["event"] == "tracked_persistent"),
+                    "newly_emerged_count": sum(1 for x in obj_identity_meta if x["event"] == "newly_emerged"),
+                    "absent_or_occluded_ids": absent_prev_ids,
+                }
+
+                stream_abs = {
+                    "audio_absent": not bool(res["audio_synced"]),
+                    "unseen_future_steps": (res.get("online_predictive_learning") or {}).get("unseen_future_steps"),
+                    "spatial_rb_separated_area_pct": (res.get("chromatic_field_coupling") or {}).get("spatial_rb_separated_area_pct"),
+                    "absent_or_occluded_ids": absent_prev_ids,
+                    "tension_held_scales": (res.get("online_predictive_learning") or {}).get("tension_held_scales"),
+                }
+                self._upsert_node_with_transition(
+                    conn,
+                    concept_id=sum_nid, scale=3, kind="continuous_sensory_stream",
+                    payload_obj={"concept_id": sum_nid, "scale": 3, "kind": "continuous_sensory_stream", "components": res},
+                    updated_at=now_ts, canonical_modality="M1_Visual_Motion", canonical_scale=3,
+                    compartment_id=self.COMP_SENSORY, barrier_flags=self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED,
+                    fold_id=0, timescale_band_int=1, timescale_band_str="T1_sec",
+                    transition_kind="sensory_stream_observation",
+                    changed_elements={"video": rel_key, "start_sec": res["start_sec"], "emergent_objects_count": res["emergent_objects_count"], "identity_tracking": res["identity_tracking"]},
+                    relation_delta={"cross_scale_divergences": res.get("cross_scale_divergences"), "peak_divergence_by_scale": (res.get("online_predictive_learning") or {}).get("peak_divergence_by_scale"), "channel_states_by_scale": (res.get("online_predictive_learning") or {}).get("channel_states_by_scale")},
+                    convergence_path=["decode_contiguous_frames", "sync_audio_bands" if res["audio_synced"] else "audio_absent", "3scale_nested_observation", "iou_lab_identity_tracking", "per_channel_residual_coordinates"],
+                    basis_protocol=stream_bp,
+                    absence_phase=stream_abs,
                 )
                 ex_ids = {str(r[0]) for r in conn.execute("SELECT concept_id FROM concept_rotors").fetchall()}
                 if "아상:시스템관측자아" in ex_ids:
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES ('아상:시스템관측자아',?,'perceives_continuous_stream',0.90,1,?,'sensory_perceptual_field','T1_sec',?,1,?,?,0,'continuous_sensory_field_v1')",
-                        (sum_nid, now_ts, round(dt_stream * 1000.0, 2), self.COMP_LONG_TERM_INV, self.COMP_SENSORY),
+                    self._upsert_relational_edge(
+                        conn, "아상:시스템관측자아", sum_nid, "perceives_continuous_stream", 0.90, now_ts,
+                        "sensory_perceptual_field", "T1_sec", round(dt_stream * 1000.0, 2), 1,
+                        self.COMP_LONG_TERM_INV, self.COMP_SENSORY, 0, "continuous_sensory_field_v3",
+                        reversibility="asymmetric_bidirectional",
+                        dependency_kind="tension_coupling",
+                        preserved_invariant={"frames": int(res["frames_processed"]), "scales": res.get("scales_observed"), "audio_synced": bool(res["audio_synced"])},
+                        residual_left={"peak_divergence_by_scale": (res.get("online_predictive_learning") or {}).get("peak_divergence_by_scale"), "cross_scale_divergences": res.get("cross_scale_divergences"), "tension_held_scales": (res.get("online_predictive_learning") or {}).get("tension_held_scales")},
+                        basis_protocol=stream_bp,
                     )
                 obj_nids: Dict[str, str] = {}
                 for obj in res["emergent_objects"]:
                     oid_s = f"감각객체:{stem}:{obj['obj_id']}"
                     obj_nids[obj["obj_id"]] = oid_s
-                    conn.execute(
-                        "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale, compartment_id, barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score) "
-                        "VALUES (?,2,'emergent_sensory_object',?,?,'M1_Visual_Motion',2,?,?,0,1,?,0.0) "
-                        "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
-                        (oid_s, json.dumps({"concept_id": oid_s, "scale": 2, "kind": "emergent_sensory_object", "components": obj}, ensure_ascii=False), now_ts, self.COMP_SENSORY, self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED, now_ts),
+                    self._upsert_node_with_transition(
+                        conn,
+                        concept_id=oid_s, scale=2, kind="emergent_sensory_object",
+                        payload_obj={"concept_id": oid_s, "scale": 2, "kind": "emergent_sensory_object", "components": obj},
+                        updated_at=now_ts, canonical_modality="M1_Visual_Motion", canonical_scale=2,
+                        compartment_id=self.COMP_SENSORY, barrier_flags=self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED,
+                        fold_id=0, timescale_band_int=1, timescale_band_str="T1_sec",
+                        transition_kind="emergent_object_update",
+                        changed_elements={"obj_id": obj["obj_id"], "identity_event": obj["identity_event"], "area_pct": obj["area_pct"], "bbox_uv": obj["bbox_uv"], "match_iou": obj.get("match_iou")},
+                        relation_delta={"temporal_rgb_corr": obj["temporal_rgb_corr"], "rb_temporal_regime": obj["rb_temporal_regime"], "micro_spatial_rb_corr": obj.get("micro_spatial_rb_corr"), "meso_vs_micro_rb_diverged": obj.get("meso_vs_micro_rb_diverged")},
+                        convergence_path=["S_meso_4neighbor_affinity", "iou_lab_identity_match", "S_micro_subscale_cross_check"],
+                        basis_protocol=stream_bp,
+                        absence_phase={"no_preassigned_label": True, "unmatched_object_name": True},
                     )
                     # Ground emergent 8D sensory phase directly from raw [R, G, B, L*, a*, b*, vx, vy]!
                     ph8 = np.array(
@@ -4525,27 +4903,46 @@ class EpistemicBoundaryMixin:
                             (oid_s, ph8.tobytes(), "emergent_sensory_rgb_lab_flow_8d", "direct_continuous_stream", now_ts),
                         )
                     pol_rb = 1 if obj["rb_temporal_regime"] == "coupled_together" else (-1 if obj["rb_temporal_regime"] == "opposed_divergent" else 1)
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,'emerged_from_stream',?,1,?,'sensory_perceptual_field','T1_sec',?,?,?, ?,0,'continuous_sensory_field_v1')",
-                        (sum_nid, oid_s, round(max(0.25, min(0.95, 0.4 + 0.01 * obj["area_pct"])), 4), now_ts, round(dt_stream * 1000.0, 2), pol_rb, self.COMP_SENSORY, self.COMP_SENSORY),
+                    self._upsert_relational_edge(
+                        conn, sum_nid, oid_s, "emerged_from_stream",
+                        round(max(0.25, min(0.95, 0.4 + 0.01 * obj["area_pct"])), 4), now_ts,
+                        "sensory_perceptual_field", "T1_sec", round(dt_stream * 1000.0, 2), pol_rb,
+                        self.COMP_SENSORY, self.COMP_SENSORY, 0, "continuous_sensory_field_v2",
+                        reversibility="asymmetric_bidirectional",
+                        dependency_kind="origin_existence",
+                        preserved_invariant={"bbox_uv": obj["bbox_uv"], "area_pct": obj["area_pct"], "mean_rgb": obj["mean_rgb"]},
+                        residual_left={"temporal_change_energy": obj["temporal_change_energy"], "rb_corr": obj["temporal_rgb_corr"].get("R_B")},
+                        basis_protocol=stream_bp,
                     )
                     # Link directly into RGB color concepts by raw measured temporal coupling vs separation!
                     if "RGB" in ex_ids:
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,'RGB',?, ?,1,?,'cross_modality_bridge','T1_sec',0.0,?,?,?,0,'continuous_sensory_field_v1')",
-                            (oid_s, f"rb_{obj['rb_temporal_regime']}", round(max(0.2, min(0.95, abs(obj["temporal_rgb_corr"]["R_B"]))), 4), now_ts, pol_rb, self.COMP_SENSORY, self.COMP_LONG_TERM_INV),
+                        rb_v = float(obj["temporal_rgb_corr"].get("R_B") or 0.0)
+                        self._upsert_relational_edge(
+                            conn, oid_s, "RGB", f"rb_{obj['rb_temporal_regime']}",
+                            round(max(0.2, min(0.95, abs(rb_v))), 4), now_ts,
+                            "cross_modality_bridge", "T1_sec", 0.0, pol_rb,
+                            self.COMP_SENSORY, self.COMP_LONG_TERM_INV, 0, "continuous_sensory_field_v2",
+                            reversibility="asymmetric_one_way",
+                            dependency_kind="tension_coupling",
+                            preserved_invariant={"temporal_rgb_corr": obj["temporal_rgb_corr"], "mean_lab": obj["mean_lab"]},
+                            residual_left={"rb_uncoupled_gap": round(1.0 - abs(rb_v), 4), "regime": obj["rb_temporal_regime"]},
+                            basis_protocol={**stream_bp, "contrast_axis": "R_vs_B_temporal_covariation"},
                         )
                 for bd in res["adjacent_boundaries"]:
                     a_id = obj_nids.get(bd["pair"][0])
                     b_id = obj_nids.get(bd["pair"][1])
                     if a_id and b_id:
                         pol_b = -1 if bd["boundary_kind"] == "chromatic_rb_separated_boundary" else 1
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,?,?,1,?,'sensory_perceptual_field','T1_sec',0.0,?,?,?,0,'continuous_sensory_field_v1')",
-                            (a_id, b_id, bd["boundary_kind"], round(max(0.25, min(0.95, abs(bd["delta_rgb"][0] - bd["delta_rgb"][2]) * 2.0 + 0.3)), 4), now_ts, pol_b, self.COMP_SENSORY, self.COMP_SENSORY),
+                        self._upsert_relational_edge(
+                            conn, a_id, b_id, bd["boundary_kind"],
+                            round(max(0.25, min(0.95, abs(bd["delta_rgb"][0] - bd["delta_rgb"][2]) * 2.0 + 0.3)), 4), now_ts,
+                            "sensory_perceptual_field", "T1_sec", 0.0, pol_b,
+                            self.COMP_SENSORY, self.COMP_SENSORY, 0, "continuous_sensory_field_v2",
+                            reversibility="symmetric_bidirectional",
+                            dependency_kind="constraint_boundary",
+                            preserved_invariant={"temporal_motion_corr": bd["temporal_motion_corr"]},
+                            residual_left={"delta_rgb_across_boundary": bd["delta_rgb"], "boundary_kind": bd["boundary_kind"]},
+                            basis_protocol={**stream_bp, "contrast_axis": "adjacent_boundary_rgb_divergence"},
                         )
 
                 # --- Visual Glyph-Stroke Field directly on the SAME raw mid-frame (NO OCR model!) ---
@@ -4583,16 +4980,30 @@ class EpistemicBoundaryMixin:
                 res["visual_glyph_field"] = glyph_summary
                 if len(glyph_boxes) >= 3:
                     gl_nid = f"시각글리프군집:{stem}"
-                    conn.execute(
-                        "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale, compartment_id, barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score) "
-                        "VALUES (?,2,'visual_glyph_cluster',?,?,'M1_Visual_Glyph',2,?,?,0,1,?,0.0) "
-                        "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
-                        (gl_nid, json.dumps({"concept_id": gl_nid, "scale": 2, "kind": "visual_glyph_cluster", "components": glyph_summary}, ensure_ascii=False), now_ts, self.COMP_SENSORY, self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED, now_ts),
+                    self._upsert_node_with_transition(
+                        conn,
+                        concept_id=gl_nid, scale=2, kind="visual_glyph_cluster",
+                        payload_obj={"concept_id": gl_nid, "scale": 2, "kind": "visual_glyph_cluster", "components": glyph_summary},
+                        updated_at=now_ts, canonical_modality="M1_Visual_Glyph", canonical_scale=2,
+                        compartment_id=self.COMP_SENSORY, barrier_flags=self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED,
+                        fold_id=0, timescale_band_int=1, timescale_band_str="T1_sec",
+                        transition_kind="visual_glyph_observation",
+                        changed_elements={"compact_stroke_components": len(glyph_boxes), "horizontal_line_bands": row_bins},
+                        relation_delta={"orientation_energy": glyph_summary["orientation_energy"]},
+                        convergence_path=["local_bg_subtract", "connected_components", "sobel_orientation_spectrum"],
+                        basis_protocol=stream_bp,
+                        absence_phase={"glyph_vs_natural_texture_unresolved": True, "char_decoding_absent": True},
                     )
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,'contains_visual_glyph_strokes',?,1,?,'sensory_perceptual_field','T1_sec',0.0,1,?,?,0,'continuous_sensory_field_v1')",
-                        (sum_nid, gl_nid, round(min(0.95, 0.35 + 0.02 * len(glyph_boxes)), 4), now_ts, self.COMP_SENSORY, self.COMP_SENSORY),
+                    self._upsert_relational_edge(
+                        conn, sum_nid, gl_nid, "contains_visual_glyph_strokes",
+                        round(min(0.95, 0.35 + 0.02 * len(glyph_boxes)), 4), now_ts,
+                        "sensory_perceptual_field", "T1_sec", 0.0, 1,
+                        self.COMP_SENSORY, self.COMP_SENSORY, 0, "continuous_sensory_field_v2",
+                        reversibility="asymmetric_one_way",
+                        dependency_kind="origin_existence",
+                        preserved_invariant={"orientation_energy": glyph_summary["orientation_energy"], "row_bands": row_bins},
+                        residual_left={"glyph_texture_ambiguity": True},
+                        basis_protocol=stream_bp,
                     )
 
                 # --- Dictionary Co-occurrence Re-perception (NO external NLP model!) ---
@@ -4626,25 +5037,43 @@ class EpistemicBoundaryMixin:
                     if not def_txt:
                         continue
                     # Bind observed screen/speech word <-> emergent visual glyph & stream cluster!
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,'cooccurs_with_dict_term',0.82,1,?,'cross_modality_bridge','T1_sec',0.0,1,?,?,1,'continuous_sensory_field_v1')",
-                        (sum_nid, kt, now_ts, self.COMP_SENSORY, self.COMP_LONG_TERM_INV),
+                    self._upsert_relational_edge(
+                        conn, sum_nid, kt, "cooccurs_with_dict_term", 0.82, now_ts,
+                        "cross_modality_bridge", "T1_sec", 0.0, 1,
+                        self.COMP_SENSORY, self.COMP_LONG_TERM_INV, 1, "continuous_sensory_field_v2",
+                        reversibility="asymmetric_bidirectional",
+                        dependency_kind="tension_coupling",
+                        preserved_invariant={"term": kt, "source_video": stem},
+                        residual_left={"subtitle_sample_count": len(sub_rows), "full_syntax_unparsed": True},
+                        basis_protocol={**stream_bp, "bridge": "subtitle_to_ko_wikipedia"},
                     )
                     if len(glyph_boxes) >= 3:
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,'glyph_cooccurs_with_term',0.76,1,?,'cross_modality_bridge','T1_sec',0.0,1,?,?,1,'continuous_sensory_field_v1')",
-                            (f"시각글리프군집:{stem}", kt, now_ts, self.COMP_SENSORY, self.COMP_LONG_TERM_INV),
+                        self._upsert_relational_edge(
+                            conn, f"시각글리프군집:{stem}", kt, "glyph_cooccurs_with_term", 0.76, now_ts,
+                            "cross_modality_bridge", "T1_sec", 0.0, 1,
+                            self.COMP_SENSORY, self.COMP_LONG_TERM_INV, 1, "continuous_sensory_field_v2",
+                            reversibility="asymmetric_bidirectional",
+                            dependency_kind="tension_coupling",
+                            preserved_invariant={"term": kt, "row_bands": row_bins},
+                            residual_left={"char_level_alignment_absent": True},
+                            basis_protocol={**stream_bp, "bridge": "visual_glyph_cluster_to_term"},
                         )
                     def_hits: List[str] = []
+                    unmatched_def_tokens: List[str] = []
                     for dt in dict.fromkeys(re.findall(r"[가-힣]{2,6}", def_txt)):
                         dt_c = re.sub(r"(은|는|이|가|을|를|에|에서|의|로|으로|와|과|도|만|이다|한다|된다)$", "", dt)
-                        if len(dt_c) >= 2 and dt_c != kt and dt_c in ex_ids:
-                            conn.execute(
-                                "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                                "VALUES (?,?,'explained_by_cooccur_term',0.74,1,?,'structural_coupling','T3_long',0.0,1,?,?,0,'continuous_sensory_field_v1')",
-                                (kt, dt_c, now_ts, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                        if len(dt_c) < 2 or dt_c == kt:
+                            continue
+                        if dt_c in ex_ids and len(def_hits) < 6:
+                            self._upsert_relational_edge(
+                                conn, kt, dt_c, "explained_by_cooccur_term", 0.74, now_ts,
+                                "structural_coupling", "T3_long", 0.0, 1,
+                                self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV, 0, "continuous_sensory_field_v2",
+                                reversibility="asymmetric_bidirectional",
+                                dependency_kind="origin_existence",
+                                preserved_invariant={"defining_term": dt_c, "def_excerpt": def_txt[:80]},
+                                residual_left={"unmatched_def_tokens_count": len(unmatched_def_tokens)},
+                                basis_protocol={"protocol": "dict_definition_reground_v2", "source": "ko_wikipedia"},
                             )
                             def_hits.append(dt_c)
                             def_links_added += 1
@@ -4654,14 +5083,481 @@ class EpistemicBoundaryMixin:
                                     "INSERT INTO common_rotor_phases (concept_id, phase_8d_blob, basis_id, source_mode, updated_at) VALUES (?,?,?,?,?)",
                                     (dt_c, ph_scene.tobytes(), "emergent_sensory_rgb_lab_flow_8d", "dict_cooccur_from_stream", now_ts),
                                 )
-                            if len(def_hits) >= 6:
-                                break
-                    dict_regrounded.append({"term": kt, "explained_by": def_hits})
+                        elif len(unmatched_def_tokens) < 8:
+                            unmatched_def_tokens.append(dt_c)
+                    dict_regrounded.append({"term": kt, "explained_by": def_hits, "unmatched_def_tokens": unmatched_def_tokens})
                 res["dict_sensory_regrounding"] = {
                     "observed_terms_matched_dict": len(dict_regrounded),
                     "def_cooccur_links_added": def_links_added,
                     "samples": dict_regrounded[:6],
                 }
+
+                # --- Persist First-Class Interactive Protocols + Structural Meaning Gate (ZERO cosine!) ---
+                existing_protos: List[Tuple[str, Dict[str, Any]]] = []
+                for ep_cid, ep_pj in conn.execute(
+                    "SELECT concept_id, payload_json FROM concept_rotors WHERE kind='discovered_interaction_protocol'"
+                ).fetchall():
+                    if str(ep_cid).startswith(f"프로토콜발견:{stem}:"):
+                        continue
+                    try:
+                        ep_c = (json.loads(ep_pj).get("components") or {}) if ep_pj else {}
+                        if isinstance(ep_c, dict) and ep_c.get("protocol_class"):
+                            existing_protos.append((str(ep_cid), ep_c))
+                    except Exception:
+                        continue
+
+                proto_nodes_saved = 0
+                cross_domain_matches: List[Dict[str, Any]] = []
+                for dp_i in (res.get("discovered_protocols") or []):
+                    pnid = f"프로토콜발견:{stem}:{dp_i['pair_kind']}:{dp_i['a']}__{dp_i['b']}"
+                    p_cls = str(dp_i["protocol_class"])
+                    p_rev = (
+                        "symmetric_bidirectional" if p_cls in ("bidirectional_feedback", "simultaneous_shared_cause")
+                        else ("asymmetric_bidirectional" if p_cls == "anti_phase_exchange"
+                              else ("ambiguous_directional" if p_cls == "lag_granger_ambiguous" else "asymmetric_one_way"))
+                    )
+                    p_dep = (
+                        "tension_coupling" if p_cls in ("bidirectional_feedback", "anti_phase_exchange", "simultaneous_shared_cause", "lag_granger_ambiguous")
+                        else "origin_existence"
+                    )
+                    p_bp = {**stream_bp, "protocol_class": p_cls, "pair_kind": dp_i["pair_kind"], "optimal_lag_ms": dp_i.get("optimal_lag_ms"), "lag_granger_conflict": dp_i.get("lag_granger_conflict"), "active_window_frac": dp_i.get("active_window_frac")}
+                    self._upsert_node_with_transition(
+                        conn,
+                        concept_id=pnid, scale=3, kind="discovered_interaction_protocol",
+                        payload_obj={"concept_id": pnid, "scale": 3, "kind": "discovered_interaction_protocol", "components": dp_i},
+                        updated_at=now_ts, canonical_modality="M2_Interaction_Protocol", canonical_scale=3,
+                        compartment_id=self.COMP_CORTEX, barrier_flags=self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED,
+                        fold_id=0, timescale_band_int=1, timescale_band_str="T1_sec",
+                        transition_kind="protocol_discovered",
+                        changed_elements={"a": dp_i["a"], "b": dp_i["b"], "pair_kind": dp_i["pair_kind"], "protocol_class": p_cls, "optimal_lag_ms": dp_i.get("optimal_lag_ms")},
+                        relation_delta={"transfer_A_to_B": dp_i["transfer_A_to_B"], "transfer_B_to_A": dp_i["transfer_B_to_A"], "lag_curve": dp_i["lag_curve"], "window_corr_curve": dp_i["window_corr_curve"]},
+                        convergence_path=["preserve_time_ordered_series", "lagged_cross_corr", "granger_transfer_asymmetry", "sliding_window_breakdown", "store_protocol_signature_8d"],
+                        basis_protocol=p_bp,
+                        absence_phase={"regime_switches": dp_i["regime_switches"], "short_window_n_steps": dp_i["n_steps"]},
+                    )
+                    sv8 = np.asarray(dp_i["protocol_sig_8d"], dtype=np.float32)
+                    sn8 = float(np.linalg.norm(sv8))
+                    if sn8 > 1e-6:
+                        sv8_u = sv8 / sn8
+                        conn.execute(
+                            "INSERT OR REPLACE INTO common_rotor_phases (concept_id, phase_8d_blob, basis_id, source_mode, updated_at) VALUES (?,?,?,?,?)",
+                            (pnid, sv8_u.tobytes(), "emergent_interaction_protocol_8d", "direct_protocol_dynamics", now_ts),
+                        )
+                    # Structural meaning gate (ZERO cosine dot product!): only link when real
+                    # causal class, active coverage, contingency topology, counterfactual shift,
+                    # and referent/domain compatibility all hold!
+                    for o_cid, o_comp in existing_protos:
+                        if str(o_comp.get("protocol_class") or "") != p_cls:
+                            continue
+                        verdict_d = self.judge_protocol_meaning_equivalence(dp_i, o_comp)
+                        is_xdom = bool(dp_i["pair_kind"] != str(o_comp.get("pair_kind") or ""))
+                        if verdict_d["verdict"] == "structurally_equivalent_mechanism":
+                            self._upsert_relational_edge(
+                                conn, pnid, o_cid, "shares_interaction_protocol",
+                                0.85, now_ts,
+                                "cross_modality_bridge" if is_xdom else "structural_coupling", "T2_min", float(dp_i.get("optimal_lag_ms") or 0.0), 1,
+                                self.COMP_CORTEX, self.COMP_CORTEX, 0, "meaning_gate_v1",
+                                reversibility=p_rev,
+                                dependency_kind=p_dep,
+                                preserved_invariant=verdict_d["shared_invariants"],
+                                residual_left={"domain_difference": [dp_i["pair_kind"], o_comp.get("pair_kind")], "unverified_interventions": verdict_d["unverified_limits"]},
+                                basis_protocol={"protocol": "structural_meaning_gate_v1", "cosine_used": False, "spec_ref": "docs/06 §12.4/§15.2"},
+                            )
+                            cross_domain_matches.append({"from": pnid, "to": o_cid, "protocol_class": p_cls, "domains": [dp_i["pair_kind"], o_comp.get("pair_kind")], "cross_domain": is_xdom, "verdict": verdict_d["verdict"], "shared_invariants": verdict_d["shared_invariants"]})
+                            break
+                    self._upsert_relational_edge(
+                        conn, sum_nid, pnid, "exhibits_interaction_protocol",
+                        round(max(0.3, min(0.95, abs(dp_i["r_peak"]))), 4), now_ts,
+                        "structural_coupling", "T1_sec", float(dp_i.get("optimal_lag_ms") or 0.0),
+                        -1 if p_cls == "anti_phase_exchange" else 1,
+                        self.COMP_SENSORY, self.COMP_CORTEX, 0, "interaction_protocol_v1",
+                        reversibility=p_rev,
+                        dependency_kind=p_dep,
+                        preserved_invariant={"lag_curve": dp_i["lag_curve"], "T_A_to_B": dp_i["transfer_A_to_B"], "T_B_to_A": dp_i["transfer_B_to_A"], "window_stability": dp_i["window_stability"]},
+                        residual_left={"window_corr_curve": dp_i["window_corr_curve"], "regime_switches": dp_i["regime_switches"]},
+                        basis_protocol=p_bp,
+                    )
+                    proto_nodes_saved += 1
+                res["interaction_protocol_summary"] = {
+                    "protocols_discovered": proto_nodes_saved,
+                    "cross_domain_matches_wired": len(cross_domain_matches),
+                    "cross_domain_matches": cross_domain_matches[:8],
+                }
+
+                # --- Direct Multi-Modal d_l4 Injection into Unified Plastic-Grammar GPU Substrate ---
+                gpu_salience_by_obj: Dict[str, float] = {}
+                gpu_wave_summary: Dict[str, Any] = {"status": "gpu_not_mounted"}
+                nc_g = getattr(self, "_native_cuda", None)
+                if nc_g is not None and getattr(nc_g, "ready", False) and self.concept_ids:
+                    id2idx = {cid_m: idx_m for idx_m, cid_m in enumerate(self.concept_ids)}
+                    direct_l4: Dict[int, float] = {}
+                    # Normalize object energies strictly against this stream's own distribution
+                    raw_objs_e = []
+                    for obj_e in res["emergent_objects"]:
+                        e_val = float(obj_e.get("temporal_change_energy") or 0.0) + float(np.hypot(*(obj_e.get("mean_flow_xy") or [0.0, 0.0])))
+                        if obj_e.get("meso_vs_micro_rb_diverged") and obj_e.get("micro_spatial_rb_corr") is not None:
+                            e_val += abs(float(obj_e["temporal_rgb_corr"]["R_B"]) - float(obj_e["micro_spatial_rb_corr"]))
+                        raw_objs_e.append((obj_e["obj_id"], e_val))
+                    max_oe = max((ev for _, ev in raw_objs_e), default=1.0) or 1.0
+                    unmounted_objs = 0
+                    for oid_e, ev in raw_objs_e:
+                        nid_e = f"감각객체:{stem}:{oid_e}"
+                        if nid_e in id2idx:
+                            direct_l4[id2idx[nid_e]] = float(max(0.25, ev / max_oe))
+                        else:
+                            unmounted_objs += 1
+                    if sum_nid in id2idx:
+                        direct_l4[id2idx[sum_nid]] = 1.0
+                    gl_key = f"시각글리프군집:{stem}"
+                    if gl_key in id2idx:
+                        direct_l4[id2idx[gl_key]] = float(min(1.0, float((res.get("visual_glyph_field") or {}).get("stroke_area_pct") or 0.0) / 10.0 + 0.25))
+                    if "RGB" in id2idx:
+                        rb_m = float((res.get("chromatic_field_coupling") or {}).get("spatial_rb_mean_corr") or 0.0)
+                        direct_l4[id2idx["RGB"]] = float(max(0.25, 1.0 - abs(rb_m)))
+                    for dr_s in dict_regrounded:
+                        t_s = str(dr_s.get("term") or "")
+                        if t_s in id2idx:
+                            direct_l4[id2idx[t_s]] = 1.0
+                        for exp_t in (dr_s.get("explained_by") or [])[:4]:
+                            if exp_t in id2idx and id2idx[exp_t] not in direct_l4:
+                                direct_l4[id2idx[exp_t]] = 0.65
+
+                    if direct_l4:
+                        pre_st = nc_g.read_full_cortical_and_grammar_state()
+                        q_ph_g = np.array(
+                            list((res["emergent_objects"][0]["mean_rgb"] if res["emergent_objects"] else [0.5, 0.5, 0.5]))
+                            + list((res["emergent_objects"][0]["mean_lab"] if res["emergent_objects"] else [0.5, 0.0, 0.0]))
+                            + list((res["emergent_objects"][0]["mean_flow_xy"] if res["emergent_objects"] else [0.0, 0.0])),
+                            dtype=np.float32,
+                        )
+                        if float(np.linalg.norm(q_ph_g)) > 1e-6:
+                            q_ph_g = q_ph_g / float(np.linalg.norm(q_ph_g))
+                        g_out = nc_g.launch_cortical_6layer_microcircuit(
+                            q_bitmask=0, q_phase_8d=q_ph_g, steps=8,
+                            allowed_comp_mask=0x6F, humoral_gain=1.0,
+                            direct_l4_drives=direct_l4, use_query_resonance=False,
+                            concept_ids=self.concept_ids,
+                        )
+                        post_st = nc_g.read_full_cortical_and_grammar_state()
+                        injected_set = set(direct_l4.keys())
+                        if post_st is not None:
+                            for obj_e in res["emergent_objects"]:
+                                nid_e = f"감각객체:{stem}:{obj_e['obj_id']}"
+                                ni_e = id2idx.get(nid_e)
+                                if ni_e is not None:
+                                    # Live GPU substrate salience (NO hardcoded Python priority constants!)
+                                    sal = float(post_st["pe"][ni_e]) + float(post_st["bac"][ni_e]) * max(0.0, float(post_st["l23"][ni_e])) * (float(post_st["gain_adapt"][ni_e]) / max(float(post_st["theta_exc"][ni_e]), 1e-4))
+                                    gpu_salience_by_obj[obj_e["obj_id"]] = round(sal, 5)
+                            spread_nodes: List[Dict[str, Any]] = []
+                            theta_exc_moved = 0
+                            theta_bac_moved = 0
+                            gain_moved = 0
+                            inh_tau_moved = 0
+                            if pre_st is not None:
+                                d_te = post_st["theta_exc"] - pre_st["theta_exc"]
+                                d_tb = post_st["theta_bac"] - pre_st["theta_bac"]
+                                d_gn = post_st["gain_adapt"] - pre_st["gain_adapt"]
+                                d_it = post_st["inh_tau"] - pre_st["inh_tau"]
+                                theta_exc_moved = int((np.abs(d_te) > 1e-5).sum())
+                                theta_bac_moved = int((np.abs(d_tb) > 1e-5).sum())
+                                gain_moved = int((np.abs(d_gn) > 1e-5).sum())
+                                inh_tau_moved = int((np.abs(d_it) > 1e-5).sum())
+                                d_l23 = np.abs(post_st["l23"] - pre_st["l23"])
+                                # Rank NON-INJECTED nodes showing real cross-modal spread!
+                                cand_mask = np.ones(len(d_l23), dtype=bool)
+                                for ii in injected_set:
+                                    if 0 <= ii < len(cand_mask):
+                                        cand_mask[ii] = False
+                                score_spread = np.where(cand_mask, d_l23 + np.abs(d_gn) * 5.0 + np.abs(d_tb) * 5.0, -1.0)
+                                top_sp = np.argsort(-score_spread)[:10]
+                                for si in top_sp:
+                                    if score_spread[si] <= 1e-5 or int(si) >= len(self.concept_ids):
+                                        continue
+                                    spread_nodes.append({
+                                        "concept_id": self.concept_ids[int(si)],
+                                        "d_l23": round(float(post_st["l23"][si] - pre_st["l23"][si]), 5),
+                                        "d_theta_exc": round(float(d_te[si]), 5),
+                                        "d_theta_bac": round(float(d_tb[si]), 5),
+                                        "d_gain_adapt": round(float(d_gn[si]), 5),
+                                        "d_inh_tau": round(float(d_it[si]), 5),
+                                        "bac": int(post_st["bac"][si]),
+                                    })
+                            full_ltp_idx, full_ltp_vals = nc_g.read_nonzero_ltp_deltas(min_delta=1e-5, advance_cursor=False)
+                            saved_g = nc_g.save_plastic_grammar_state(concept_ids=self.concept_ids)
+                            gpu_wave_summary = {
+                                "status": "ok",
+                                "backend": g_out.get("backend"),
+                                "grammar_restored_from_disk": g_out.get("grammar_restored_from_disk"),
+                                "grammar_restore_info": g_out.get("grammar_restore_info"),
+                                "grammar_saved": saved_g,
+                                "direct_l4_injected_count": len(direct_l4),
+                                "unmounted_new_objs_count": unmounted_objs,
+                                "gpu_total_ms": g_out.get("gpu_total_ms"),
+                                "pe_initial": g_out.get("pe_initial"),
+                                "pe_final": g_out.get("pe_final"),
+                                "bac_coincidence_peak": g_out.get("bac_coincidence_peak"),
+                                "ltp_nonzero_sample": g_out.get("ltp_nonzero_sample"),
+                                "ltp_nonzero_full_331k": int(full_ltp_idx.size),
+                                "ltp_max_full_331k": round(float(full_ltp_vals.max()), 5) if full_ltp_vals.size else 0.0,
+                                "plastic_grammar_nodes_shifted": {
+                                    "theta_exc": theta_exc_moved,
+                                    "theta_bac": theta_bac_moved,
+                                    "gain_adapt": gain_moved,
+                                    "inh_tau": inh_tau_moved,
+                                },
+                                "non_injected_cross_modal_spread_top": spread_nodes,
+                                "gpu_salience_by_obj": gpu_salience_by_obj,
+                            }
+                res["gpu_plastic_grammar_wave"] = gpu_wave_summary
+
+                # --- Active Foveal Re-observation driven by LIVE GPU PE/BAC salience (fallback to raw divergence if unmounted) ---
+                if enable_active_reobserve:
+                    attn_cands: List[Dict[str, Any]] = []
+                    for obj_c in res["emergent_objects"]:
+                        gpu_sal = gpu_salience_by_obj.get(obj_c["obj_id"])
+                        if obj_c.get("meso_vs_micro_rb_diverged") and obj_c.get("micro_spatial_rb_corr") is not None:
+                            gap_m = abs(float(obj_c["temporal_rgb_corr"]["R_B"]) - float(obj_c["micro_spatial_rb_corr"]))
+                            attn_cands.append({
+                                "kind": "object_scale_divergence",
+                                "obj_id": obj_c["obj_id"],
+                                "area_pct": float(obj_c["area_pct"]),
+                                "bbox_uv": list(obj_c["bbox_uv"]),
+                                "priority_source": "gpu_live_pe_bac_grammar" if gpu_sal is not None else "raw_scale_divergence_fallback",
+                                "priority": round(gpu_sal if gpu_sal is not None else gap_m, 5),
+                            })
+                        elif gpu_sal is not None and gpu_sal > 0.0:
+                            attn_cands.append({
+                                "kind": "object_gpu_salience",
+                                "obj_id": obj_c["obj_id"],
+                                "area_pct": float(obj_c["area_pct"]),
+                                "bbox_uv": list(obj_c["bbox_uv"]),
+                                "priority_source": "gpu_live_pe_bac_grammar",
+                                "priority": round(gpu_sal, 5),
+                            })
+                    pk_mic = ((res.get("online_predictive_learning") or {}).get("peak_divergence_by_scale") or {}).get("S_micro")
+                    if isinstance(pk_mic, dict) and pk_mic.get("u_norm") is not None:
+                        pu, pv = float(pk_mic["u_norm"]), float(pk_mic["v_norm"])
+                        attn_cands.append({
+                            "kind": "micro_peak_divergence",
+                            "obj_id": None,
+                            "channel": pk_mic.get("channel"),
+                            "magnitude": pk_mic.get("magnitude"),
+                            "center_uv": [pu, pv],
+                            "bbox_uv": [round(max(0.0, pu - 0.18), 3), round(max(0.0, pv - 0.18), 3), round(min(1.0, pu + 0.18), 3), round(min(1.0, pv + 0.18), 3)],
+                            "priority_source": "raw_micro_peak_unbiased",
+                            "priority": round(float(pk_mic.get("magnitude") or 0.0), 5),
+                        })
+                    # Load previously visited foveal targets from immutable causal_transitions so gaze advances!
+                    fov_nid = f"능동재관측:{stem}"
+                    visited_keys: set = set()
+                    for (ce_j,) in conn.execute(
+                        "SELECT changed_elements_json FROM causal_transitions "
+                        "WHERE subject_id=? AND transition_kind='active_foveal_reobservation' "
+                        "ORDER BY transition_id DESC LIMIT 6",
+                        (fov_nid,),
+                    ).fetchall():
+                        try:
+                            ct_p = (json.loads(ce_j).get("chosen_target") or {}) if ce_j else {}
+                            vk = str(ct_p.get("obj_id")) if ct_p.get("obj_id") else f"uv:{round(float((ct_p.get('center_uv') or [0,0])[0]), 1)}:{round(float((ct_p.get('center_uv') or [0,0])[1]), 1)}"
+                            visited_keys.add(vk)
+                        except Exception:
+                            continue
+
+                    def _attn_key(c_d: Dict[str, Any]) -> str:
+                        if c_d.get("obj_id"):
+                            return str(c_d["obj_id"])
+                        cuv = c_d.get("center_uv") or [0.0, 0.0]
+                        return f"uv:{round(float(cuv[0]), 1)}:{round(float(cuv[1]), 1)}"
+
+                    # Prefer tight local peak when a scale-diverged object spans too much of the frame to zoom meaningfully
+                    tight_cands = [c for c in attn_cands if not (c["kind"] == "object_scale_divergence" and c.get("area_pct", 0.0) > 25.0)]
+                    pool_use = tight_cands if tight_cands else attn_cands
+                    # Prioritize unvisited candidates BEFORE already-inspected ones (multi-tick gaze queue!)
+                    unvisited_pool = [c for c in pool_use if _attn_key(c) not in visited_keys]
+                    selected_from_queue = bool(unvisited_pool)
+                    active_pool = unvisited_pool if unvisited_pool else pool_use
+                    active_pool.sort(key=lambda c: -float(c["priority"]))
+
+                    if active_pool:
+                        chosen_attn = active_pool[0]
+                        chosen_key = _attn_key(chosen_attn)
+                        unchosen_attn = [c for c in attn_cands if _attn_key(c) != chosen_key and _attn_key(c) not in visited_keys][:6]
+                        bu0, bv0, bu1, bv1 = chosen_attn["bbox_uv"]
+                        cap_f = _cv_cs.VideoCapture(str(vp))
+                        nat_w = int(cap_f.get(_cv_cs.CAP_PROP_FRAME_WIDTH) or 0)
+                        nat_h = int(cap_f.get(_cv_cs.CAP_PROP_FRAME_HEIGHT) or 0)
+                        x0_px = max(0, min(max(0, nat_w - 32), int(bu0 * nat_w)))
+                        y0_px = max(0, min(max(0, nat_h - 32), int(bv0 * nat_h)))
+                        x1_px = max(x0_px + 32, min(nat_w, int(bu1 * nat_w)))
+                        y1_px = max(y0_px + 32, min(nat_h, int(bv1 * nat_h)))
+                        fov_frames: List[np.ndarray] = []
+                        if nat_w >= 64 and nat_h >= 64:
+                            idx_f = start_idx
+                            while len(fov_frames) < max_frames and idx_f < max(tot_frames, idx_f + 1):
+                                cap_f.set(_cv_cs.CAP_PROP_POS_FRAMES, idx_f)
+                                ok_f, bgr_f = cap_f.read()
+                                if not ok_f or bgr_f is None:
+                                    break
+                                crop_f = bgr_f[y0_px:y1_px, x0_px:x1_px]
+                                if crop_f.size < 100:
+                                    break
+                                fov_rgb = _cv_cs.cvtColor(_cv_cs.resize(crop_f, (128, 72), interpolation=_cv_cs.INTER_AREA), _cv_cs.COLOR_BGR2RGB).astype(np.float32) / 255.0
+                                fov_frames.append(fov_rgb)
+                                idx_f += step
+                        cap_f.release()
+
+                        if len(fov_frames) >= 8:
+                            fov_np = np.stack(fov_frames, axis=0)
+                            fov_res = prism.perceive_and_learn_continuous_stream(
+                                frames=fov_np,
+                                audio_bands=audio_bands,
+                                state_path=None,
+                                persist_state=False,
+                            )
+                            # Measure sharp stroke spectrum inside the native foveal mid-frame!
+                            f_mid = fov_np[len(fov_np) // 2]
+                            fg_m = (0.299 * f_mid[..., 0] + 0.587 * f_mid[..., 1] + 0.114 * f_mid[..., 2]).astype(np.float32)
+                            f_diff = np.abs(fg_m - _cv_cs.GaussianBlur(fg_m, (15, 15), 0))
+                            f_mask = (f_diff >= max(0.06, float(np.mean(f_diff) + 1.8 * np.std(f_diff)))).astype(np.uint8)
+                            fn_cc, _, f_stats, _ = _cv_cs.connectedComponentsWithStats(f_mask)
+                            f_strokes = sum(1 for ci in range(1, fn_cc) if 4 <= int(f_stats[ci, 4]) <= 220 and 2 <= int(f_stats[ci, 3]) <= 26)
+                            fgx = float(np.abs(_cv_cs.Sobel(fg_m, _cv_cs.CV_32F, 1, 0, ksize=3) * f_mask).sum())
+                            fgy = float(np.abs(_cv_cs.Sobel(fg_m, _cv_cs.CV_32F, 0, 1, ksize=3) * f_mask).sum())
+                            f_horiz = round(fgy / max(fgx + fgy, 1e-6), 4)
+
+                            coarse_mic = (res.get("scale_profiles") or {}).get("S_micro") or {}
+                            fov_mic = (fov_res.get("scale_profiles") or {}).get("S_micro") or {}
+                            chosen_obj = next((o_m for o_m in (res.get("emergent_objects") or []) if o_m.get("obj_id") == chosen_attn.get("obj_id")), None) if chosen_attn.get("obj_id") else None
+                            if chosen_obj is not None:
+                                c_rb_t = float((chosen_obj.get("temporal_rgb_corr") or {}).get("R_B") or 0.0)
+                                c_rb_s = float(chosen_obj["micro_spatial_rb_corr"]) if chosen_obj.get("micro_spatial_rb_corr") is not None else float(coarse_mic.get("spatial_rb_mean_corr") or 0.0)
+                                c_mot = float(np.hypot(*(chosen_obj.get("mean_flow_xy") or [0.0, 0.0])))
+                                baseline_scope = f"object_S_meso:{chosen_obj['obj_id']}"
+                            else:
+                                c_rb_s = float(coarse_mic.get("spatial_rb_mean_corr") or 0.0)
+                                c_mot = float(coarse_mic.get("mean_motion_mag_px") or 0.0)
+                                c_rb_t = float((coarse_mic.get("temporal_rgb_corr") or {}).get("R_B") or 0.0)
+                                baseline_scope = "whole_scene_S_micro_fallback"
+                            f_rb_s = float(fov_mic.get("spatial_rb_mean_corr") or 0.0)
+                            f_mot = float(fov_mic.get("mean_motion_mag_px") or 0.0)
+                            f_rb_t = float((fov_mic.get("temporal_rgb_corr") or {}).get("R_B") or 0.0)
+
+                            rb_shift = abs(f_rb_s - c_rb_s)
+                            mot_ratio = f_mot / max(c_mot, 1e-5)
+                            if rb_shift >= 0.15 or abs(f_rb_t - c_rb_t) >= 0.25:
+                                gap_outcome = "gap_refined_chromatic_structure_revealed"
+                            elif mot_ratio >= 1.5 or mot_ratio <= 0.65:
+                                gap_outcome = "gap_refined_motion_structure_revealed"
+                            elif abs(f_rb_s) >= 0.85 and abs(c_rb_s) < 0.75:
+                                gap_outcome = "gap_was_coarse_aliasing"
+                            else:
+                                gap_outcome = "gap_persists_or_uniform_at_native_res"
+
+                            fov_report = {
+                                "status": "ok",
+                                "chosen_target": chosen_attn,
+                                "chosen_key": chosen_key,
+                                "selected_unvisited_from_queue": selected_from_queue,
+                                "previously_visited_keys": sorted(visited_keys),
+                                "unchosen_candidates_count": len(unchosen_attn),
+                                "native_resolution_wh": [nat_w, nat_h],
+                                "crop_box_px": [x0_px, y0_px, x1_px, y1_px],
+                                "effective_zoom_x": round(nat_w / max(x1_px - x0_px, 1), 2),
+                                "baseline_scope": baseline_scope,
+                                "coarse_vs_foveal": {
+                                    "spatial_rb_mean_corr": [round(c_rb_s, 4), round(f_rb_s, 4)],
+                                    "temporal_rb_corr": [round(c_rb_t, 4), round(f_rb_t, 4)],
+                                    "micro_motion_mag_px": [round(c_mot, 5), round(f_mot, 5)],
+                                    "horizontal_stroke_ratio": [round(float((res.get("visual_glyph_field") or {}).get("orientation_energy", {}).get("horizontal_stroke_ratio") or 0.0), 4), f_horiz],
+                                    "compact_strokes": [int((res.get("visual_glyph_field") or {}).get("compact_stroke_components") or 0), int(f_strokes)],
+                                },
+                                "foveal_audio_bindings_count": len(fov_res.get("audio_visual_bindings") or []),
+                                "foveal_cross_scale_divergences": fov_res.get("cross_scale_divergences"),
+                                "gap_outcome": gap_outcome,
+                            }
+                            res["active_foveal_reobservation"] = fov_report
+
+                            # --- §15.3 CIRCULAR SELF-MODIFICATION: reflux foveal truth into R* node & RGB edge! ---
+                            refluxed_obj_id = None
+                            if chosen_attn.get("obj_id") and (abs(f_rb_t - c_rb_t) >= 0.25 or rb_shift >= 0.15):
+                                target_nid = f"감각객체:{stem}:{chosen_attn['obj_id']}"
+                                tr_row = conn.execute("SELECT payload_json FROM concept_rotors WHERE concept_id=?", (target_nid,)).fetchone()
+                                if tr_row and tr_row[0]:
+                                    t_obj_wrap = json.loads(tr_row[0])
+                                    t_comp = dict(t_obj_wrap.get("components") or {})
+                                    old_reg = str(t_comp.get("rb_temporal_regime") or "")
+                                    old_rb_t = (t_comp.get("temporal_rgb_corr") or {}).get("R_B")
+                                    sig_f = float((fov_res.get("chromatic_field_coupling") or {}).get("significance_corr_floor") or 0.37)
+                                    new_reg = (
+                                        "coupled_together" if f_rb_t >= sig_f
+                                        else ("opposed_divergent" if f_rb_t <= -sig_f else "independent_or_static")
+                                    )
+                                    t_comp["coarse_rb_temporal_before"] = {"regime": old_reg, "R_B": old_rb_t, "baseline_scope": baseline_scope}
+                                    t_comp["foveal_verified"] = True
+                                    t_comp["foveal_zoom_x"] = fov_report["effective_zoom_x"]
+                                    t_comp["foveal_spatial_rb_mean_corr"] = round(f_rb_s, 4)
+                                    t_comp["temporal_rgb_corr"] = dict(t_comp.get("temporal_rgb_corr") or {})
+                                    t_comp["temporal_rgb_corr"]["R_B"] = round(f_rb_t, 4)
+                                    t_comp["rb_temporal_regime"] = new_reg
+                                    t_obj_wrap["components"] = t_comp
+                                    self._upsert_node_with_transition(
+                                        conn,
+                                        concept_id=target_nid, scale=2, kind="emergent_sensory_object",
+                                        payload_obj=t_obj_wrap, updated_at=now_ts,
+                                        canonical_modality="M1_Visual_Motion", canonical_scale=2,
+                                        compartment_id=self.COMP_SENSORY,
+                                        barrier_flags=self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED,
+                                        fold_id=0, timescale_band_int=1, timescale_band_str="T1_sec",
+                                        transition_kind="foveal_reflux_revision",
+                                        changed_elements={"obj_id": chosen_attn["obj_id"], "old_regime": old_reg, "new_regime": new_reg, "old_rb_t": old_rb_t, "new_rb_t": round(f_rb_t, 4)},
+                                        relation_delta={"coarse_vs_foveal_rb_t": [old_rb_t, round(f_rb_t, 4)], "coarse_vs_foveal_rb_s": [round(c_rb_s, 4), round(f_rb_s, 4)]},
+                                        convergence_path=["native_res_crop_reobserve", "detect_coarse_vs_foveal_flip", "reflux_revise_object_and_rgb_edge"],
+                                        basis_protocol={**stream_bp, "stage": "foveal_reflux_revision", "zoom_x": fov_report["effective_zoom_x"]},
+                                        absence_phase={"prior_coarse_retained_in_node": True},
+                                    )
+                                    new_pol = 1 if new_reg == "coupled_together" else (-1 if new_reg == "opposed_divergent" else 1)
+                                    if "RGB" in ex_ids:
+                                        self._upsert_relational_edge(
+                                            conn, target_nid, "RGB", f"rb_{new_reg}",
+                                            round(max(0.2, min(0.95, abs(f_rb_t))), 4), now_ts,
+                                            "cross_modality_bridge", "T1_sec", 0.0, new_pol,
+                                            self.COMP_SENSORY, self.COMP_LONG_TERM_INV, 0, "continuous_sensory_field_v3",
+                                            reversibility="asymmetric_one_way",
+                                            dependency_kind="tension_coupling",
+                                            preserved_invariant={"foveal_verified": True, "zoom_x": fov_report["effective_zoom_x"], "foveal_rb_t": round(f_rb_t, 4)},
+                                            residual_left={"coarse_rb_before": old_rb_t, "coarse_regime_before": old_reg, "foveal_shift_rb_s": round(f_rb_s - c_rb_s, 4)},
+                                            basis_protocol={**stream_bp, "stage": "foveal_reflux_revision"},
+                                        )
+                                    refluxed_obj_id = target_nid
+                                    fov_report["refluxed_object_revision"] = {"target_node": target_nid, "baseline_scope": baseline_scope, "old_regime": old_reg, "new_regime": new_reg, "old_rb_t": old_rb_t, "new_rb_t": round(f_rb_t, 4), "new_polarity": new_pol}
+
+                            fov_bp = {**stream_bp, "stage": "active_foveal_reobservation", "effective_zoom_x": fov_report["effective_zoom_x"], "refluxed_object": refluxed_obj_id}
+                            self._upsert_node_with_transition(
+                                conn,
+                                concept_id=fov_nid, scale=3, kind="active_foveal_reobservation",
+                                payload_obj={"concept_id": fov_nid, "scale": 3, "kind": "active_foveal_reobservation", "components": fov_report},
+                                updated_at=now_ts, canonical_modality="M1_Visual_Motion", canonical_scale=3,
+                                compartment_id=self.COMP_SENSORY, barrier_flags=self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED,
+                                fold_id=0, timescale_band_int=1, timescale_band_str="T1_sec",
+                                transition_kind="active_foveal_reobservation",
+                                changed_elements={"chosen_target": chosen_attn, "crop_box_px": [x0_px, y0_px, x1_px, y1_px], "gap_outcome": gap_outcome},
+                                relation_delta={"coarse_vs_foveal": fov_report["coarse_vs_foveal"], "foveal_cross_scale_divergences": fov_report["foveal_cross_scale_divergences"]},
+                                convergence_path=["3scale_coarse_pass", "select_highest_divergence_target", "native_res_crop_reobserve", "contrast_coarse_vs_foveal", "revise_stream_attention_binding"],
+                                basis_protocol=fov_bp,
+                                absence_phase={"unchosen_attention_candidates": unchosen_attn},
+                            )
+                            # Circular feedback edge back to the stream origin (§15.3)
+                            self._upsert_relational_edge(
+                                conn, sum_nid, fov_nid, "reobserved_divergence_region", 0.89, now_ts,
+                                "sensory_perceptual_field", "T1_sec", round(dt_stream * 1000.0, 2),
+                                1 if gap_outcome.startswith("gap_refined") or gap_outcome == "gap_was_coarse_aliasing" else -1,
+                                self.COMP_SENSORY, self.COMP_SENSORY, 0, "continuous_sensory_field_v3",
+                                reversibility="asymmetric_bidirectional",
+                                dependency_kind="tension_coupling",
+                                preserved_invariant={"crop_box_px": [x0_px, y0_px, x1_px, y1_px], "effective_zoom_x": fov_report["effective_zoom_x"]},
+                                residual_left={"coarse_vs_foveal": fov_report["coarse_vs_foveal"], "gap_outcome": gap_outcome, "unchosen_count": len(unchosen_attn)},
+                                basis_protocol=fov_bp,
+                            )
                 conn.commit()
             finally:
                 conn.close()
@@ -4776,7 +5672,7 @@ class EpistemicBoundaryMixin:
             # --- 3. REVERSE-PARSE emitted utterance back into words, 조사, 받침, polarity ---
             # Also detect explicit sensory object id like 감각객체:stem:O3 if embedded in utterance
             if sensory_ctx is None:
-                m_so = re.search(r"(감각객체:[A-Za-z0-9_]+:O\d+)", utterance)
+                m_so = re.search(r"(감각객체:[A-Za-z0-9_]+:[OR]\d+)", utterance)
                 if m_so:
                     sensory_object_id = m_so.group(1)
                     sr = conn.execute("SELECT payload_json FROM concept_rotors WHERE concept_id=?", (sensory_object_id,)).fetchone()
@@ -4953,25 +5849,50 @@ class EpistemicBoundaryMixin:
             }
 
             if persist_to_db:
+                self._ensure_relational_and_transition_schema(conn)
                 vnid = f"발화자기검증:{hashlib.sha1(f'{topic_s}:{utterance}'.encode('utf-8')).hexdigest()[:12]}"
-                conn.execute(
-                    "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale, compartment_id, barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score) "
-                    "VALUES (?,4,'utterance_self_verification',?,?,'M3_Executable_Law',4,?,?,0,2,?,0.0) "
-                    "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
-                    (vnid, json.dumps({"concept_id": vnid, "scale": 4, "kind": "utterance_self_verification", "components": report}, ensure_ascii=False), now_ts, self.COMP_CORTEX, self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED, now_ts),
+                utt_bp = {"protocol": "utterance_self_verify_v2", "spec_ref": "docs/06 §15.2/§15.5", "composed_auto": composed_auto, "topic": topic_s}
+                utt_abs = {
+                    "unknown_terms": unknown_terms,
+                    "unlinked_pairs": unlinked_pairs,
+                    "blind_terms_without_phase": [t["term"] for t in term_status if t["status"] == "known_blind_no_phase"],
+                }
+                self._upsert_node_with_transition(
+                    conn,
+                    concept_id=vnid, scale=4, kind="utterance_self_verification",
+                    payload_obj={"concept_id": vnid, "scale": 4, "kind": "utterance_self_verification", "components": report},
+                    updated_at=now_ts, canonical_modality="M3_Executable_Law", canonical_scale=4,
+                    compartment_id=self.COMP_CORTEX, barrier_flags=self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED,
+                    fold_id=0, timescale_band_int=2, timescale_band_str="T2_min",
+                    transition_kind="utterance_self_verify",
+                    changed_elements={"utterance": utterance, "revised_utterance": revised_utterance, "particle_errors": particle_errors},
+                    relation_delta={"polarity_contradictions": polarity_contradictions, "sensory_field_check": sensory_check, "grounded_pairs_ok": grounded_pairs_ok},
+                    convergence_path=["compose_from_graph" if composed_auto else "receive_candidate", "reverse_parse_tokens_and_josa", "contrast_graph_and_sensory_field", "revise_mismatch" if revised_utterance else "verified_coherent"],
+                    basis_protocol=utt_bp,
+                    absence_phase=utt_abs,
                 )
                 pol_v = 1 if verdict == "VERIFIED_COHERENT" else -1
                 if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id='아상:시스템관측자아'").fetchone():
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES ('아상:시스템관측자아',?,'self_verified_utterance',0.90,1,?,'structural_coupling','T2_min',0.0,?,?,?,0,'utterance_self_verify_v1')",
-                        (vnid, now_ts, pol_v, self.COMP_LONG_TERM_INV, self.COMP_CORTEX),
+                    self._upsert_relational_edge(
+                        conn, "아상:시스템관측자아", vnid, "self_verified_utterance", 0.90, now_ts,
+                        "structural_coupling", "T2_min", 0.0, pol_v,
+                        self.COMP_LONG_TERM_INV, self.COMP_CORTEX, 0, "utterance_self_verify_v2",
+                        reversibility="asymmetric_bidirectional",
+                        dependency_kind="constraint_boundary",
+                        preserved_invariant={"verdict": verdict, "grounded_pairs_count": len(grounded_pairs_ok), "utterance": utterance},
+                        residual_left={"particle_errors": particle_errors, "polarity_contradictions": polarity_contradictions, "unknown_terms": unknown_terms, "unlinked_pairs": unlinked_pairs},
+                        basis_protocol=utt_bp,
                     )
                 if known_row is not None:
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,'verified_utterance_about',0.88,1,?,'structural_coupling','T2_min',0.0,?,?,?,0,'utterance_self_verify_v1')",
-                        (vnid, topic_s, now_ts, pol_v, self.COMP_CORTEX, self.COMP_LONG_TERM_INV),
+                    self._upsert_relational_edge(
+                        conn, vnid, topic_s, "verified_utterance_about", 0.88, now_ts,
+                        "structural_coupling", "T2_min", 0.0, pol_v,
+                        self.COMP_CORTEX, self.COMP_LONG_TERM_INV, 0, "utterance_self_verify_v2",
+                        reversibility="asymmetric_bidirectional",
+                        dependency_kind="constraint_boundary",
+                        preserved_invariant={"topic": topic_s, "sensory_match": (sensory_check or {}).get("matches_sensory_reality")},
+                        residual_left={"issues_total": issues_total, "revised_utterance": revised_utterance},
+                        basis_protocol=utt_bp,
                     )
                 conn.commit()
             return report
@@ -6635,6 +7556,1860 @@ class EpistemicBoundaryMixin:
             "obstacle_feedback_graph": obs_graph_info,
             "vram_recompile": {k: recompile_info.get(k) for k in ("status", "compiled_nodes", "compiled_directed_synapses", "compile_ms")} if isinstance(recompile_info, dict) else recompile_info,
             "escalated_limits": diag_before["escalated_limits"],
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+
+    @staticmethod
+    def judge_protocol_meaning_equivalence(pa: Dict[str, Any], pb: Dict[str, Any]) -> Dict[str, Any]:
+        """Structural Meaning Equivalence Gate (ZERO cosine similarity!).
+        Decides whether two observed interaction protocols actually share a causal
+        meaning-bearing mechanism — or merely resemble each other on surface numbers —
+        across 5 non-scalar conditions:
+          1) Non-containment (caller-wrapping-callee is NOT peer feedback).
+          2) Non-trivial active observation coverage (rejects sparse bursts / flatlines).
+          3) Same causal class & directional asymmetry (rejects weak/ambiguous).
+          4) Same 2x2 contingency topology AND same counterfactual absence-shift direction.
+          5) Ontological/referent compatibility (cross-domain pairs without shared referent
+             or causal intervention bridge are explicitly rejected as surface coincidence)."""
+        cls_a = str(pa.get("protocol_class") or "")
+        cls_b = str(pb.get("protocol_class") or "")
+        pk_a = str(pa.get("pair_kind") or "")
+        pk_b = str(pb.get("pair_kind") or "")
+        act_a = float(pa.get("active_window_frac") or 0.0)
+        act_b = float(pb.get("active_window_frac") or 0.0)
+        non_equiv_classes = ("weak_or_independent", "lag_granger_ambiguous", "caller_contains_callee", "callee_contains_caller", "direct_wrapper_delegation")
+        failed: List[str] = []
+        passed: List[str] = []
+
+        # 1) Containment / wrapper exclusion
+        if pa.get("containment_kind") in ("caller_contains_callee", "callee_contains_caller", "direct_wrapper_delegation") or cls_a in ("caller_contains_callee", "callee_contains_caller", "direct_wrapper_delegation"):
+            failed.append("a_is_containment_or_wrapper_not_peer_interaction")
+        elif pb.get("containment_kind") in ("caller_contains_callee", "callee_contains_caller", "direct_wrapper_delegation") or cls_b in ("caller_contains_callee", "callee_contains_caller", "direct_wrapper_delegation"):
+            failed.append("b_is_containment_or_wrapper_not_peer_interaction")
+        else:
+            passed.append("neither_is_trivial_containment")
+
+        # 2) Sufficient active observation coverage
+        if act_a < 0.25 or act_b < 0.25:
+            failed.append(f"sparse_or_static_activity(act_a={act_a:.2f},act_b={act_b:.2f})")
+        else:
+            passed.append("both_actively_observed")
+
+        # 3) Causal class & direction agreement
+        if cls_a != cls_b or cls_a in non_equiv_classes or cls_b in non_equiv_classes:
+            failed.append(f"causal_class_mismatch_or_non_causal({cls_a}_vs_{cls_b})")
+        else:
+            passed.append(f"same_causal_class:{cls_a}")
+
+        # 4) Real 2x2 contingency topology & counterfactual absence shift direction
+        top_a = pa.get("contingency_topology")
+        top_b = pb.get("contingency_topology")
+        cf_a = pa.get("counterfactual_absence_shift") or {}
+        cf_b = pb.get("counterfactual_absence_shift") or {}
+        if not top_a or not top_b:
+            failed.append("missing_empirical_contingency_table")
+        elif top_a != top_b:
+            failed.append(f"contingency_topology_differs({top_a}_vs_{top_b})")
+        elif top_a in ("rare_or_unobserved", "mutually_exclusive") and cls_a != "anti_phase_exchange":
+            failed.append(f"non_informative_contingency({top_a})")
+        else:
+            passed.append(f"same_contingency_topology:{top_a}")
+
+        da_ab, da_ba = str(cf_a.get("dir_a_to_b") or "unobservable"), str(cf_a.get("dir_b_to_a") or "unobservable")
+        db_ab, db_ba = str(cf_b.get("dir_a_to_b") or "unobservable"), str(cf_b.get("dir_b_to_a") or "unobservable")
+        if "unobservable" in (da_ab, da_ba, db_ab, db_ba):
+            failed.append(f"counterfactual_absence_unobservable({da_ab},{da_ba}_vs_{db_ab},{db_ba})")
+        elif (da_ab, da_ba) != (db_ab, db_ba):
+            failed.append(f"counterfactual_direction_differs({da_ab},{da_ba}_vs_{db_ab},{db_ba})")
+        else:
+            passed.append(f"same_counterfactual_directions:({da_ab},{da_ba})")
+
+        # 5) Ontological/referent grounding compatibility (different substrates without shared
+        #    referent or causal intervention bridge are NOT equivalent meaning!)
+        if pk_a != pk_b:
+            if "code_call_trace" in (pk_a, pk_b):
+                failed.append(f"cross_ontology_no_shared_referent({pk_a}_vs_{pk_b})")
+            else:
+                failed.append(f"cross_modality_no_intervention_bridge({pk_a}_vs_{pk_b})")
+        else:
+            passed.append(f"same_referent_modality:{pk_a}")
+
+        verdict = "structurally_equivalent_mechanism" if not failed else "surface_coincidence_not_meaning"
+        return {
+            "verdict": verdict,
+            "cosine_used": False,
+            "passed_conditions": passed,
+            "failed_conditions": failed,
+            "shared_invariants": {
+                "protocol_class": cls_a,
+                "contingency_topology": top_a,
+                "counterfactual_directions": [da_ab, da_ba],
+                "pair_kind": pk_a if pk_a == pk_b else [pk_a, pk_b],
+                "passed_conditions": passed,
+            } if not failed else {},
+            "unverified_limits": ["no_active_do_perturbation_performed", "observational_contingency_only"],
+        }
+
+    def cross_link_protocols_with_code_and_dict(
+        self,
+        trace_video_path: Optional[str] = None,
+        n_bins: int = 36,
+        persist_to_db: bool = True,
+    ) -> Dict[str, Any]:
+        """Bridge discovered sensory interaction protocols with:
+        1) REAL live Python call/return execution waveforms captured via sys.setprofile
+           inside L1_causal_core/ — WITH live call-stack containment tracking so trivial
+           caller-contains-callee wrappers are explicitly distinguished from peer feedback;
+        2) Re-audit ALL shares_interaction_protocol edges using judge_protocol_meaning_equivalence()
+           (ZERO cosine dot product!), purging old cosine-wired links and recording explicit
+           surface_coincidence_not_meaning rejections with exact failed_conditions;
+        3) REAL ko_wikipedia concept nodes connected strictly via active non-weak protocols
+           (zero fabricated dictionary waveforms, zero quiescent '파동' edges)."""
+        import ast as _ast_p
+        import sys as _sys_p
+        import cv2 as _cv_p
+        from collections import Counter as _Counter_p
+        from L1_causal_core.sensory_lenses.modal_lenses import CUDAContinuousFieldPrism
+
+        t0 = time.perf_counter()
+        now_ts = time.time()
+        ws_root = Path(self.ws_root)
+        repo_prefix = str((ws_root / "L1_causal_core").resolve()).lower()
+
+        # 1) Capture REAL live call/return trace during real video stream perception
+        if trace_video_path is None:
+            cand_v = ws_root / "data/open_sandbox/youtube_multimodal/nature_env/forest_river_clip.mp4"
+            trace_video_path = str(cand_v) if cand_v.exists() else ""
+        if not trace_video_path or not Path(trace_video_path).exists():
+            return {"status": "error", "error": "trace_video_not_found"}
+
+        cap = _cv_p.VideoCapture(str(trace_video_path))
+        frames_p: List[np.ndarray] = []
+        while len(frames_p) < 20:
+            ok, bgr = cap.read()
+            if not ok or bgr is None:
+                break
+            rgb = _cv_p.cvtColor(_cv_p.resize(bgr, (128, 72), interpolation=_cv_p.INTER_AREA), _cv_p.COLOR_BGR2RGB).astype(np.float32) / 255.0
+            frames_p.append(rgb)
+        cap.release()
+        if len(frames_p) < 8:
+            return {"status": "error", "error": "insufficient_real_frames"}
+        frames_np = np.stack(frames_p, axis=0)
+
+        prism = CUDAContinuousFieldPrism(prefer_cuda=True)
+        events: List[Tuple[int, str, str]] = []  # (seq_idx, kind, fn_key)
+        fn_files: Dict[str, str] = {}
+        active_depth: _Counter_p = _Counter_p()
+        call_stack: List[str] = []
+        nested_calls: _Counter_p = _Counter_p()
+        call_totals: _Counter_p = _Counter_p()
+
+        def _prof(frame: Any, event: str, arg: Any) -> None:
+            if event not in ("call", "return"):
+                return
+            fn_p = str(frame.f_code.co_filename).lower()
+            if not fn_p.startswith(repo_prefix):
+                return
+            fn_name = str(frame.f_code.co_name)
+            if fn_name.startswith("<"):
+                return
+            stem_f = Path(frame.f_code.co_filename).stem
+            fk = f"{stem_f}.{fn_name}"
+            if fk not in fn_files:
+                fn_files[fk] = str(frame.f_code.co_filename)
+            if event == "call":
+                call_totals[fk] += 1
+                # Track REAL live call-stack containment (caller wrapping callee!)
+                for anc in set(call_stack):
+                    if anc != fk:
+                        nested_calls[(anc, fk)] += 1
+                call_stack.append(fk)
+            elif event == "return":
+                for si in range(len(call_stack) - 1, -1, -1):
+                    if call_stack[si] == fk:
+                        call_stack.pop(si)
+                        break
+            events.append((len(events), event, fk))
+
+        prev_prof = _sys_p.getprofile()
+        _sys_p.setprofile(_prof)
+        try:
+            prism.perceive_and_learn_continuous_stream(frames=frames_np, state_path=None, persist_state=False)
+        finally:
+            _sys_p.setprofile(prev_prof)
+
+        # Verify captured function names against real AST definitions (no phantom frames)
+        ast_verified_fns: set = set()
+        ast_cache: Dict[str, set] = {}
+        for fk, fp_str in fn_files.items():
+            if fp_str not in ast_cache:
+                try:
+                    tree = _ast_p.parse(Path(fp_str).read_text(encoding="utf-8", errors="ignore"))
+                    ast_cache[fp_str] = {n.name for n in _ast_p.walk(tree) if isinstance(n, (_ast_p.FunctionDef, _ast_p.AsyncFunctionDef))}
+                except Exception:
+                    ast_cache[fp_str] = set()
+            _, fn_only = fk.split(".", 1)
+            if fn_only in ast_cache[fp_str]:
+                ast_verified_fns.add(fk)
+
+        valid_events = [(i, ev, fk) for i, ev, fk in events if fk in ast_verified_fns]
+        fn_counts = _Counter_p(fk for _, ev, fk in valid_events if ev == "call")
+        top_fns = [fk for fk, cnt in fn_counts.most_common(12) if cnt >= 2]
+        n_ev = len(valid_events)
+        code_protos: List[Dict[str, Any]] = []
+        if n_ev >= n_bins and len(top_fns) >= 2:
+            bin_sz = max(1, n_ev // n_bins)
+            waves: Dict[str, np.ndarray] = {fk: np.zeros(n_bins, dtype=np.float32) for fk in top_fns}
+            for idx_e, ev, fk in valid_events:
+                bi = min(n_bins - 1, idx_e // bin_sz)
+                if ev == "call":
+                    active_depth[fk] += 1
+                    if fk in waves:
+                        waves[fk][bi] += float(active_depth[fk])
+                elif ev == "return":
+                    if active_depth[fk] > 0:
+                        active_depth[fk] -= 1
+            for i_f in range(len(top_fns)):
+                for j_f in range(i_f + 1, len(top_fns)):
+                    fa, fb = top_fns[i_f], top_fns[j_f]
+                    pr = CUDAContinuousFieldPrism.analyze_interaction_protocol(
+                        fa, fb, "code_call_trace", waves[fa], waves[fb], noise_std_floor=1e-5,
+                        unit_a="active_call_depth/event_bin", unit_b="active_call_depth/event_bin",
+                        dim_a="code_call_rate", dim_b="code_call_rate", time_unit="profile_event_bin",
+                    )
+                    if pr is not None:
+                        pr["optimal_lag_ms"] = None
+                        pr["time_unit"] = "profile_event_bin"
+                        pr["trace_source"] = Path(trace_video_path).name
+                        # Check REAL live call-stack containment! Wrapper delegation != peer feedback!
+                        n_a_in_b = int(nested_calls.get((fb, fa), 0))
+                        n_b_in_a = int(nested_calls.get((fa, fb), 0))
+                        tot_a = max(1, int(call_totals.get(fa, 0)))
+                        tot_b = max(1, int(call_totals.get(fb, 0)))
+                        frac_b_in_a = round(float(n_b_in_a) / float(tot_b), 4)
+                        frac_a_in_b = round(float(n_a_in_b) / float(tot_a), 4)
+                        pr["call_stack_containment"] = {"b_called_inside_a_frac": frac_b_in_a, "a_called_inside_b_frac": frac_a_in_b, "n_b_in_a": n_b_in_a, "n_a_in_b": n_a_in_b}
+                        if frac_b_in_a >= 0.85 and frac_a_in_b < 0.15:
+                            pr["containment_kind"] = "caller_contains_callee"
+                            pr["protocol_class_before_stack_check"] = pr["protocol_class"]
+                            pr["protocol_class"] = "caller_contains_callee"
+                        elif frac_a_in_b >= 0.85 and frac_b_in_a < 0.15:
+                            pr["containment_kind"] = "callee_contains_caller"
+                            pr["protocol_class_before_stack_check"] = pr["protocol_class"]
+                            pr["protocol_class"] = "callee_contains_caller"
+                        else:
+                            pr["containment_kind"] = "peer_or_non_nested"
+                        code_protos.append(pr)
+        # Keep top 12 strongest code protocols by |r_peak| + transfer asymmetry
+        code_protos.sort(key=lambda d: -(abs(d["r_peak"]) + max(d["transfer_A_to_B"], d["transfer_B_to_A"])))
+        code_protos = code_protos[:12]
+
+        code_to_sensory_matches: List[Dict[str, Any]] = []
+        non_meaning_rejections: List[Dict[str, Any]] = []
+        purged_cosine_edges = 0
+        purged_quiescent_wiki_edges = 0
+        dict_grounding_links: List[Dict[str, Any]] = []
+        code_saved = 0
+        if persist_to_db:
+            conn = _sql.connect(str(self.db_path), timeout=30.0)
+            try:
+                self._ensure_relational_and_transition_schema(conn)
+                # PURGE ALL legacy cosine-wired shares_interaction_protocol edges & old rejection edges before re-audit!
+                purged_cosine_edges = int(conn.execute("SELECT COUNT(*) FROM synapse_edges WHERE rel IN ('shares_interaction_protocol','surface_coincidence_not_meaning')").fetchone()[0])
+                conn.execute("DELETE FROM synapse_edges WHERE rel IN ('shares_interaction_protocol','surface_coincidence_not_meaning')")
+                purged_quiescent_wiki_edges = int(conn.execute("SELECT COUNT(*) FROM synapse_edges WHERE rel='protocol_manifested_in_concept'").fetchone()[0])
+                conn.execute("DELETE FROM synapse_edges WHERE rel='protocol_manifested_in_concept'")
+
+                sensory_protos: List[Tuple[str, Dict[str, Any]]] = []
+                for ep_cid, ep_pj in conn.execute(
+                    "SELECT concept_id, payload_json FROM concept_rotors WHERE kind='discovered_interaction_protocol'"
+                ).fetchall():
+                    try:
+                        ep_c = (json.loads(ep_pj).get("components") or {}) if ep_pj else {}
+                        pk = str(ep_c.get("pair_kind") or "")
+                        if pk == "code_call_trace":
+                            continue
+                        sensory_protos.append((str(ep_cid), ep_c))
+                    except Exception:
+                        continue
+
+                bp_code = {"protocol": "live_code_profile_protocol_v2_stack_verified", "trace_video": Path(trace_video_path).name, "n_events": n_ev, "n_bins": n_bins, "ast_verified_fns": len(ast_verified_fns), "cosine_used": False}
+                for cp in code_protos:
+                    pnid = f"프로토콜발견:code_exec:code_call_trace:{cp['a']}__{cp['b']}"
+                    p_cls = str(cp["protocol_class"])
+                    p_rev = (
+                        "symmetric_bidirectional" if p_cls in ("bidirectional_feedback", "simultaneous_shared_cause")
+                        else ("asymmetric_bidirectional" if p_cls == "anti_phase_exchange"
+                              else ("ambiguous_directional" if p_cls == "lag_granger_ambiguous" else "asymmetric_one_way"))
+                    )
+                    p_dep = (
+                        "origin_existence" if p_cls in ("caller_contains_callee", "callee_contains_caller", "driver_A_leads_B", "driver_B_leads_A")
+                        else "tension_coupling"
+                    )
+                    self._upsert_node_with_transition(
+                        conn,
+                        concept_id=pnid, scale=3, kind="discovered_interaction_protocol",
+                        payload_obj={"concept_id": pnid, "scale": 3, "kind": "discovered_interaction_protocol", "components": cp},
+                        updated_at=now_ts, canonical_modality="M2_Interaction_Protocol", canonical_scale=3,
+                        compartment_id=self.COMP_CORTEX, barrier_flags=self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED,
+                        fold_id=0, timescale_band_int=0, timescale_band_str="T0_ms",
+                        transition_kind="protocol_discovered",
+                        changed_elements={"a": cp["a"], "b": cp["b"], "pair_kind": "code_call_trace", "protocol_class": p_cls, "containment_kind": cp.get("containment_kind")},
+                        relation_delta={"transfer_A_to_B": cp["transfer_A_to_B"], "transfer_B_to_A": cp["transfer_B_to_A"], "call_stack_containment": cp.get("call_stack_containment"), "contingency_topology": cp.get("contingency_topology")},
+                        convergence_path=["sys_setprofile_live_capture", "call_stack_containment_check", "ast_verify_functions", "contingency_and_counterfactual_analysis", "structural_meaning_gate_no_cosine"],
+                        basis_protocol=bp_code,
+                        absence_phase={"wall_clock_ms_absent": True, "regime_switches": cp["regime_switches"], "counterfactual_absence_shift": cp.get("counterfactual_absence_shift")},
+                    )
+                    sv8 = np.asarray(cp["protocol_sig_8d"], dtype=np.float32)
+                    sn8 = float(np.linalg.norm(sv8))
+                    if sn8 > 1e-6:
+                        conn.execute(
+                            "INSERT OR REPLACE INTO common_rotor_phases (concept_id, phase_8d_blob, basis_id, source_mode, updated_at) VALUES (?,?,?,?,?)",
+                            (pnid, (sv8 / sn8).tobytes(), "emergent_interaction_protocol_8d", "live_code_call_trace_aux_only", now_ts),
+                        )
+                    # Evaluate against sensory protocols using the STRUCTURAL MEANING GATE (ZERO cosine!)
+                    rejected_here = 0
+                    for o_cid, o_comp in sensory_protos:
+                        verdict_d = self.judge_protocol_meaning_equivalence(cp, o_comp)
+                        if verdict_d["verdict"] == "structurally_equivalent_mechanism":
+                            self._upsert_relational_edge(
+                                conn, pnid, o_cid, "shares_interaction_protocol",
+                                0.85, now_ts,
+                                "cross_modality_bridge", "T2_min", 0.0, 1,
+                                self.COMP_CORTEX, self.COMP_CORTEX, 0, "meaning_gate_v1",
+                                reversibility=p_rev, dependency_kind=p_dep,
+                                preserved_invariant=verdict_d["shared_invariants"],
+                                residual_left={"unverified_limits": verdict_d["unverified_limits"]},
+                                basis_protocol={**bp_code, "spec_ref": "docs/06 §12.4/§15.2"},
+                            )
+                            code_to_sensory_matches.append({"code_proto": pnid, "sensory_proto": o_cid, "protocol_class": p_cls, "verdict": verdict_d["verdict"]})
+                        elif rejected_here < 1 and (
+                            cp.get("protocol_class_before_stack_check") == str(o_comp.get("protocol_class") or "")
+                            or p_cls == str(o_comp.get("protocol_class") or "")
+                        ):
+                            # Explicitly record WHY superficially similar code/sensory pairs are NOT equivalent meaning!
+                            self._upsert_relational_edge(
+                                conn, pnid, o_cid, "surface_coincidence_not_meaning",
+                                0.2, now_ts,
+                                "contrastive_boundary", "T2_min", 0.0, -1,
+                                self.COMP_CORTEX, self.COMP_CORTEX, 0, "meaning_gate_v1",
+                                reversibility="asymmetric_one_way", dependency_kind="tension_coupling",
+                                preserved_invariant={"surface_class_before_stack_check": cp.get("protocol_class_before_stack_check") or p_cls, "cosine_rejected_as_meaning": True},
+                                residual_left={"failed_conditions": verdict_d["failed_conditions"], "passed_conditions": verdict_d["passed_conditions"]},
+                                basis_protocol={**bp_code, "verdict": "surface_coincidence_not_meaning"},
+                            )
+                            non_meaning_rejections.append({"code_proto": pnid, "sensory_proto": o_cid, "failed_conditions": verdict_d["failed_conditions"]})
+                            rejected_here += 1
+                    mod_stem = cp["a"].split(".", 1)[0]
+                    for src_c in (f"파일:{mod_stem}.py", mod_stem):
+                        if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (src_c,)).fetchone():
+                            self._upsert_relational_edge(
+                                conn, src_c, pnid, "exhibits_interaction_protocol",
+                                0.78, now_ts,
+                                "structural_coupling", "T0_ms", 0.0, 1,
+                                self.COMP_CORTEX, self.COMP_CORTEX, 0, "meaning_gate_v1",
+                                reversibility=p_rev, dependency_kind=p_dep,
+                                preserved_invariant={"call_stack_containment": cp.get("call_stack_containment"), "contingency_topology": cp.get("contingency_topology")},
+                                residual_left={"regime_switches": cp["regime_switches"]},
+                                basis_protocol=bp_code,
+                            )
+                            break
+                    code_saved += 1
+
+                # Re-audit sensory <-> sensory protocol pairs under the SAME structural meaning gate (ZERO cosine!)
+                sensory_equiv_wired = 0
+                sensory_rejected_cnt = 0
+                for i_s in range(len(sensory_protos)):
+                    for j_s in range(i_s + 1, len(sensory_protos)):
+                        cid_a, comp_a = sensory_protos[i_s]
+                        cid_b, comp_b = sensory_protos[j_s]
+                        st_a = cid_a.split(":")[1] if ":" in cid_a else ""
+                        st_b = cid_b.split(":")[1] if ":" in cid_b else ""
+                        if st_a == st_b:
+                            continue
+                        if str(comp_a.get("protocol_class") or "") != str(comp_b.get("protocol_class") or ""):
+                            continue
+                        vd = self.judge_protocol_meaning_equivalence(comp_a, comp_b)
+                        if vd["verdict"] == "structurally_equivalent_mechanism":
+                            self._upsert_relational_edge(
+                                conn, cid_a, cid_b, "shares_interaction_protocol",
+                                0.85, now_ts,
+                                "structural_coupling", "T2_min", 0.0, 1,
+                                self.COMP_CORTEX, self.COMP_CORTEX, 0, "meaning_gate_v1",
+                                reversibility="symmetric_bidirectional", dependency_kind="tension_coupling",
+                                preserved_invariant=vd["shared_invariants"],
+                                residual_left={"unverified_limits": vd["unverified_limits"]},
+                                basis_protocol={"protocol": "structural_meaning_gate_v1", "cosine_used": False},
+                            )
+                            sensory_equiv_wired += 1
+                        else:
+                            sensory_rejected_cnt += 1
+
+                # 2) Ground ONLY actively observed non-weak sensory protocols into co-occurring ko_wikipedia concepts
+                dict_pairs = conn.execute(
+                    "SELECT DISTINCT e_p.src_id, e_p.dst_id, e_d.dst_id, c_p.payload_json "
+                    "FROM synapse_edges e_p "
+                    "JOIN synapse_edges e_d ON e_p.src_id = e_d.src_id AND e_d.rel = 'cooccurs_with_dict_term' "
+                    "JOIN concept_rotors c_p ON c_p.concept_id = e_p.dst_id "
+                    "JOIN concept_rotors c_k ON c_k.concept_id = e_d.dst_id AND c_k.kind = 'open_kb:ko_wikipedia' "
+                    "WHERE e_p.rel = 'exhibits_interaction_protocol' "
+                    "LIMIT 120"
+                ).fetchall()
+                skipped_quiescent_dict = 0
+                for stream_nid, proto_nid, wiki_term, proto_pj in dict_pairs:
+                    try:
+                        p_c = (json.loads(proto_pj).get("components") or {}) if proto_pj else {}
+                        p_cls_d = str(p_c.get("protocol_class") or "unknown")
+                        pk_d = str(p_c.get("pair_kind") or "unknown")
+                        act_d = float(p_c.get("active_window_frac") or 0.0)
+                    except Exception:
+                        p_cls_d, pk_d, act_d = "unknown", "unknown", 0.0
+                    if act_d < 0.25 or p_cls_d in ("weak_or_independent", "unknown"):
+                        skipped_quiescent_dict += 1
+                        continue
+                    self._upsert_relational_edge(
+                        conn, proto_nid, wiki_term, "protocol_manifested_in_concept",
+                        0.68, now_ts,
+                        "cross_modality_bridge", "T3_long", 0.0, 1,
+                        self.COMP_CORTEX, self.COMP_LONG_TERM_INV, 1, "meaning_gate_v1",
+                        reversibility="asymmetric_one_way",
+                        dependency_kind="tension_coupling",
+                        preserved_invariant={"source_stream": stream_nid, "protocol_class": p_cls_d, "pair_kind": pk_d, "active_window_frac": act_d},
+                        residual_left={"cooccurrence_clue_only": True, "dict_has_no_timeseries": True, "causal_intervention_unverified": True},
+                        basis_protocol={"protocol": "protocol_to_ko_wikipedia_bridge_v2_active_only", "spec_ref": "docs/06 §15.2"},
+                    )
+                    dict_grounding_links.append({"proto": proto_nid, "wiki_term": wiki_term, "stream": stream_nid, "protocol_class": p_cls_d, "active_window_frac": act_d})
+
+                self._record_causal_transition(
+                    conn,
+                    subject_id="의미판별게이트_감사",
+                    transition_kind="meaning_gate_audit",
+                    timescale_band="T2_min",
+                    before_state={"legacy_cosine_shares_edges": purged_cosine_edges, "legacy_wiki_edges": purged_quiescent_wiki_edges},
+                    after_state={"code_to_sensory_equiv": len(code_to_sensory_matches), "sensory_equiv_wired": sensory_equiv_wired, "surface_coincidence_rejected": len(non_meaning_rejections) + sensory_rejected_cnt, "active_wiki_links": len(dict_grounding_links), "skipped_quiescent_wiki": skipped_quiescent_dict},
+                    changed_elements={"cosine_removed": True, "stack_containment_added": True},
+                    relation_delta={"purged_cosine_edges": purged_cosine_edges, "rejected_non_meaning_code_pairs": len(non_meaning_rejections)},
+                    convergence_path=["purge_cosine_shortcuts", "classify_call_stack_containment", "check_contingency_and_counterfactual", "separate_surface_coincidence_from_meaning"],
+                    basis_protocol={"protocol": "structural_meaning_gate_v1", "cosine_used": False},
+                    absence_phase={"no_active_do_perturbation_performed": True},
+                    created_at=now_ts,
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+        return {
+            "status": "ok",
+            "cosine_used": False,
+            "trace_video": Path(trace_video_path).name,
+            "raw_profile_events": len(events),
+            "ast_verified_functions": len(ast_verified_fns),
+            "top_traced_functions": top_fns,
+            "code_protocols_discovered": len(code_protos),
+            "code_protocols_saved": code_saved,
+            "purged_legacy_cosine_edges": purged_cosine_edges,
+            "purged_legacy_wiki_edges": purged_quiescent_wiki_edges,
+            "code_to_sensory_equiv_count": len(code_to_sensory_matches),
+            "code_to_sensory_equiv": code_to_sensory_matches[:10],
+            "non_meaning_rejections_count": len(non_meaning_rejections),
+            "non_meaning_rejections": non_meaning_rejections[:10],
+            "sensory_equiv_wired": sensory_equiv_wired if persist_to_db else 0,
+            "sensory_rejected_cnt": sensory_rejected_cnt if persist_to_db else 0,
+            "dict_grounding_links_count": len(dict_grounding_links),
+            "skipped_quiescent_wiki": skipped_quiescent_dict if persist_to_db else 0,
+            "dict_grounding_sample": dict_grounding_links[:10],
+            "code_protocols_sample": code_protos[:8],
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+
+    def discover_unit_typed_protocol_chains(self, persist_to_db: bool = True) -> Dict[str, Any]:
+        """L0/L1 Transitive Unit-Algebraic Law Discovery (ZERO cosine similarity!):
+        Takes unit-typed discovered protocols in the SAME stream:
+          P1: A [uA] --(k1 [uB/uA], lag t1)--> B [uB]
+          P2: B [uB] --(k2 [uC/uB], lag t2)--> C [uC]
+        1) Verifies exact dimensional cancellation via DimensionalQuantity.chain_units:
+           (uB/uA) * (uC/uB) => (uC/uA)
+        2) Predicts transitive scaling law k_pred = k1 * k2 [uC/uA] and lag t_pred = t1 + t2 [time_unit].
+        3) Checks reality directly against any observed P3: A <-> C protocol in the same stream:
+           - small slope & lag residual -> closed_transitive_law_confirmed
+           - large residual / sign flip -> hidden_mediator_or_nonlinear_divergence
+           - no direct P3 observed yet -> predicted_unobserved_link"""
+        from L1_causal_core.sensory_lenses.modal_lenses import DimensionalQuantity
+
+        t0 = time.perf_counter()
+        now_ts = time.time()
+        conn = _sql.connect(str(self.db_path), timeout=30.0)
+        try:
+            self._ensure_relational_and_transition_schema(conn)
+            by_stream: Dict[str, List[Dict[str, Any]]] = {}
+            for cid, pj in conn.execute(
+                "SELECT concept_id, payload_json FROM concept_rotors WHERE kind='discovered_interaction_protocol'"
+            ).fetchall():
+                try:
+                    comp = (json.loads(pj).get("components") or {}) if pj else {}
+                    su = comp.get("scale_unit_schema")
+                    if not isinstance(su, dict):
+                        continue
+                    stem_s = str(cid).split(":", 2)[1] if ":" in str(cid) else "unknown"
+                    by_stream.setdefault(stem_s, []).append({"concept_id": str(cid), **comp})
+                except Exception:
+                    continue
+
+            laws_found: List[Dict[str, Any]] = []
+            confirmed = 0
+            diverged = 0
+            predicted = 0
+
+            for stem_s, plist in by_stream.items():
+                # Build directed unit-typed edges (with both forward and inverse measured slopes!)
+                dir_edges: Dict[str, List[Dict[str, Any]]] = {}
+                direct_lookup: Dict[Tuple[str, str], Dict[str, Any]] = {}
+                for p in plist:
+                    su = p["scale_unit_schema"]
+                    a_n, b_n = str(p["a"]), str(p["b"])
+                    s_ba = su.get("slope_B_per_A")
+                    s_ab = su.get("slope_A_per_B")
+                    t_step = int(p.get("optimal_lag_steps") or 0)
+                    t_val = su.get("lag_value")
+                    t_unit = str(su.get("time_unit") or "frame_step")
+                    if s_ba is not None and abs(float(s_ba)) > 1e-6:
+                        e_fwd = {
+                            "src": a_n, "dst": b_n, "u_src": su["unit_a"], "u_dst": su["unit_b"],
+                            "gain_unit": su["gain_unit_b_per_a"], "slope": float(s_ba),
+                            "lag_steps": t_step, "lag_val": float(t_val) if t_val is not None else float(t_step),
+                            "time_unit": t_unit, "proto_id": p["concept_id"], "cls": p["protocol_class"],
+                        }
+                        dir_edges.setdefault(a_n, []).append(e_fwd)
+                        direct_lookup[(a_n, b_n)] = e_fwd
+                    if s_ab is not None and abs(float(s_ab)) > 1e-6:
+                        e_rev = {
+                            "src": b_n, "dst": a_n, "u_src": su["unit_b"], "u_dst": su["unit_a"],
+                            "gain_unit": su["gain_unit_a_per_b"], "slope": float(s_ab),
+                            "lag_steps": -t_step, "lag_val": -float(t_val) if t_val is not None else float(-t_step),
+                            "time_unit": t_unit, "proto_id": p["concept_id"], "cls": p["protocol_class"],
+                        }
+                        dir_edges.setdefault(b_n, []).append(e_rev)
+                        direct_lookup[(b_n, a_n)] = e_rev
+
+                seen_triples: set = set()
+                for a_n, e1_list in dir_edges.items():
+                    for e1 in e1_list:
+                        b_n = e1["dst"]
+                        if b_n == a_n:
+                            continue
+                        for e2 in dir_edges.get(b_n, []):
+                            c_n = e2["dst"]
+                            if c_n in (a_n, b_n):
+                                continue
+                            if e1["time_unit"] != e2["time_unit"]:
+                                continue
+                            t_key = (stem_s, a_n, b_n, c_n)
+                            if t_key in seen_triples:
+                                continue
+                            # Exact algebraic unit chaining! (uB/uA) * (uC/uB) => (uC/uA)
+                            ok_u, pred_u = DimensionalQuantity.chain_units(e1["gain_unit"], e2["gain_unit"])
+                            if not ok_u or e1["u_dst"] != e2["u_src"]:
+                                continue
+                            seen_triples.add(t_key)
+                            k_pred = e1["slope"] * e2["slope"]
+                            lag_pred_steps = e1["lag_steps"] + e2["lag_steps"]
+                            lag_pred_val = round(e1["lag_val"] + e2["lag_val"], 2)
+                            obs = direct_lookup.get((a_n, c_n))
+                            if obs is not None and obs["u_src"] == e1["u_src"] and obs["u_dst"] == e2["u_dst"]:
+                                k_obs = obs["slope"]
+                                lag_obs_steps = obs["lag_steps"]
+                                lag_obs_val = obs["lag_val"]
+                                rel_err = abs(k_pred - k_obs) / max(abs(k_obs), abs(k_pred), 1e-6)
+                                sign_ok = bool(k_pred * k_obs > 0.0)
+                                lag_err = abs(lag_pred_steps - lag_obs_steps)
+                                if sign_ok and rel_err <= 0.50 and lag_err <= 1:
+                                    status_l = "closed_transitive_law_confirmed"
+                                    confirmed += 1
+                                else:
+                                    status_l = "hidden_mediator_or_nonlinear_divergence"
+                                    diverged += 1
+                                cmp_txt = (
+                                    f"예측 {k_pred:+.4f} vs 실측 {k_obs:+.4f} [{pred_u}] "
+                                    f"(상대오차 {rel_err:.2f}, 부호일치={sign_ok}, 시차오차 {lag_err}스텝)"
+                                )
+                                obs_info = {"observed_proto_id": obs["proto_id"], "slope_obs": round(k_obs, 5), "lag_obs_steps": lag_obs_steps, "lag_obs_val": lag_obs_val, "slope_rel_residual": round(rel_err, 4), "lag_residual_steps": int(lag_err), "sign_match": sign_ok}
+                            else:
+                                status_l = "predicted_unobserved_link"
+                                predicted += 1
+                                cmp_txt = f"예측 {k_pred:+.4f} [{pred_u}] / 예측시차 {lag_pred_val} {e1['time_unit']} (직접관측 미수행)"
+                                obs_info = None
+
+                            ling = (
+                                f"[{a_n}({e1['u_src']}) → {b_n}({e1['u_dst']}) → {c_n}({e2['u_dst']})] "
+                                f"단위소거={pred_u} | {status_l} | {cmp_txt}"
+                            )
+                            law_obj = {
+                                "stream": stem_s,
+                                "chain": [a_n, b_n, c_n],
+                                "units": [e1["u_src"], e1["u_dst"], e2["u_dst"]],
+                                "predicted_gain_unit": pred_u,
+                                "time_unit": e1["time_unit"],
+                                "e1_slope": round(e1["slope"], 5),
+                                "e2_slope": round(e2["slope"], 5),
+                                "predicted_slope_C_per_A": round(k_pred, 5),
+                                "predicted_lag_steps": int(lag_pred_steps),
+                                "predicted_lag_val": lag_pred_val,
+                                "status": status_l,
+                                "direct_observation": obs_info,
+                                "linguistic_proposition": ling,
+                                "source_protos": [e1["proto_id"], e2["proto_id"]],
+                            }
+                            laws_found.append(law_obj)
+
+            # Prioritize closed confirmed laws & divergent discoveries first when persisting
+            prio_ord = {"closed_transitive_law_confirmed": 0, "hidden_mediator_or_nonlinear_divergence": 1, "predicted_unobserved_link": 2}
+            laws_found.sort(key=lambda d: (prio_ord.get(d["status"], 9), abs((d.get("direct_observation") or {}).get("slope_rel_residual", 9.0))))
+            persisted = 0
+            if persist_to_db:
+                conn.execute("DELETE FROM synapse_edges WHERE rel='chains_into_law'")
+                conn.execute("DELETE FROM concept_rotors WHERE kind='composed_unit_protocol_law'")
+                for lw in laws_found[:40]:
+                    lnid = f"연쇄법칙:{lw['stream']}:{lw['chain'][0]}__{lw['chain'][1]}__{lw['chain'][2]}"
+                    self._upsert_node_with_transition(
+                        conn,
+                        concept_id=lnid, scale=4, kind="composed_unit_protocol_law",
+                        payload_obj={"concept_id": lnid, "scale": 4, "kind": "composed_unit_protocol_law", "components": lw},
+                        updated_at=now_ts, canonical_modality="L0_Unit_Protocol_Law", canonical_scale=4,
+                        compartment_id=self.COMP_CORTEX, barrier_flags=self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED,
+                        fold_id=0, timescale_band_int=2, timescale_band_str="T2_min",
+                        transition_kind="unit_law_composed",
+                        changed_elements={"chain": lw["chain"], "predicted_gain_unit": lw["predicted_gain_unit"], "status": lw["status"]},
+                        relation_delta={"predicted_slope": lw["predicted_slope_C_per_A"], "direct_observation": lw["direct_observation"]},
+                        convergence_path=["extract_unit_typed_slopes", "algebraic_unit_cancellation", "compose_lag_and_ratio", "test_against_direct_observation"],
+                        basis_protocol={"protocol": "unit_typed_transitive_law_v1", "cosine_used": False, "spec_ref": "docs/06 §1.3/§3"},
+                        absence_phase={"direct_link_unobserved": lw["direct_observation"] is None},
+                    )
+                    for sp_id in lw["source_protos"]:
+                        self._upsert_relational_edge(
+                            conn, sp_id, lnid, "chains_into_law",
+                            0.9 if lw["status"] == "closed_transitive_law_confirmed" else (0.75 if lw["status"] == "hidden_mediator_or_nonlinear_divergence" else 0.55),
+                            now_ts, "structural_coupling", "T2_min", float(lw["predicted_lag_val"]),
+                            1 if lw["status"] == "closed_transitive_law_confirmed" else -1,
+                            self.COMP_CORTEX, self.COMP_CORTEX, 0, "unit_typed_law_v1",
+                            reversibility="asymmetric_one_way", dependency_kind="origin_existence",
+                            preserved_invariant={"predicted_gain_unit": lw["predicted_gain_unit"], "chain": lw["chain"], "linguistic_proposition": lw["linguistic_proposition"]},
+                            residual_left={"direct_observation": lw["direct_observation"], "status": lw["status"]},
+                            basis_protocol={"protocol": "unit_typed_transitive_law_v1", "cosine_used": False},
+                        )
+                    persisted += 1
+                conn.commit()
+        finally:
+            conn.close()
+
+        return {
+            "status": "ok",
+            "cosine_used": False,
+            "total_unit_chains_found": len(laws_found),
+            "closed_transitive_law_confirmed": confirmed,
+            "hidden_mediator_or_nonlinear_divergence": diverged,
+            "predicted_unobserved_link": predicted,
+            "persisted_laws": persisted,
+            "sample_confirmed": [x for x in laws_found if x["status"] == "closed_transitive_law_confirmed"][:8],
+            "sample_diverged": [x for x in laws_found if x["status"] == "hidden_mediator_or_nonlinear_divergence"][:6],
+            "sample_predicted": [x for x in laws_found if x["status"] == "predicted_unobserved_link"][:6],
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+
+    def test_unobserved_unit_law_hypotheses(
+        self,
+        max_per_stream: int = 24,
+        persist_to_db: bool = True,
+    ) -> Dict[str, Any]:
+        """CLOSED-LOOP EMPIRICAL CONFIRMATION & FALSIFICATION:
+        Takes real `predicted_unobserved_link` unit-typed hypotheses
+        (A[uA] -> B[uB] -> C[uC], where A<->C was never directly measured),
+        re-opens the EXACT original .mp4 segment stored in DB, extracts the real
+        Lab-delta motion waveforms inside A's and C's stored `bbox_uv` regions,
+        runs the shared CUDAContinuousFieldPrism.analyze_interaction_protocol(),
+        and confirms OR falsifies each prediction directly against raw pixels!
+        Writes newly measured A<->C protocols, law verdicts, and append-only
+        causal_transitions('hypothesis_tested_on_raw_media') back into the graph."""
+        import cv2 as _cv_h
+        import math as _math_h
+        from L1_causal_core.sensory_lenses.modal_lenses import CUDAContinuousFieldPrism
+
+        t0 = time.perf_counter()
+        now_ts = time.time()
+        before_chains = self.discover_unit_typed_protocol_chains(persist_to_db=False)
+        hyps = [
+            lw for lw in (before_chains.get("sample_predicted") or [])
+        ]
+        # Gather ALL predicted_unobserved_link hypotheses (not just top 6 sample!)
+        all_pred_hyps: List[Dict[str, Any]] = []
+        conn_r = _sql.connect(str(self.db_path), timeout=30.0)
+        try:
+            # Reuse discover logic via full stream scan of concept_rotors
+            by_stream_meta: Dict[str, Dict[str, Any]] = {}
+            for s_cid, s_pj in conn_r.execute(
+                "SELECT concept_id, payload_json FROM concept_rotors WHERE kind='continuous_sensory_stream'"
+            ).fetchall():
+                st_name = str(s_cid).split(":", 1)[-1]
+                comp_s = (json.loads(s_pj).get("components") or {}) if s_pj else {}
+                by_stream_meta[st_name] = comp_s
+            obj_bboxes: Dict[Tuple[str, str], Dict[str, Any]] = {}
+            for o_cid, o_pj in conn_r.execute(
+                "SELECT concept_id, payload_json FROM concept_rotors WHERE kind='emergent_sensory_object'"
+            ).fetchall():
+                parts = str(o_cid).split(":")
+                if len(parts) >= 3:
+                    comp_o = (json.loads(o_pj).get("components") or {}) if o_pj else {}
+                    if isinstance(comp_o.get("bbox_uv"), list) and len(comp_o["bbox_uv"]) == 4:
+                        obj_bboxes[(parts[1], parts[2])] = comp_o
+            # Rebuild full unobserved hypothesis list directly from stored protocols
+            by_st_p: Dict[str, List[Dict[str, Any]]] = {}
+            for cid_p, pj_p in conn_r.execute(
+                "SELECT concept_id, payload_json FROM concept_rotors WHERE kind='discovered_interaction_protocol'"
+            ).fetchall():
+                comp_p = (json.loads(pj_p).get("components") or {}) if pj_p else {}
+                if isinstance(comp_p.get("scale_unit_schema"), dict):
+                    st_p = str(cid_p).split(":", 2)[1] if ":" in str(cid_p) else "unknown"
+                    by_st_p.setdefault(st_p, []).append({"concept_id": str(cid_p), **comp_p})
+        finally:
+            conn_r.close()
+
+        from L1_causal_core.sensory_lenses.modal_lenses import DimensionalQuantity
+        for st_p, plist in by_st_p.items():
+            if st_p not in by_stream_meta:
+                continue
+            dir_e: Dict[str, List[Dict[str, Any]]] = {}
+            obs_pairs: set = set()
+            for p in plist:
+                su = p["scale_unit_schema"]
+                a_n, b_n = str(p["a"]), str(p["b"])
+                s_ba, s_ab = su.get("slope_B_per_A"), su.get("slope_A_per_B")
+                t_step = int(p.get("optimal_lag_steps") or 0)
+                t_val = float(su.get("lag_value")) if su.get("lag_value") is not None else float(t_step)
+                t_u = str(su.get("time_unit") or "ms")
+                if s_ba is not None and abs(float(s_ba)) > 1e-6:
+                    dir_e.setdefault(a_n, []).append({"src": a_n, "dst": b_n, "u_src": su["unit_a"], "u_dst": su["unit_b"], "gain_unit": su["gain_unit_b_per_a"], "slope": float(s_ba), "lag_steps": t_step, "lag_val": t_val, "time_unit": t_u, "proto_id": p["concept_id"]})
+                    obs_pairs.add((a_n, b_n))
+                if s_ab is not None and abs(float(s_ab)) > 1e-6:
+                    dir_e.setdefault(b_n, []).append({"src": b_n, "dst": a_n, "u_src": su["unit_b"], "u_dst": su["unit_a"], "gain_unit": su["gain_unit_a_per_b"], "slope": float(s_ab), "lag_steps": -t_step, "lag_val": -t_val, "time_unit": t_u, "proto_id": p["concept_id"]})
+                    obs_pairs.add((b_n, a_n))
+            per_st_cnt = 0
+            seen_ac: set = set()
+            for a_n, e1l in dir_e.items():
+                for e1 in e1l:
+                    b_n = e1["dst"]
+                    for e2 in dir_e.get(b_n, []):
+                        c_n = e2["dst"]
+                        if c_n in (a_n, b_n) or (a_n, c_n) in obs_pairs or e1["time_unit"] != e2["time_unit"]:
+                            continue
+                        # Focus on raw-pixel object pairs whose bboxes actually exist!
+                        if (st_p, a_n) not in obj_bboxes or (st_p, c_n) not in obj_bboxes:
+                            continue
+                        pair_key = tuple(sorted((a_n, c_n)))
+                        if pair_key in seen_ac:
+                            continue
+                        ok_u, pred_u = DimensionalQuantity.chain_units(e1["gain_unit"], e2["gain_unit"])
+                        if not ok_u or e1["u_dst"] != e2["u_src"]:
+                            continue
+                        if per_st_cnt >= max_per_stream:
+                            break
+                        seen_ac.add(pair_key)
+                        per_st_cnt += 1
+                        all_pred_hyps.append({
+                            "stream": st_p,
+                            "chain": [a_n, b_n, c_n],
+                            "units": [e1["u_src"], e1["u_dst"], e2["u_dst"]],
+                            "predicted_gain_unit": pred_u,
+                            "time_unit": e1["time_unit"],
+                            "predicted_slope_C_per_A": round(e1["slope"] * e2["slope"], 5),
+                            "predicted_lag_steps": int(e1["lag_steps"] + e2["lag_steps"]),
+                            "predicted_lag_val": round(e1["lag_val"] + e2["lag_val"], 2),
+                            "source_protos": [e1["proto_id"], e2["proto_id"]],
+                        })
+
+        # Group by stream and re-open each REAL raw .mp4 file ONCE
+        hyps_by_stream: Dict[str, List[Dict[str, Any]]] = {}
+        for h in all_pred_hyps:
+            hyps_by_stream.setdefault(h["stream"], []).append(h)
+
+        verdicts: List[Dict[str, Any]] = []
+        counts = {
+            "confirmed_on_raw_media": 0,
+            "falsified_direction_flip": 0,
+            "falsified_magnitude_or_lag_gap": 0,
+            "unobserved_or_silent_at_pair": 0,
+        }
+        conn_w = _sql.connect(str(self.db_path), timeout=30.0) if persist_to_db else None
+        try:
+            if conn_w is not None:
+                self._ensure_relational_and_transition_schema(conn_w)
+            for st_name, st_hyps in hyps_by_stream.items():
+                meta = by_stream_meta.get(st_name) or {}
+                rel_vp = str(meta.get("video_path") or "")
+                vp = Path(self.ws_root) / rel_vp if rel_vp else Path("")
+                if not rel_vp or not vp.exists():
+                    continue
+                start_sec = float(meta.get("start_sec") or 0.0)
+                n_frames_req = max(12, int(meta.get("frames_processed") or 36))
+                dt_sec = float(meta.get("dt_per_step_sec") or (1.0 / 6.0))
+                cap = _cv_h.VideoCapture(str(vp))
+                nat_fps = float(cap.get(_cv_h.CAP_PROP_FPS) or 30.0)
+                tot_f = int(cap.get(_cv_h.CAP_PROP_FRAME_COUNT) or 0)
+                start_idx = max(0, int(round(start_sec * nat_fps)))
+                step_f = max(1, int(round(dt_sec * nat_fps)))
+                frames_lab: List[np.ndarray] = []
+                idx_f = start_idx
+                while len(frames_lab) < n_frames_req and (tot_f <= 0 or idx_f < tot_f):
+                    cap.set(_cv_h.CAP_PROP_POS_FRAMES, idx_f)
+                    ok_f, bgr_f = cap.read()
+                    if not ok_f or bgr_f is None:
+                        break
+                    rgb_f = _cv_h.cvtColor(_cv_h.resize(bgr_f, (128, 72), interpolation=_cv_h.INTER_AREA), _cv_h.COLOR_BGR2RGB)
+                    # Physical CIE Lab scaled cleanly to match CUDAContinuousFieldPrism units
+                    lab_u8 = _cv_h.cvtColor(rgb_f, _cv_h.COLOR_RGB2Lab).astype(np.float32)
+                    lab_f = np.empty_like(lab_u8)
+                    lab_f[..., 0] = lab_u8[..., 0] * (100.0 / 255.0)
+                    lab_f[..., 1] = lab_u8[..., 1] - 128.0
+                    lab_f[..., 2] = lab_u8[..., 2] - 128.0
+                    frames_lab.append(lab_f)
+                    idx_f += step_f
+                cap.release()
+                if len(frames_lab) < 10:
+                    continue
+                lab_stack = np.stack(frames_lab, axis=0)  # [T, H, W, 3]
+                d_lab = np.linalg.norm(np.diff(lab_stack, axis=0), axis=-1)  # [T-1, H, W]
+                h_px, w_px = d_lab.shape[1], d_lab.shape[2]
+                dt_ms = round((step_f / max(nat_fps, 1.0)) * 1000.0, 2)
+
+                # Extract raw bbox motion waveform for every referenced object
+                obj_series: Dict[str, np.ndarray] = {}
+                for h in st_hyps:
+                    for o_id in (h["chain"][0], h["chain"][2]):
+                        if o_id in obj_series:
+                            continue
+                        bb = obj_bboxes[(st_name, o_id)]["bbox_uv"]
+                        x0 = max(0, min(w_px - 1, int(bb[0] * w_px)))
+                        y0 = max(0, min(h_px - 1, int(bb[1] * h_px)))
+                        x1 = max(x0 + 1, min(w_px, int(round(bb[2] * w_px))))
+                        y1 = max(y0 + 1, min(h_px, int(round(bb[3] * h_px))))
+                        obj_series[o_id] = d_lab[:, y0:y1, x0:x1].mean(axis=(1, 2)).astype(np.float32)
+
+                for h in st_hyps:
+                    a_n, b_n, c_n = h["chain"]
+                    s_a = obj_series[a_n]
+                    s_c = obj_series[c_n]
+                    oa_d, oc_d = obj_bboxes[(st_name, a_n)], obj_bboxes[(st_name, c_n)]
+                    ca_uv = oa_d.get("centroid_uv") or [(oa_d["bbox_uv"][0] + oa_d["bbox_uv"][2]) * 0.5, (oa_d["bbox_uv"][1] + oa_d["bbox_uv"][3]) * 0.5]
+                    cc_uv = oc_d.get("centroid_uv") or [(oc_d["bbox_uv"][0] + oc_d["bbox_uv"][2]) * 0.5, (oc_d["bbox_uv"][1] + oc_d["bbox_uv"][3]) * 0.5]
+                    d_uv = float(_math_h.hypot(float(ca_uv[0]) - float(cc_uv[0]), float(ca_uv[1]) - float(cc_uv[1])))
+                    a_uv2 = float(oa_d.get("area_pct") or 0.0) / 100.0
+                    c_uv2 = float(oc_d.get("area_pct") or 0.0) / 100.0
+
+                    meas = CUDAContinuousFieldPrism.analyze_interaction_protocol(
+                        a_n, c_n, "object_pair", s_a, s_c,
+                        noise_std_floor=1e-5,
+                        unit_a="lab_delta/frame", unit_b="lab_delta/frame",
+                        dim_a="spatial_region_change", dim_b="spatial_region_change",
+                        time_unit="ms", lag_dt_ms=dt_ms,
+                        spatial_dist_uv=d_uv, area_a_uv2=a_uv2, area_b_uv2=c_uv2,
+                    )
+                    k_pred = float(h["predicted_slope_C_per_A"])
+                    lag_pred = int(h["predicted_lag_steps"])
+                    if meas is None:
+                        verdict = "unobserved_or_silent_at_pair"
+                        obs_info = None
+                    else:
+                        meas["optimal_lag_ms"] = round(float(meas["optimal_lag_steps"]) * dt_ms, 1)
+                        meas["source_mode"] = "hypothesis_targeted_retest"
+                        su_m = meas["scale_unit_schema"]
+                        k_obs = su_m.get("slope_B_per_A")
+                        lag_obs = int(meas["optimal_lag_steps"])
+                        if k_obs is None:
+                            verdict = "unobserved_or_silent_at_pair"
+                            obs_info = {"slope_obs": None, "lag_obs_steps": lag_obs, "r_peak": meas["r_peak"]}
+                        else:
+                            rel_err = abs(k_pred - float(k_obs)) / max(abs(float(k_obs)), abs(k_pred), 1e-6)
+                            lag_err = abs(lag_pred - lag_obs)
+                            sign_ok = bool(k_pred * float(k_obs) > 0.0)
+                            if not sign_ok:
+                                verdict = "falsified_direction_flip"
+                            elif rel_err <= 0.50 and lag_err <= 1:
+                                verdict = "confirmed_on_raw_media"
+                            else:
+                                verdict = "falsified_magnitude_or_lag_gap"
+                            obs_info = {
+                                "slope_obs": float(k_obs),
+                                "lag_obs_steps": lag_obs,
+                                "lag_obs_ms": meas["optimal_lag_ms"],
+                                "r_peak": meas["r_peak"],
+                                "slope_rel_residual": round(rel_err, 4),
+                                "lag_residual_steps": int(lag_err),
+                                "sign_match": sign_ok,
+                                "protocol_class": meas["protocol_class"],
+                            }
+                    counts[verdict] += 1
+                    rec = {
+                        "stream": st_name,
+                        "chain": [a_n, b_n, c_n],
+                        "predicted_slope": k_pred,
+                        "predicted_lag_steps": lag_pred,
+                        "predicted_lag_val": h["predicted_lag_val"],
+                        "verdict": verdict,
+                        "raw_measurement": obs_info,
+                        "spatial_dist_uv": round(d_uv, 4),
+                    }
+                    verdicts.append(rec)
+
+                    if conn_w is not None:
+                        pnid_ac = f"프로토콜발견:{st_name}:object_pair:{a_n}__{c_n}"
+                        lnid = f"연쇄법칙:{st_name}:{a_n}__{b_n}__{c_n}"
+                        if meas is not None:
+                            p_cls_m = str(meas["protocol_class"])
+                            self._upsert_node_with_transition(
+                                conn_w,
+                                concept_id=pnid_ac, scale=3, kind="discovered_interaction_protocol",
+                                payload_obj={"concept_id": pnid_ac, "scale": 3, "kind": "discovered_interaction_protocol", "components": meas},
+                                updated_at=now_ts, canonical_modality="M2_Interaction_Protocol", canonical_scale=3,
+                                compartment_id=self.COMP_CORTEX, barrier_flags=self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED,
+                                fold_id=0, timescale_band_int=1, timescale_band_str="T1_sec",
+                                transition_kind="protocol_discovered",
+                                changed_elements={"a": a_n, "b": c_n, "source_mode": "hypothesis_targeted_retest", "protocol_class": p_cls_m},
+                                relation_delta={"tested_from_law": lnid, "slope_B_per_A": meas["scale_unit_schema"].get("slope_B_per_A")},
+                                convergence_path=["unobserved_hypothesis", "reopen_raw_mp4", "extract_bbox_lab_delta", "shared_analyze_interaction_protocol"],
+                                basis_protocol={"protocol": "hypothesis_targeted_retest_v1", "video": rel_vp, "cosine_used": False},
+                                absence_phase={"regime_switches": meas["regime_switches"]},
+                            )
+                        law_payload = {
+                            **h,
+                            "tested_on_raw_media": True,
+                            "raw_test_verdict": verdict,
+                            "direct_observation": obs_info,
+                            "linguistic_proposition": (
+                                f"[{a_n}→{b_n}→{c_n}] 검증={verdict} | 예측 {k_pred:+.4f} / 시차 {h['predicted_lag_val']} {h['time_unit']} "
+                                + (
+                                    f"vs 원시실측 {obs_info['slope_obs']:+.4f} / {obs_info.get('lag_obs_ms')} ms (오차 {obs_info.get('slope_rel_residual')}, 시차차이 {obs_info.get('lag_residual_steps')}스텝)"
+                                    if isinstance(obs_info, dict) and obs_info.get("slope_obs") is not None
+                                    else "vs 원시실측 무음/미달"
+                                )
+                            ),
+                        }
+                        self._upsert_node_with_transition(
+                            conn_w,
+                            concept_id=lnid, scale=4, kind="composed_unit_protocol_law",
+                            payload_obj={"concept_id": lnid, "scale": 4, "kind": "composed_unit_protocol_law", "components": law_payload},
+                            updated_at=now_ts, canonical_modality="L0_Unit_Protocol_Law", canonical_scale=4,
+                            compartment_id=self.COMP_CORTEX, barrier_flags=self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED,
+                            fold_id=0, timescale_band_int=2, timescale_band_str="T2_min",
+                            transition_kind="hypothesis_tested_on_raw_media",
+                            changed_elements={"chain": [a_n, b_n, c_n], "before_status": "predicted_unobserved_link", "after_verdict": verdict},
+                            relation_delta={"predicted_slope": k_pred, "predicted_lag_steps": lag_pred, "raw_measurement": obs_info},
+                            convergence_path=["predicted_unobserved_link", "reopen_raw_mp4_segment", "direct_raw_pixel_test", "confirm_or_falsify"],
+                            basis_protocol={"protocol": "hypothesis_targeted_retest_v1", "video": rel_vp, "cosine_used": False},
+                            absence_phase={"was_unobserved_before": True},
+                        )
+                        for sp_id in h["source_protos"]:
+                            if conn_w.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (sp_id,)).fetchone():
+                                self._upsert_relational_edge(
+                                    conn_w, sp_id, lnid, "chains_into_law",
+                                    0.9 if verdict == "confirmed_on_raw_media" else 0.72, now_ts,
+                                    "structural_coupling", "T2_min", float(h["predicted_lag_val"]),
+                                    1 if verdict == "confirmed_on_raw_media" else -1,
+                                    self.COMP_CORTEX, self.COMP_CORTEX, 0, "hypothesis_targeted_retest_v1",
+                                    reversibility="asymmetric_one_way", dependency_kind="origin_existence",
+                                    preserved_invariant={"verdict": verdict, "chain": [a_n, b_n, c_n]},
+                                    residual_left={"raw_measurement": obs_info},
+                                    basis_protocol={"protocol": "hypothesis_targeted_retest_v1", "cosine_used": False},
+                                )
+                        if meas is not None:
+                            self._upsert_relational_edge(
+                                conn_w, lnid, pnid_ac, "tested_against_measurement",
+                                0.95 if verdict == "confirmed_on_raw_media" else 0.65, now_ts,
+                                "sensory_perceptual_field", "T1_sec", float(meas.get("optimal_lag_ms") or 0.0),
+                                1 if verdict == "confirmed_on_raw_media" else -1,
+                                self.COMP_CORTEX, self.COMP_SENSORY, 0, "hypothesis_targeted_retest_v1",
+                                reversibility="asymmetric_bidirectional", dependency_kind="tension_coupling",
+                                preserved_invariant={"verdict": verdict, "predicted_slope": k_pred, "raw_slope": obs_info.get("slope_obs") if obs_info else None},
+                                residual_left={"slope_rel_residual": obs_info.get("slope_rel_residual") if obs_info else None, "lag_residual_steps": obs_info.get("lag_residual_steps") if obs_info else None},
+                                basis_protocol={"protocol": "hypothesis_targeted_retest_v1", "video": rel_vp, "cosine_used": False},
+                            )
+            if conn_w is not None:
+                conn_w.commit()
+        finally:
+            if conn_w is not None:
+                conn_w.close()
+
+        after_chains = self.discover_unit_typed_protocol_chains(persist_to_db=False) if persist_to_db else before_chains
+        return {
+            "status": "ok",
+            "cosine_used": False,
+            "hypotheses_tested": len(verdicts),
+            "verdict_counts": counts,
+            "before_chain_summary": {
+                "total": before_chains["total_unit_chains_found"],
+                "confirmed": before_chains["closed_transitive_law_confirmed"],
+                "diverged": before_chains["hidden_mediator_or_nonlinear_divergence"],
+                "predicted_unobserved": before_chains["predicted_unobserved_link"],
+            },
+            "after_chain_summary": {
+                "total": after_chains["total_unit_chains_found"],
+                "confirmed": after_chains["closed_transitive_law_confirmed"],
+                "diverged": after_chains["hidden_mediator_or_nonlinear_divergence"],
+                "predicted_unobserved": after_chains["predicted_unobserved_link"],
+            },
+            "sample_confirmed": [v for v in verdicts if v["verdict"] == "confirmed_on_raw_media"][:8],
+            "sample_falsified_flip": [v for v in verdicts if v["verdict"] == "falsified_direction_flip"][:6],
+            "sample_falsified_gap": [v for v in verdicts if v["verdict"] == "falsified_magnitude_or_lag_gap"][:6],
+            "sample_silent": [v for v in verdicts if v["verdict"] == "unobserved_or_silent_at_pair"][:4],
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+
+    def reformulate_falsified_laws_with_partial_corr(self, persist_to_db: bool = True) -> Dict[str, Any]:
+        """CAUSAL STRUCTURE REFORMULATION (d-separation / partial correlation on REAL raw .mp4!):
+        Tests ALL raw-tested unit laws (BOTH falsified AND 'confirmed' lag=0 pairs!) by
+        controlling for:
+          1) hypothesized mediator B(t) -> r(A, C | B)
+          2) whole-frame global camera/cut/exposure driver Z_global(t) -> r(A, C | Z_global)
+          3) both jointly -> r(A, C | B, Z_global)
+        Honestly exposes when a 'confirmed' lag=0 pair was actually confounded by global
+        camera/scene cuts, when B genuinely screens off A and C, when controlling for B flips
+        the sign (Simpson/collider), or when genuine local coupling survives ALL controls!"""
+        import cv2 as _cv_r
+        import math as _math_r
+
+        t0 = time.perf_counter()
+        now_ts = time.time()
+
+        def _corr(x: np.ndarray, y: np.ndarray) -> float:
+            x0 = x - x.mean()
+            y0 = y - y.mean()
+            den = float(np.linalg.norm(x0) * np.linalg.norm(y0))
+            return float(np.dot(x0, y0) / den) if den > 1e-8 else 0.0
+
+        def _resid(target: np.ndarray, controls: List[np.ndarray]) -> np.ndarray:
+            cols = [np.ones(target.size, dtype=np.float64)] + [c.astype(np.float64) for c in controls]
+            X = np.stack(cols, axis=1)
+            y = target.astype(np.float64)
+            lam = 1e-6
+            w = np.linalg.solve(X.T @ X + lam * np.eye(X.shape[1]), X.T @ y)
+            return (y - X @ w).astype(np.float32)
+
+        def _pcorr(a: np.ndarray, c: np.ndarray, controls: List[np.ndarray]) -> float:
+            if not controls:
+                return _corr(a, c)
+            return _corr(_resid(a, controls), _resid(c, controls))
+
+        conn = _sql.connect(str(self.db_path), timeout=30.0)
+        try:
+            if persist_to_db:
+                self._ensure_relational_and_transition_schema(conn)
+            by_stream_meta: Dict[str, Dict[str, Any]] = {}
+            for s_cid, s_pj in conn.execute(
+                "SELECT concept_id, payload_json FROM concept_rotors WHERE kind='continuous_sensory_stream'"
+            ).fetchall():
+                by_stream_meta[str(s_cid).split(":", 1)[-1]] = (json.loads(s_pj).get("components") or {}) if s_pj else {}
+            obj_bboxes: Dict[Tuple[str, str], List[float]] = {}
+            for o_cid, o_pj in conn.execute(
+                "SELECT concept_id, payload_json FROM concept_rotors WHERE kind='emergent_sensory_object'"
+            ).fetchall():
+                parts = str(o_cid).split(":")
+                if len(parts) >= 3:
+                    co = (json.loads(o_pj).get("components") or {}) if o_pj else {}
+                    if isinstance(co.get("bbox_uv"), list) and len(co["bbox_uv"]) == 4:
+                        obj_bboxes[(parts[1], parts[2])] = co["bbox_uv"]
+            tested_laws: List[Tuple[str, Dict[str, Any]]] = []
+            for l_cid, l_pj in conn.execute(
+                "SELECT concept_id, payload_json FROM concept_rotors WHERE kind='composed_unit_protocol_law'"
+            ).fetchall():
+                cl = (json.loads(l_pj).get("components") or {}) if l_pj else {}
+                if cl.get("tested_on_raw_media") and isinstance(cl.get("chain"), list) and len(cl["chain"]) == 3:
+                    tested_laws.append((str(l_cid), cl))
+
+            by_st: Dict[str, List[Tuple[str, Dict[str, Any]]]] = {}
+            for l_cid, cl in tested_laws:
+                by_st.setdefault(str(cl.get("stream") or ""), []).append((l_cid, cl))
+
+            counts: Dict[str, int] = {
+                "confounded_by_global_scene_motion": 0,
+                "simpson_or_collider_sign_flip": 0,
+                "screened_off_by_B_beyond_global": 0,
+                "direct_or_hidden_local_cause_beyond_B_and_global": 0,
+                "weak_or_spurious_after_control": 0,
+            }
+            results: List[Dict[str, Any]] = []
+            confound_edges = 0
+
+            for st_name, items in by_st.items():
+                meta = by_stream_meta.get(st_name) or {}
+                rel_vp = str(meta.get("video_path") or "")
+                vp = Path(self.ws_root) / rel_vp if rel_vp else Path("")
+                if not rel_vp or not vp.exists():
+                    continue
+                start_sec = float(meta.get("start_sec") or 0.0)
+                n_frames_req = max(12, int(meta.get("frames_processed") or 36))
+                dt_sec = float(meta.get("dt_per_step_sec") or (1.0 / 6.0))
+                cap = _cv_r.VideoCapture(str(vp))
+                nat_fps = float(cap.get(_cv_r.CAP_PROP_FPS) or 30.0)
+                tot_f = int(cap.get(_cv_r.CAP_PROP_FRAME_COUNT) or 0)
+                start_idx = max(0, int(round(start_sec * nat_fps)))
+                step_f = max(1, int(round(dt_sec * nat_fps)))
+                frames_lab: List[np.ndarray] = []
+                idx_f = start_idx
+                while len(frames_lab) < n_frames_req and (tot_f <= 0 or idx_f < tot_f):
+                    cap.set(_cv_r.CAP_PROP_POS_FRAMES, idx_f)
+                    ok_f, bgr_f = cap.read()
+                    if not ok_f or bgr_f is None:
+                        break
+                    rgb_f = _cv_r.cvtColor(_cv_r.resize(bgr_f, (128, 72), interpolation=_cv_r.INTER_AREA), _cv_r.COLOR_BGR2RGB)
+                    lab_u8 = _cv_r.cvtColor(rgb_f, _cv_r.COLOR_RGB2Lab).astype(np.float32)
+                    lab_f = np.empty_like(lab_u8)
+                    lab_f[..., 0] = lab_u8[..., 0] * (100.0 / 255.0)
+                    lab_f[..., 1] = lab_u8[..., 1] - 128.0
+                    lab_f[..., 2] = lab_u8[..., 2] - 128.0
+                    frames_lab.append(lab_f)
+                    idx_f += step_f
+                cap.release()
+                if len(frames_lab) < 10:
+                    continue
+                lab_stack = np.stack(frames_lab, axis=0)
+                d_lab = np.linalg.norm(np.diff(lab_stack, axis=0), axis=-1)  # [T-1, H, W]
+                z_global = d_lab.mean(axis=(1, 2)).astype(np.float32)
+                h_px, w_px = d_lab.shape[1], d_lab.shape[2]
+                sig_r = float(2.0 / max(_math_r.sqrt(max(4, z_global.size)), 1.0))
+
+                def _get_s(oid: str) -> Optional[np.ndarray]:
+                    bb = obj_bboxes.get((st_name, oid))
+                    if bb is None:
+                        return None
+                    x0 = max(0, min(w_px - 1, int(bb[0] * w_px)))
+                    y0 = max(0, min(h_px - 1, int(bb[1] * h_px)))
+                    x1 = max(x0 + 1, min(w_px, int(round(bb[2] * w_px))))
+                    y1 = max(y0 + 1, min(h_px, int(round(bb[3] * h_px))))
+                    return d_lab[:, y0:y1, x0:x1].mean(axis=(1, 2)).astype(np.float32)
+
+                for l_cid, cl in items:
+                    a_n, b_n, c_n = cl["chain"]
+                    sa, sb, sc = _get_s(a_n), _get_s(b_n), _get_s(c_n)
+                    if sa is None or sb is None or sc is None:
+                        continue
+                    r_ac = _corr(sa, sc)
+                    r_ac_b = _pcorr(sa, sc, [sb])
+                    r_ac_z = _pcorr(sa, sc, [z_global])
+                    r_ac_bz = _pcorr(sa, sc, [sb, z_global])
+                    if r_ac * r_ac_b < 0.0 and min(abs(r_ac), abs(r_ac_b)) >= 0.25:
+                        reform = "simpson_or_collider_sign_flip"
+                    elif abs(r_ac) >= sig_r and abs(r_ac_z) < 0.5 * abs(r_ac) and abs(r_ac_bz) < sig_r:
+                        reform = "confounded_by_global_scene_motion"
+                    elif abs(r_ac_z) >= sig_r and abs(r_ac_b) < 0.5 * abs(r_ac):
+                        reform = "screened_off_by_B_beyond_global"
+                    elif abs(r_ac_bz) >= sig_r:
+                        reform = "direct_or_hidden_local_cause_beyond_B_and_global"
+                    else:
+                        reform = "weak_or_spurious_after_control"
+                    counts[reform] += 1
+                    prior_v = str(cl.get("raw_test_verdict") or "")
+                    audit = {
+                        "sig_r": round(sig_r, 4),
+                        "r_AC_raw": round(r_ac, 4),
+                        "r_AC_given_B": round(r_ac_b, 4),
+                        "r_AC_given_Z_global": round(r_ac_z, 4),
+                        "r_AC_given_B_and_Z_global": round(r_ac_bz, 4),
+                        "global_driver_corr_A": round(_corr(sa, z_global), 4),
+                        "global_driver_corr_C": round(_corr(sc, z_global), 4),
+                    }
+                    rec = {
+                        "law_id": l_cid,
+                        "stream": st_name,
+                        "chain": [a_n, b_n, c_n],
+                        "prior_raw_verdict": prior_v,
+                        "reformulated_structure": reform,
+                        "partial_corr_audit": audit,
+                    }
+                    results.append(rec)
+
+                    if persist_to_db:
+                        cl_new = dict(cl)
+                        cl_new["reformulated_causal_structure"] = reform
+                        cl_new["partial_corr_audit"] = audit
+                        cl_new["linguistic_proposition"] = (
+                            f"[{a_n}↔{c_n} | B={b_n}, Z_global] {prior_v} → {reform} | "
+                            f"r={audit['r_AC_raw']:+.3f} → |B:{audit['r_AC_given_B']:+.3f}, |Z:{audit['r_AC_given_Z_global']:+.3f}, |BZ:{audit['r_AC_given_B_and_Z_global']:+.3f}"
+                        )
+                        self._upsert_node_with_transition(
+                            conn,
+                            concept_id=l_cid, scale=4, kind="composed_unit_protocol_law",
+                            payload_obj={"concept_id": l_cid, "scale": 4, "kind": "composed_unit_protocol_law", "components": cl_new},
+                            updated_at=now_ts, canonical_modality="L0_Unit_Protocol_Law", canonical_scale=4,
+                            compartment_id=self.COMP_CORTEX, barrier_flags=self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED,
+                            fold_id=0, timescale_band_int=2, timescale_band_str="T2_min",
+                            transition_kind="causal_law_reformulated",
+                            changed_elements={"chain": [a_n, b_n, c_n], "prior_verdict": prior_v, "reformulated_structure": reform},
+                            relation_delta=audit,
+                            convergence_path=["reopen_raw_mp4", "extract_whole_frame_Z_global", "ols_partial_correlation_controls", "reformulate_causal_structure"],
+                            basis_protocol={"protocol": "partial_corr_common_cause_v1", "video": rel_vp, "cosine_used": False},
+                            absence_phase={"no_active_do_perturbation_performed": True},
+                        )
+                        if reform == "confounded_by_global_scene_motion":
+                            sum_nid = f"감각연속학습:{st_name}"
+                            if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (sum_nid,)).fetchone():
+                                self._upsert_relational_edge(
+                                    conn, l_cid, sum_nid, "confounded_by_global_motion",
+                                    round(min(0.95, max(0.3, abs(audit["global_driver_corr_A"]))), 4), now_ts,
+                                    "structural_coupling", "T1_sec", 0.0, -1,
+                                    self.COMP_CORTEX, self.COMP_SENSORY, 0, "partial_corr_common_cause_v1",
+                                    reversibility="asymmetric_one_way", dependency_kind="origin_existence",
+                                    preserved_invariant={"r_AC_raw": audit["r_AC_raw"], "r_AC_given_Z_global": audit["r_AC_given_Z_global"]},
+                                    residual_left={"r_AC_given_B_and_Z_global": audit["r_AC_given_B_and_Z_global"]},
+                                    basis_protocol={"protocol": "partial_corr_common_cause_v1", "cosine_used": False},
+                                )
+                                confound_edges += 1
+            if persist_to_db:
+                conn.commit()
+        finally:
+            conn.close()
+
+        return {
+            "status": "ok",
+            "cosine_used": False,
+            "laws_audited": len(results),
+            "reformulated_counts": counts,
+            "confound_edges_wired": confound_edges,
+            "details": results,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+
+    def discern_rules_and_compare(self, persist_to_db: bool = True) -> Dict[str, Any]:
+        """META-RULE DISCERNMENT (ZERO cosine similarity, ZERO toy float scores!):
+        Answers:
+          1) Is this candidate ACTUALLY a rule, a conditional rule, or NOT a rule (one-off/falsified/wrapper)?
+          2) What is its real scope: local / macro / whole_universal?
+          3) What is its real origin & enforceability mechanism:
+             mathematical (definitional impossibility) / physical (empirical invariance) /
+             code (runtime stack/AST constraint) / environmental (context-coupled, switches) /
+             linguistic_normative (violable convention producing friction)?
+          4) Across ALL 5 structural axes, WHERE do two rules agree, WHERE do they differ,
+             and WHY (enforceability, repeatability, scope, violation mode, boundary)?
+        Honestly reports absent multi-agent social/legal friction evidence."""
+        from collections import Counter as _Ctr_rl
+        from L1_causal_core.sensory_lenses.modal_lenses import DimensionalQuantity
+
+        t0 = time.perf_counter()
+        now_ts = time.time()
+
+        def _compare_pair(r1: Dict[str, Any], r2: Dict[str, Any]) -> Dict[str, Any]:
+            axes = ("is_rule_verdict", "scope_scale", "domain_origin", "enforceability", "violation_mode")
+            same: List[str] = []
+            diff: Dict[str, List[str]] = {}
+            for ax in axes:
+                v1, v2 = str(r1.get(ax) or ""), str(r2.get(ax) or "")
+                if v1 == v2:
+                    same.append(f"{ax}={v1}")
+                else:
+                    diff[ax] = [v1, v2]
+            why_parts = []
+            if "enforceability" in diff:
+                why_parts.append(f"구속기전 차이({diff['enforceability'][0]} vs {diff['enforceability'][1]})")
+            if "scope_scale" in diff:
+                why_parts.append(f"유효범위 차이({diff['scope_scale'][0]} vs {diff['scope_scale'][1]})")
+            if "violation_mode" in diff:
+                why_parts.append(f"위반양상 차이({diff['violation_mode'][0]} vs {diff['violation_mode'][1]})")
+            if "is_rule_verdict" in diff:
+                why_parts.append(f"규칙성립 여부 차이({diff['is_rule_verdict'][0]} vs {diff['is_rule_verdict'][1]})")
+            return {
+                "pair": [r1["rule_id"], r2["rule_id"]],
+                "domains": [r1["domain_origin"], r2["domain_origin"]],
+                "same_axes": same,
+                "different_axes": diff,
+                "why_diff": " / ".join(why_parts) if why_parts else "5개 핵심 축 일치",
+            }
+
+        conn = _sql.connect(str(self.db_path), timeout=30.0)
+        try:
+            if persist_to_db:
+                self._ensure_relational_and_transition_schema(conn)
+
+            # Collect real DB evidence across all domains
+            protos = []
+            for cid, pj in conn.execute(
+                "SELECT concept_id, payload_json FROM concept_rotors WHERE kind='discovered_interaction_protocol'"
+            ).fetchall():
+                comp = (json.loads(pj).get("components") or {}) if pj else {}
+                protos.append((str(cid), comp))
+
+            laws = []
+            for cid, pj in conn.execute(
+                "SELECT concept_id, payload_json FROM concept_rotors WHERE kind='composed_unit_protocol_law'"
+            ).fetchall():
+                comp = (json.loads(pj).get("components") or {}) if pj else {}
+                laws.append((str(cid), comp))
+
+            utt_rows = conn.execute(
+                "SELECT subject_id, after_state_json, basis_protocol_json "
+                "FROM causal_transitions WHERE transition_kind='utterance_self_verify' "
+                "ORDER BY transition_id DESC LIMIT 20"
+            ).fetchall()
+
+            # Measure cross-context repeatability for chromatic axes across ALL distinct real videos!
+            chroma_streams: Dict[str, set] = {}
+            for cid, comp in protos:
+                if str(comp.get("pair_kind") or "") == "chromatic_axis":
+                    st_name = str(cid).split(":", 2)[1] if ":" in str(cid) else ""
+                    key_ab = f"{comp.get('a')}↔{comp.get('b')}"
+                    chroma_streams.setdefault(key_ab, set()).add(st_name)
+            total_video_streams = len({
+                str(cid).split(":", 2)[1] for cid, comp in protos
+                if str(comp.get("pair_kind") or "") != "code_call_trace" and ":" in str(cid)
+            })
+
+            discerned: List[Dict[str, Any]] = []
+
+            # 1) MATHEMATICAL RULES (real DimensionalQuantity algebraic rules, tested live!)
+            ok_chain, expr_chain = DimensionalQuantity.chain_units("lab_delta/norm_rgb", "log_mel_energy/lab_delta")
+            ok_clash, expr_clash = DimensionalQuantity.chain_units("px/s", "K/m")
+            discerned.append({
+                "rule_id": "규칙분별:수학:단위소거연쇄",
+                "source_ref": "DimensionalQuantity.chain_units",
+                "is_rule_verdict": "rule_established" if (ok_chain and not ok_clash) else "not_a_rule_one_off_or_falsified",
+                "scope_scale": "whole_universal",
+                "domain_origin": "mathematical_rule",
+                "enforceability": "definitional_algebraic_impossibility",
+                "violation_mode": "logical_clash_impossible",
+                "boundary_conditions": {"chain_example": expr_chain, "clash_rejected": expr_clash, "empirical_exceptions": 0, "requires_matching_unit_symbols": True},
+                "why_rule_or_not": "정의상 매개 단위가 소거될 때만 성립하며, 이질 차원 결합((px/s)*(K/m))은 관측 조건과 무관하게 항상 불가능함.",
+            })
+
+            # 2) PHYSICAL / MACRO / LOCAL / ENVIRONMENTAL RULES (straight from real partial_corr-audited laws!)
+            for l_cid, cl in laws:
+                reform = str(cl.get("reformulated_causal_structure") or "")
+                prior_v = str(cl.get("raw_test_verdict") or "")
+                chain = cl.get("chain") or []
+                st_name = str(cl.get("stream") or "")
+                audit = cl.get("partial_corr_audit") or {}
+                if reform:
+                    # Audited directly with B(t) and Z_global(t) partial correlation!
+                    if reform == "direct_or_hidden_local_cause_beyond_B_and_global":
+                        verdict = "rule_established"
+                        scope = "local_specific"
+                        dom = "physical_causal_rule"
+                        enf = "empirical_local_invariance_beyond_global"
+                        vmode = "hidden_mediator_or_nonlinearity_divergence"
+                        why = f"{st_name} {chain}: 매개자 B와 전역 Z_global을 모두 통제한 뒤에도 |r_BZ|={audit.get('r_AC_given_B_and_Z_global')}가 생존함 (단, 단일 영상 국소 범위)."
+                    elif reform == "confounded_by_global_scene_motion":
+                        verdict = "conditional_rule"
+                        scope = "macro_scene"
+                        dom = "environmental_ecological_rule"
+                        enf = "global_scene_context_coupling"
+                        vmode = "collapses_when_global_motion_removed"
+                        why = f"{st_name} {chain}: 원시 r={audit.get('r_AC_raw')}였으나 전역 카메라/컷 Z_global 제거 시 |r_Z|={audit.get('r_AC_given_Z_global')}, |r_BZ|={audit.get('r_AC_given_B_and_Z_global')}로 붕괴 → 객체 고유 물리법칙이 아닌 거시 장면 조건."
+                    elif reform == "simpson_or_collider_sign_flip":
+                        verdict = "conditional_rule"
+                        scope = "local_specific"
+                        dom = "environmental_ecological_rule"
+                        enf = "context_conditioned_sign_inversion"
+                        vmode = "sign_flip_under_conditioning"
+                        why = f"{st_name} {chain}: 비조건 r={audit.get('r_AC_raw')}와 조건부 |B:{audit.get('r_AC_given_B')}, |Z:{audit.get('r_AC_given_Z_global')}의 부호가 반전 → 단일 직렬 규칙이 아니라 조건 의존 관계."
+                    else:
+                        verdict = "conditional_rule"
+                        scope = "local_specific"
+                        dom = "physical_causal_rule"
+                        enf = "mediator_screening_off"
+                        vmode = "attenuates_when_mediator_fixed"
+                        why = f"{st_name} {chain}: 매개자 B 고정 시 |r_B|={audit.get('r_AC_given_B')}로 감쇠 (단, |BZ|={audit.get('r_AC_given_B_and_Z_global')} 잔차 존재)."
+                    discerned.append({
+                        "rule_id": f"규칙분별:물리환경:{st_name}:{'__'.join(chain)}",
+                        "source_ref": l_cid,
+                        "is_rule_verdict": verdict,
+                        "scope_scale": scope,
+                        "domain_origin": dom,
+                        "enforceability": enf,
+                        "violation_mode": vmode,
+                        "boundary_conditions": {"stream": st_name, "prior_raw_verdict": prior_v, "partial_corr_audit": audit, "cross_video_replicated": False},
+                        "why_rule_or_not": why,
+                    })
+
+            # 3) WHOLE / CROSS-VIDEO INVARIANTS (chromatic RGB co-variation observed across ALL real videos!)
+            for key_ab, st_set in sorted(chroma_streams.items()):
+                n_rep = len(st_set)
+                discerned.append({
+                    "rule_id": f"규칙분별:전체관측:{key_ab}",
+                    "source_ref": f"chromatic_axis:{key_ab}",
+                    "is_rule_verdict": "rule_established" if n_rep >= 3 else "conditional_rule",
+                    "scope_scale": "whole_universal" if (total_video_streams > 0 and n_rep == total_video_streams) else "macro_scene",
+                    "domain_origin": "physical_causal_rule",
+                    "enforceability": "cross_context_illumination_invariance",
+                    "violation_mode": "breaks_under_narrowband_chroma_lighting",
+                    "boundary_conditions": {"videos_observed": sorted(st_set), "replication_count": f"{n_rep}/{total_video_streams}", "note": "전역 조도 공변 현상(선형 항등성 근접)"},
+                    "why_rule_or_not": f"독립 실영상 {n_rep}/{total_video_streams}편에서 일관 관측됨(단, 단색광 환경에서는 위반 가능하므로 수학적 필연이 아닌 물리·조명 불변성).",
+                })
+
+            # 4) CODE EXECUTION RULES (live sys.setprofile + AST call-stack containment!)
+            for cid, comp in protos:
+                if str(comp.get("pair_kind") or "") != "code_call_trace":
+                    continue
+                ck = str(comp.get("containment_kind") or "peer_or_non_nested")
+                cs = comp.get("call_stack_containment") or {}
+                fa, fb = str(comp.get("a") or ""), str(comp.get("b") or "")
+                is_wrap = ck in ("caller_contains_callee", "callee_contains_caller")
+                discerned.append({
+                    "rule_id": f"규칙분별:코드:{fa}__{fb}",
+                    "source_ref": cid,
+                    "is_rule_verdict": "rule_established" if is_wrap else "conditional_rule",
+                    "scope_scale": "local_specific",
+                    "domain_origin": "code_execution_rule",
+                    "enforceability": "runtime_stack_or_ast_constraint" if is_wrap else "runtime_scheduling_sequence",
+                    "violation_mode": "edit_source_code_to_change" if is_wrap else "order_changes_under_branching",
+                    "boundary_conditions": {"containment_kind": ck, "call_stack_containment": cs, "active_window_frac": comp.get("active_window_frac"), "time_unit": "profile_event_bin"},
+                    "why_rule_or_not": (
+                        f"실시간 호출 스택 포함 비율({cs.get('a_called_inside_b_frac')}/{cs.get('b_called_inside_a_frac')})로 코드 구조상 강제됨 — 물리 인과가 아니라 코드 수정으로만 바뀌는 실행 규칙."
+                        if is_wrap else
+                        f"중첩 포함이 아닌 호출 순서 공변(act={comp.get('active_window_frac')}) — 분기·입력 조건에 따라 달라지는 국소 실행 패턴."
+                    ),
+                })
+
+            # 5) LINGUISTIC / NORMATIVE RULES (REAL utterance_self_verify transitions — violable!)
+            utt_issue_cnt = 0
+            utt_pass_cnt = 0
+            for _, af_j, bp_j in utt_rows:
+                try:
+                    af = json.loads(af_j) if af_j else {}
+                    summ = af.get("summary") or {}
+                    if int(summ.get("issues_total") or 0) > 0:
+                        utt_issue_cnt += 1
+                    else:
+                        utt_pass_cnt += 1
+                except Exception:
+                    continue
+            if utt_rows:
+                discerned.append({
+                    "rule_id": "규칙분별:언어규약:한국어조사_극성정합",
+                    "source_ref": "causal_transitions:utterance_self_verify",
+                    "is_rule_verdict": "rule_established",
+                    "scope_scale": "whole_universal",
+                    "domain_origin": "linguistic_normative_rule",
+                    "enforceability": "conventional_agreement_and_friction",
+                    "violation_mode": "grammatical_friction_revision_possible",
+                    "boundary_conditions": {
+                        "verified_transitions": len(utt_rows),
+                        "violations_caught": utt_issue_cnt,
+                        "coherent_passes": utt_pass_cnt,
+                        "unobserved_social_dimensions": ["multi_agent_contract_friction", "legal_norm_violation_trace", "consent_negotiation_history"],
+                    },
+                    "why_rule_or_not": f"화자가 물리적으로 위반 가능함(실제 검증 {len(utt_rows)}건 중 위반 포착 {utt_issue_cnt}건). 위반 시 물리적 불가능 대신 조사 교정·모순 거부(마찰)로 작동하는 사회적·언어적 규약.",
+                })
+
+            # 6) NON-RULE EXAMPLES (weak/independent or silent pairs explicitly labeled NOT a rule!)
+            non_rule_samples = 0
+            for cid, comp in protos:
+                if str(comp.get("pair_kind") or "") == "code_call_trace":
+                    continue
+                pcls = str(comp.get("protocol_class") or "")
+                act = float(comp.get("active_window_frac") or 0.0)
+                if pcls == "weak_or_independent" or act < 0.25:
+                    if non_rule_samples >= 4:
+                        break
+                    non_rule_samples += 1
+                    discerned.append({
+                        "rule_id": f"규칙분별:비규칙:{str(cid).split(':', 1)[-1]}",
+                        "source_ref": cid,
+                        "is_rule_verdict": "not_a_rule_one_off_or_falsified",
+                        "scope_scale": "local_specific",
+                        "domain_origin": "environmental_ecological_rule",
+                        "enforceability": "none_insufficient_coupling_or_activity",
+                        "violation_mode": "no_stable_constraint",
+                        "boundary_conditions": {"protocol_class": pcls, "active_window_frac": act, "regime_switches": len(comp.get("regime_switches") or [])},
+                        "why_rule_or_not": f"결합 약함({pcls}) 또는 활성 관측 부족(act={act}) → 일관된 예측·구속력이 없어 규칙이 아님.",
+                    })
+
+            # Pick ONE representative from each distinct category for explicit pairwise differential comparison!
+            reps: Dict[str, Dict[str, Any]] = {}
+            for r in discerned:
+                key_rep = (
+                    "math" if r["domain_origin"] == "mathematical_rule"
+                    else ("whole_physical" if (r["domain_origin"] == "physical_causal_rule" and r["scope_scale"] == "whole_universal")
+                    else ("local_physical" if (r["domain_origin"] == "physical_causal_rule" and r["scope_scale"] == "local_specific" and r["is_rule_verdict"] == "rule_established")
+                    else ("macro_env" if r["scope_scale"] == "macro_scene" and r["domain_origin"] == "environmental_ecological_rule"
+                    else ("code_wrap" if (r["domain_origin"] == "code_execution_rule" and r["is_rule_verdict"] == "rule_established")
+                    else ("linguistic_social" if r["domain_origin"] == "linguistic_normative_rule"
+                    else ("not_rule" if r["is_rule_verdict"] == "not_a_rule_one_off_or_falsified" else ""))))))
+                )
+                if key_rep and key_rep not in reps:
+                    reps[key_rep] = r
+            rep_list = list(reps.values())
+            comparisons: List[Dict[str, Any]] = []
+            for i_r in range(len(rep_list)):
+                for j_r in range(i_r + 1, len(rep_list)):
+                    comparisons.append(_compare_pair(rep_list[i_r], rep_list[j_r]))
+
+            if persist_to_db:
+                conn.execute("DELETE FROM synapse_edges WHERE rel IN ('rule_differs_from','rule_shares_structure')")
+                conn.execute("DELETE FROM concept_rotors WHERE kind='discerned_rule_structure'")
+                for r in discerned:
+                    self._upsert_node_with_transition(
+                        conn,
+                        concept_id=r["rule_id"], scale=4, kind="discerned_rule_structure",
+                        payload_obj={"concept_id": r["rule_id"], "scale": 4, "kind": "discerned_rule_structure", "components": r},
+                        updated_at=now_ts, canonical_modality="L0_Rule_Ontology", canonical_scale=4,
+                        compartment_id=self.COMP_CORTEX, barrier_flags=self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED,
+                        fold_id=0, timescale_band_int=3, timescale_band_str="T3_long",
+                        transition_kind="rule_discerned",
+                        changed_elements={"is_rule_verdict": r["is_rule_verdict"], "scope_scale": r["scope_scale"], "domain_origin": r["domain_origin"]},
+                        relation_delta={"enforceability": r["enforceability"], "violation_mode": r["violation_mode"]},
+                        convergence_path=["check_repeatability_and_invariance", "measure_scope_boundary", "identify_enforceability_mechanism", "classify_violation_mode"],
+                        basis_protocol={"protocol": "rule_ontology_discernment_v1", "cosine_used": False, "spec_ref": "docs/06 §2/§6.1/§9"},
+                        absence_phase={"source_ref": r["source_ref"]},
+                    )
+                for cmp_d in comparisons:
+                    rel_n = "rule_shares_structure" if len(cmp_d["same_axes"]) >= 3 else "rule_differs_from"
+                    self._upsert_relational_edge(
+                        conn, cmp_d["pair"][0], cmp_d["pair"][1], rel_n,
+                        0.85 if rel_n == "rule_shares_structure" else 0.72, now_ts,
+                        "structural_coupling", "T3_long", 0.0,
+                        1 if rel_n == "rule_shares_structure" else -1,
+                        self.COMP_CORTEX, self.COMP_CORTEX, 0, "rule_ontology_discernment_v1",
+                        reversibility="symmetric_bidirectional", dependency_kind="tension_coupling",
+                        preserved_invariant={"same_axes": cmp_d["same_axes"], "domains": cmp_d["domains"]},
+                        residual_left={"different_axes": cmp_d["different_axes"], "why_diff": cmp_d["why_diff"]},
+                        basis_protocol={"protocol": "rule_ontology_discernment_v1", "cosine_used": False},
+                    )
+                conn.commit()
+
+            by_verdict = dict(_Ctr_rl(r["is_rule_verdict"] for r in discerned))
+            by_scope = dict(_Ctr_rl(r["scope_scale"] for r in discerned))
+            by_domain = dict(_Ctr_rl(r["domain_origin"] for r in discerned))
+        finally:
+            conn.close()
+
+        return {
+            "status": "ok",
+            "cosine_used": False,
+            "total_rules_audited": len(discerned),
+            "by_verdict": by_verdict,
+            "by_scope": by_scope,
+            "by_domain": by_domain,
+            "representatives": {k: {"rule_id": v["rule_id"], "verdict": v["is_rule_verdict"], "scope": v["scope_scale"], "domain": v["domain_origin"], "enforceability": v["enforceability"], "violation_mode": v["violation_mode"], "why": v["why_rule_or_not"]} for k, v in reps.items()},
+            "comparisons_count": len(comparisons),
+            "sample_comparisons": comparisons[:10],
+            "unobserved_social_dimensions": ["multi_agent_contract_friction", "legal_norm_violation_trace", "consent_negotiation_history"],
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+
+    def integrate_word_hierarchical_meaning(
+        self,
+        words: List[str],
+        max_def_depth: int = 2,
+        persist_to_db: bool = True,
+    ) -> Dict[str, Any]:
+        """5-LAYER VERTICAL CROSS-INFORMATION INTEGRATION FOR WORDS (ZERO cosine, ZERO fake defs!):
+          L1: Jamo / articulatory geometry (existing SensorimotorUnitIsomorphismEngine.decompose_hangul_form_phonetic_semantic)
+          L2: Morpheme boundary & particle rule (real kiwipiepy + physical 받침 rule + utterance_self_verify violations)
+          L3: Recursive definition & relational lineage (real ko_wikipedia 정의_요약 + wordnet/English glosses, up to depth=2)
+          L4: Sensory / temporal protocol grounding (direct + definition-chain indirect vs honest blindspot!)
+          L5: Rule ontology & enforceability (discerned_rule_structure + explicit blind_layers diagnosis)
+        Never fabricates missing definitions or sensory groundings — explicitly records what is still blind."""
+        from L1_causal_core.sensory_lenses.modal_lenses import SensorimotorUnitIsomorphismEngine
+
+        t0 = time.perf_counter()
+        now_ts = time.time()
+
+        kiwi = getattr(self, "_kiwi", None)
+        if kiwi is None:
+            try:
+                from kiwipiepy import Kiwi
+                kiwi = Kiwi()
+                self._kiwi = kiwi
+            except Exception:
+                kiwi = None
+
+        conn = _sql.connect(str(self.db_path), timeout=30.0)
+        try:
+            if persist_to_db:
+                self._ensure_relational_and_transition_schema(conn)
+
+            def _fetch_def(w_q: str) -> Tuple[str, str, str]:
+                # Returns (kind, def_text, phase_basis)
+                rows = conn.execute(
+                    "SELECT kind, payload_json FROM concept_rotors WHERE concept_id=?",
+                    (w_q,),
+                ).fetchall()
+                best_k, best_d = "", ""
+                for rk, rpj in rows:
+                    try:
+                        rc = (json.loads(rpj).get("components") or {}) if rpj else {}
+                        rd = str(rc.get("정의_요약") or rc.get("gloss") or "").strip()
+                    except Exception:
+                        rd = ""
+                    if rd and (not best_d or rk == "open_kb:ko_wikipedia"):
+                        best_k, best_d = str(rk), rd
+                    elif not best_k:
+                        best_k = str(rk)
+                ph_row = conn.execute("SELECT basis_id FROM common_rotor_phases WHERE concept_id=?", (w_q,)).fetchone()
+                return best_k, best_d, (str(ph_row[0]) if ph_row else "")
+
+            def _extract_def_terms(def_txt: str, self_w: str) -> List[str]:
+                if not def_txt:
+                    return []
+                out_t: List[str] = []
+                if kiwi is not None:
+                    try:
+                        toks = kiwi.tokenize(def_txt)
+                        for tk in toks:
+                            if tk.tag in ("NNG", "NNP", "XR") and len(tk.form) >= 2 and tk.form != self_w:
+                                if tk.form not in out_t:
+                                    out_t.append(tk.form)
+                    except Exception:
+                        pass
+                if not out_t:
+                    for raw_m in re.findall(r"[가-힣]{2,6}", def_txt):
+                        cl_m = re.sub(r"(은|는|이|가|을|를|에|에서|의|로|으로|와|과|도|만|이다|한다|된다)$", "", raw_m)
+                        if len(cl_m) >= 2 and cl_m != self_w and cl_m not in out_t:
+                            out_t.append(cl_m)
+                return out_t[:12]
+
+            def _direct_sensory_and_proto(w_q: str) -> List[Dict[str, str]]:
+                hits = conn.execute(
+                    "SELECT src_id, rel FROM synapse_edges WHERE dst_id=? AND rel IN "
+                    "('cooccurs_with_dict_term','glyph_cooccurs_with_term','protocol_manifested_in_concept') LIMIT 10",
+                    (w_q,),
+                ).fetchall()
+                return [{"source": str(s), "rel": str(r)} for s, r in hits]
+
+            def _direct_english_links(w_q: str) -> List[str]:
+                rows = conn.execute(
+                    "SELECT dst_id, rel FROM synapse_edges WHERE src_id=? AND rel IN "
+                    "('same_surface_lemma_kb','rev:ko_wiki_bilingual_gloss_of_wn','ko_wiki_bilingual_gloss_of_wn') LIMIT 6",
+                    (w_q,),
+                ).fetchall()
+                return [f"{r}:{d}" for d, r in rows]
+
+            def _utt_history(w_q: str) -> Dict[str, int]:
+                rows = conn.execute(
+                    "SELECT after_state_json FROM causal_transitions WHERE transition_kind='utterance_self_verify' AND changed_elements_json LIKE ?",
+                    (f"%{w_q}%",),
+                ).fetchall()
+                pass_c, fail_c = 0, 0
+                for (af_j,) in rows:
+                    try:
+                        it = int(((json.loads(af_j).get("summary") or {}).get("issues_total")) or 0)
+                        if it > 0:
+                            fail_c += 1
+                        else:
+                            pass_c += 1
+                    except Exception:
+                        continue
+                return {"checked": len(rows), "coherent": pass_c, "violations_caught": fail_c}
+
+            # Cache discovered rule ontology nodes for L5 linkage
+            rule_nodes = []
+            for r_cid, r_pj in conn.execute(
+                "SELECT concept_id, payload_json FROM concept_rotors WHERE kind='discerned_rule_structure'"
+            ).fetchall():
+                rc = (json.loads(r_pj).get("components") or {}) if r_pj else {}
+                rule_nodes.append((str(r_cid), str(rc.get("domain_origin") or ""), str(rc.get("enforceability") or "")))
+
+            results: List[Dict[str, Any]] = []
+            def_edges_added = 0
+            layer_edges_added = 0
+
+            for w in words:
+                w = str(w).strip()
+                if not w:
+                    continue
+                # --- L1: Jamo / Articulatory Form-Phonetic Skeleton ---
+                l1 = SensorimotorUnitIsomorphismEngine.decompose_hangul_form_phonetic_semantic(w)
+                jamo_sk = l1.get("form_jamo_skeleton") or []
+                has_coda = bool(jamo_sk[-1]["jong"]) if jamo_sk else False
+                josa_rule = {
+                    "last_syllable": jamo_sk[-1]["syllable"] if jamo_sk else "",
+                    "has_batchim_coda": has_coda,
+                    "correct_particles": ["은", "이", "을", "과"] if has_coda else ["는", "가", "를", "와"],
+                    "violating_example": f"{w}{'는' if has_coda else '은'}",
+                }
+
+                # --- L2: Morpheme Boundary & Word-hood Grammar (real kiwipiepy!) ---
+                morphs = []
+                if kiwi is not None:
+                    try:
+                        morphs = [{"form": tk.form, "tag": tk.tag} for tk in kiwi.tokenize(w)]
+                    except Exception:
+                        morphs = []
+                word_struct = (
+                    "single_morpheme_root" if len(morphs) == 1
+                    else ("compound_or_derived_morphemes" if len(morphs) >= 2 else "unparsed")
+                )
+                utt_h = _utt_history(w)
+                l2 = {
+                    "morphemes": morphs,
+                    "word_formation": word_struct,
+                    "particle_binding_rule": josa_rule,
+                    "utterance_verification_history": utt_h,
+                }
+
+                # --- L3: Recursive Definition & Relational Lineage (real ko_wikipedia + WordNet!) ---
+                node_kind, def_txt, phase_basis = _fetch_def(w)
+                def_terms_d1: List[str] = []
+                def_chains_d2: List[Dict[str, Any]] = []
+                eng_links = _direct_english_links(w)
+                for dt in _extract_def_terms(def_txt, w):
+                    exists_dt = bool(conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (dt,)).fetchone())
+                    if not exists_dt:
+                        continue
+                    def_terms_d1.append(dt)
+                    if persist_to_db:
+                        self._upsert_relational_edge(
+                            conn, w, dt, "defined_by_morpheme", 0.78, now_ts,
+                            "structural_coupling", "T3_long", 0.0, 1,
+                            self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV, 0, "word_hierarchy_v1",
+                            reversibility="asymmetric_one_way", dependency_kind="origin_existence",
+                            preserved_invariant={"source_def_excerpt": def_txt[:90], "depth": 1},
+                            residual_left={"full_syntax_unparsed": True},
+                            basis_protocol={"protocol": "hierarchical_word_meaning_v1", "source": "ko_wikipedia+kiwipiepy"},
+                        )
+                        def_edges_added += 1
+                    if max_def_depth >= 2:
+                        _, dt_def, _ = _fetch_def(dt)
+                        sub_hits = []
+                        for dt2 in _extract_def_terms(dt_def, dt)[:4]:
+                            if dt2 != w and conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (dt2,)).fetchone():
+                                sub_hits.append(dt2)
+                                if persist_to_db:
+                                    self._upsert_relational_edge(
+                                        conn, dt, dt2, "defined_by_morpheme", 0.74, now_ts,
+                                        "structural_coupling", "T3_long", 0.0, 1,
+                                        self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV, 0, "word_hierarchy_v1",
+                                        reversibility="asymmetric_one_way", dependency_kind="origin_existence",
+                                        preserved_invariant={"source_def_excerpt": dt_def[:90], "depth": 2},
+                                        residual_left={"full_syntax_unparsed": True},
+                                        basis_protocol={"protocol": "hierarchical_word_meaning_v1", "source": "ko_wikipedia+kiwipiepy"},
+                                    )
+                                    def_edges_added += 1
+                        if sub_hits:
+                            def_chains_d2.append({"via": dt, "reaches": sub_hits})
+
+                l3 = {
+                    "db_kind": node_kind or "absent",
+                    "has_definition": bool(def_txt),
+                    "definition_excerpt": def_txt[:140],
+                    "defined_by_d1": def_terms_d1,
+                    "definition_lineage_d2": def_chains_d2[:6],
+                    "english_or_kb_links": eng_links,
+                    "phase_basis": phase_basis or "absent",
+                }
+
+                # --- L4: Sensory / Spatiotemporal Protocol Grounding (direct OR via definition chain!) ---
+                direct_sens = _direct_sensory_and_proto(w)
+                indirect_sens: List[Dict[str, str]] = []
+                if not direct_sens:
+                    visited_anc = set(def_terms_d1)
+                    for ch2 in def_chains_d2:
+                        visited_anc.update(ch2["reaches"])
+                    for anc in sorted(visited_anc):
+                        ah = _direct_sensory_and_proto(anc)
+                        for h_i in ah:
+                            indirect_sens.append({"via_def_term": anc, **h_i})
+                l4_status = (
+                    "directly_grounded_in_sensory_stream" if direct_sens
+                    else ("indirectly_grounded_via_definition_chain" if indirect_sens else "ungrounded_sensory_blindspot")
+                )
+                l4 = {
+                    "grounding_status": l4_status,
+                    "direct_sensory_protocols": direct_sens[:6],
+                    "indirect_via_definition": indirect_sens[:6],
+                    "has_common_phase_8d": bool(phase_basis),
+                }
+
+                # --- L5: Rule Ontology & Enforceability Connection ---
+                linked_rules: List[Dict[str, str]] = []
+                if utt_h["checked"] > 0:
+                    for r_cid, r_dom, r_enf in rule_nodes:
+                        if r_dom == "linguistic_normative_rule":
+                            linked_rules.append({"rule_id": r_cid, "role": "governs_particle_or_polarity", "enforceability": r_enf})
+                if w in ("규칙", "법칙", "원리", "질서"):
+                    for r_cid, r_dom, r_enf in rule_nodes[:4]:
+                        linked_rules.append({"rule_id": r_cid, "role": "exemplifies_rule_ontology", "enforceability": r_enf})
+                if l4_status != "ungrounded_sensory_blindspot":
+                    for r_cid, r_dom, r_enf in rule_nodes:
+                        if r_dom == "physical_causal_rule" and "전체관측" in r_cid:
+                            linked_rules.append({"rule_id": r_cid, "role": "linked_sensory_invariance", "enforceability": r_enf})
+                            break
+
+                # Honest 5-layer coverage & blind-layer diagnosis!
+                blind_layers: List[str] = []
+                if not jamo_sk:
+                    blind_layers.append("L1_jamo_absent")
+                if not morphs:
+                    blind_layers.append("L2_morpheme_unparsed")
+                if not def_txt:
+                    blind_layers.append("L3_definition_absent")
+                if l4_status == "ungrounded_sensory_blindspot":
+                    blind_layers.append("L4_sensory_protocol_ungrounded")
+                if not linked_rules:
+                    blind_layers.append("L5_no_rule_ontology_linked")
+
+                status_overall = "all_5_layers_connected" if not blind_layers else f"partial_{5 - len(blind_layers)}_of_5_layers"
+                rec = {
+                    "word": w,
+                    "overall_status": status_overall,
+                    "blind_layers": blind_layers,
+                    "L1_jamo_phonetic": l1,
+                    "L2_morpheme_grammar": l2,
+                    "L3_definition_lineage": l3,
+                    "L4_sensory_protocol": l4,
+                    "L5_rule_ontology": linked_rules,
+                }
+                results.append(rec)
+
+                if persist_to_db:
+                    wnid = f"단어통합구조:{w}"
+                    self._upsert_node_with_transition(
+                        conn,
+                        concept_id=wnid, scale=4, kind="hierarchical_word_meaning",
+                        payload_obj={"concept_id": wnid, "scale": 4, "kind": "hierarchical_word_meaning", "components": rec},
+                        updated_at=now_ts, canonical_modality="L0_Word_Hierarchy", canonical_scale=4,
+                        compartment_id=self.COMP_CORTEX, barrier_flags=self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED,
+                        fold_id=0, timescale_band_int=3, timescale_band_str="T3_long",
+                        transition_kind="word_hierarchy_integrated",
+                        changed_elements={"word": w, "overall_status": status_overall, "blind_layers": blind_layers},
+                        relation_delta={"def_d1_count": len(def_terms_d1), "l4_status": l4_status, "rules_linked": len(linked_rules)},
+                        convergence_path=["L1_jamo_geometry", "L2_morpheme_batchim_rule", "L3_recursive_wiki_lineage", "L4_sensory_protocol_trace", "L5_rule_ontology_bind"],
+                        basis_protocol={"protocol": "hierarchical_word_meaning_v1", "cosine_used": False, "spec_ref": "docs/06 §1.3/§3/§9"},
+                        absence_phase={"blind_layers": blind_layers},
+                    )
+                    if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (w,)).fetchone():
+                        self._upsert_relational_edge(
+                            conn, wnid, w, "integrates_word_layers",
+                            round((5 - len(blind_layers)) / 5.0, 2), now_ts,
+                            "structural_coupling", "T3_long", 0.0, 1,
+                            self.COMP_CORTEX, self.COMP_LONG_TERM_INV, 0, "word_hierarchy_v1",
+                            reversibility="asymmetric_bidirectional", dependency_kind="origin_existence",
+                            preserved_invariant={"overall_status": status_overall, "l4_status": l4_status},
+                            residual_left={"blind_layers": blind_layers},
+                            basis_protocol={"protocol": "hierarchical_word_meaning_v1", "cosine_used": False},
+                        )
+                        layer_edges_added += 1
+                    for lr_i in linked_rules[:4]:
+                        if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (lr_i["rule_id"],)).fetchone():
+                            self._upsert_relational_edge(
+                                conn, wnid, lr_i["rule_id"], "word_governed_by_rule",
+                                0.80, now_ts,
+                                "structural_coupling", "T3_long", 0.0, 1,
+                                self.COMP_CORTEX, self.COMP_CORTEX, 0, "word_hierarchy_v1",
+                                reversibility="asymmetric_one_way", dependency_kind="tension_coupling",
+                                preserved_invariant={"role": lr_i["role"], "enforceability": lr_i["enforceability"]},
+                                residual_left={"blind_layers": blind_layers},
+                                basis_protocol={"protocol": "hierarchical_word_meaning_v1", "cosine_used": False},
+                            )
+                            layer_edges_added += 1
+
+            if persist_to_db:
+                conn.commit()
+        finally:
+            conn.close()
+
+        return {
+            "status": "ok",
+            "cosine_used": False,
+            "words_integrated": len(results),
+            "full_5_layer_count": sum(1 for r in results if not r["blind_layers"]),
+            "def_edges_added": def_edges_added,
+            "layer_edges_added": layer_edges_added,
+            "results": results,
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }
 

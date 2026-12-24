@@ -2889,6 +2889,75 @@ class PurePrismRotorField:
         err = float(np.linalg.norm(R_rec_s4 - nd["scales"]["S4_Whole"]))
         return {"node_id": node_id, "exact_unfold_reconstruction_error": round(err, 12)}
 
+    def refract_continuous_1d_beam(self, node_id: str, signal_1d: np.ndarray, n_windows: int = 32) -> Dict[str, Any]:
+        """Projects ANY continuous 1D beam (raw PCM audio waveform, raw binary byte stream,
+        raw UTF-8 text/code byte trajectory, or random noise control) through the EXACT SAME
+        4-scale optical pyramid (S4_Whole -> S3_Space -> S2_Object -> S1_Micro) and 6 orthogonal
+        axes into ONE SO(6) bivector rotor — ZERO tokenization, ZERO BPE, ZERO dicts, ZERO cosine!"""
+        x = np.asarray(signal_1d, dtype=np.float64).reshape(-1)
+        if x.size < max(n_windows * 2, 64):
+            return {"status": "too_short", "node_id": node_id, "length": int(x.size)}
+        # Trim evenly into [T, W] spatiotemporal ribbon (zero padding distortion, zero re-tokenization!)
+        W = x.size // int(n_windows)
+        T = int(n_windows)
+        mat = x[:T * W].reshape(T, W)
+        # Scale signal gently into [0, 1] strictly by its own dynamic range
+        lo, hi = float(mat.min()), float(mat.max())
+        mat_n = (mat - lo) / max(hi - lo, 1e-8)
+
+        def _blur1d(arr: np.ndarray, k: int) -> np.ndarray:
+            if arr.shape[1] <= 3:
+                return arr
+            kk = min(k, arr.shape[1] if arr.shape[1] % 2 == 1 else max(1, arr.shape[1] - 1))
+            pad = kk // 2
+            p = np.pad(arr, ((0, 0), (pad, pad)), mode="edge")
+            cs = np.cumsum(p, axis=1)
+            cs = np.concatenate([np.zeros_like(cs[:, :1]), cs], axis=1)
+            return (cs[:, kk:] - cs[:, :-kk]) / float(kk)
+
+        S4 = _blur1d(mat_n, 15)   # Macro whole envelope
+        S3 = _blur1d(mat_n, 5)    # Meso spatial/wave structure
+        S2 = S3 - S4              # Bandpass object/component layer
+        S1 = mat_n - S3           # Micro fine-detail layer
+
+        def _extract_6d_beam(field: np.ndarray) -> np.ndarray:
+            # Red (Flux): temporal change |dX/dt| across consecutive windows
+            d_t = np.concatenate([np.zeros_like(field[:1]), np.abs(field[1:] - field[:-1])], axis=0)
+            red_flux = d_t.mean(axis=1)
+            # Blue (Order): local gradient coherence within window
+            blue_order = np.abs(field[:, 1:] - field[:, :-1]).mean(axis=1)
+            # Yellow (Entropy): dispersion across window
+            yellow_ent = field.std(axis=1)
+            # Whole_Lum: mean level
+            whole_lum = field.mean(axis=1)
+            # RG_Pole: even-vs-odd phase parity contrast (wave/stride axis!)
+            half_e = field[:, 0::2].mean(axis=1)
+            half_o = field[:, 1::2].mean(axis=1) if field.shape[1] > 1 else half_e
+            rg_pole = half_e - half_o
+            # YB_Pole: first-half vs second-half directional asymmetry within window!
+            mid = max(1, field.shape[1] // 2)
+            yb_pole = field[:, :mid].mean(axis=1) - field[:, mid:].mean(axis=1)
+            return np.stack([red_flux, blue_order, yellow_ent, whole_lum, rg_pole, yb_pole], axis=1)
+
+        scale_rotors: Dict[str, np.ndarray] = {}
+        for s_name, s_field in (("S4_Whole", S4), ("S3_Space", S3), ("S2_Object", S2), ("S1_Micro", S1)):
+            scale_rotors[s_name] = self._trajectory_to_so6_rotor(_extract_6d_beam(s_field))
+
+        R_folded = scale_rotors["S4_Whole"] @ scale_rotors["S3_Space"] @ scale_rotors["S2_Object"] @ scale_rotors["S1_Micro"]
+        ortho_err = float(np.linalg.norm(R_folded @ R_folded.T - np.eye(6)))
+        self.rotors[node_id] = {
+            "scales": scale_rotors,
+            "folded": R_folded,
+            "kind": "refracted_1d_beam_rotor",
+            "parents": (),
+        }
+        return {
+            "node_id": node_id,
+            "ribbon_shape_tw": [int(T), int(W)],
+            "folded_so6_ortho_error": round(ortho_err, 12),
+            "scale_dominant_planes": {s: self._describe_rotor_planes(R) for s, R in scale_rotors.items()},
+        }
+
     @staticmethod
     def _box_blur_1d(arr: np.ndarray, k: int) -> np.ndarray:
         """Pure vectorized 1D temporal scale-space filter."""

@@ -3363,6 +3363,287 @@ class CUDAContinuousFieldPrism:
             }
             return out_np, stats
 
+    @staticmethod
+    def analyze_interaction_protocol(
+        a_name: str,
+        b_name: str,
+        pair_kind: str,
+        a_s: np.ndarray,
+        b_s: np.ndarray,
+        sig_r: Optional[float] = None,
+        noise_std_floor: float = 1e-5,
+        unit_a: str = "unit",
+        unit_b: str = "unit",
+        dim_a: str = "number",
+        dim_b: str = "number",
+        time_unit: str = "frame_step",
+        lag_dt_ms: Optional[float] = None,
+        spatial_dist_uv: Optional[float] = None,
+        area_a_uv2: Optional[float] = None,
+        area_b_uv2: Optional[float] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Unified unit-typed time-ordered interaction protocol analyzer shared across ALL domains
+        (number, distance, space, time, chroma, audio, stroke, live code call traces):
+        keeps EVERY signal attached to its real scale unit, computes quantitative coupling ratios
+        dB/dA in real units [unit_b/unit_a], lagged cross-correlation, multi-lag Granger (k=1..3),
+        2x2 contingency + counterfactual absence shift, and emits the explicit L0 linguistic
+        relational proposition directly from the measured unit-typed law."""
+        a_arr = np.asarray(a_s, dtype=np.float32).reshape(-1)
+        b_arr = np.asarray(b_s, dtype=np.float32).reshape(-1)
+        n_t = min(a_arr.size, b_arr.size)
+        if n_t < 8:
+            return None
+        a_v = a_arr[:n_t]
+        b_v = b_arr[:n_t]
+        if float(np.std(a_v)) < noise_std_floor or float(np.std(b_v)) < noise_std_floor:
+            return None
+        if sig_r is None:
+            sig_r = float(2.0 / max(math.sqrt(max(4, n_t)), 1.0))
+
+        def _corr(x_v: np.ndarray, y_v: np.ndarray) -> float:
+            x0 = x_v - x_v.mean()
+            y0 = y_v - y_v.mean()
+            den = float(np.linalg.norm(x0) * np.linalg.norm(y0))
+            return round(float(np.dot(x0, y0) / den), 4) if den > 1e-8 else 0.0
+
+        def _granger(src_s: np.ndarray, dst_s: np.ndarray, max_lag: int = 3) -> Tuple[float, int]:
+            nt = min(src_s.size, dst_s.size)
+            if nt < 9:
+                return 0.0, 1
+            best_g, best_k = 0.0, 1
+            for k in range(1, max_lag + 1):
+                if nt - k < 6:
+                    break
+                y = dst_s[k:nt].astype(np.float64)
+                y_lag = dst_s[k - 1:nt - 1].astype(np.float64)
+                x_lag = src_s[:nt - k].astype(np.float64)
+                if float(np.var(y)) < 1e-10 or float(np.std(x_lag)) < noise_std_floor:
+                    continue
+                ones = np.ones_like(y_lag)
+                Xr = np.stack([ones, y_lag], axis=1)
+                Xf = np.stack([ones, y_lag, x_lag], axis=1)
+                lam = 1e-4
+                wr = np.linalg.solve(Xr.T @ Xr + lam * np.eye(2), Xr.T @ y)
+                wf = np.linalg.solve(Xf.T @ Xf + lam * np.eye(3), Xf.T @ y)
+                vr = float(np.mean((y - Xr @ wr) ** 2))
+                vf = float(np.mean((y - Xf @ wf) ** 2))
+                if vr < 1e-10:
+                    continue
+                g_k = float(np.clip(1.0 - vf / vr, 0.0, 1.0))
+                if g_k > best_g:
+                    best_g, best_k = g_k, k
+            return round(best_g, 4), int(best_k)
+
+        lag_curve: Dict[str, float] = {}
+        best_tau, best_abs, best_r = 0, -1.0, 0.0
+        for tau in (-3, -2, -1, 0, 1, 2, 3):
+            if abs(tau) >= n_t - 4:
+                continue
+            if tau > 0:
+                rv = _corr(a_v[:-tau], b_v[tau:])
+            elif tau < 0:
+                rv = _corr(a_v[-tau:], b_v[:n_t + tau])
+            else:
+                rv = _corr(a_v, b_v)
+            lag_curve[str(tau)] = rv
+            if abs(rv) > best_abs:
+                best_abs, best_r, best_tau = abs(rv), rv, tau
+        r_lag0 = float(lag_curve.get("0", 0.0))
+        t_ab, k_ab = _granger(a_v, b_v, max_lag=3)
+        t_ba, k_ba = _granger(b_v, a_v, max_lag=3)
+
+        win = min(6, max(4, n_t // 3))
+        r_wins: List[Optional[float]] = []
+        active_wins: List[float] = []
+        for st_w in range(0, n_t - win + 1):
+            wa = a_v[st_w:st_w + win]
+            wb = b_v[st_w:st_w + win]
+            wa0 = wa - wa.mean()
+            wb0 = wb - wb.mean()
+            den_w = float(np.linalg.norm(wa0) * np.linalg.norm(wb0))
+            if float(np.std(wa)) < noise_std_floor or float(np.std(wb)) < noise_std_floor or den_w <= 1e-8:
+                r_wins.append(None)
+            else:
+                rv_w = round(float(np.dot(wa0, wb0) / den_w), 4)
+                r_wins.append(rv_w)
+                active_wins.append(rv_w)
+        active_frac = round(float(len(active_wins)) / float(max(1, len(r_wins))), 4)
+        switches: List[Dict[str, Any]] = []
+        for wi in range(len(r_wins) - 1):
+            w0, w1 = r_wins[wi], r_wins[wi + 1]
+            if w0 is None or w1 is None:
+                if w0 != w1:
+                    switches.append({"step": wi + 1, "kind": "quiescent_onset_or_offset", "r_from": w0, "r_to": w1})
+                continue
+            if w0 * w1 < 0.0 and min(abs(w0), abs(w1)) >= 0.35:
+                switches.append({"step": wi + 1, "kind": "sign_flip", "r_from": w0, "r_to": w1})
+            elif abs(w1 - w0) >= 0.65:
+                switches.append({"step": wi + 1, "kind": "coupling_tear_or_lock", "r_from": w0, "r_to": w1})
+        win_stab = round(float(max(0.0, 1.0 - float(np.std(active_wins)))), 4) if len(active_wins) >= 2 else 0.0
+        g_dir = 1 if (t_ab - t_ba) >= 0.15 else (-1 if (t_ba - t_ab) >= 0.15 else 0)
+        l_dir = (1 if best_tau >= 1 else (-1 if best_tau <= -1 else 0)) if best_abs >= sig_r else 0
+        lag_granger_conflict = bool(g_dir != 0 and l_dir != 0 and g_dir != l_dir)
+        if best_r <= -sig_r and abs(best_tau) == 0:
+            proto_cls = "anti_phase_exchange"
+        elif t_ab >= 0.20 and t_ba >= 0.20:
+            proto_cls = "bidirectional_feedback"
+        elif lag_granger_conflict:
+            proto_cls = "lag_granger_ambiguous"
+        elif g_dir == 1 or (g_dir == 0 and l_dir == 1):
+            proto_cls = "driver_A_leads_B"
+        elif g_dir == -1 or (g_dir == 0 and l_dir == -1):
+            proto_cls = "driver_B_leads_A"
+        elif best_abs >= sig_r:
+            proto_cls = "simultaneous_shared_cause"
+        else:
+            proto_cls = "weak_or_independent"
+        if proto_cls == "weak_or_independent" and max(t_ab, t_ba) < 0.12 and not switches:
+            return None
+        # Real empirical 2x2 contingency & presence-vs-absence counterfactual evidence (NOT cosine!)
+        def _active_mask(v: np.ndarray) -> np.ndarray:
+            med = float(np.median(v))
+            dev = np.abs(v - med)
+            mad = float(np.median(dev))
+            thr = max(noise_std_floor, mad if mad > noise_std_floor else float(np.std(v)) * 0.5)
+            return dev >= thr
+
+        a_on = _active_mask(a_v)
+        b_on = _active_mask(b_v)
+        n_both = int(np.sum(a_on & b_on))
+        n_a_only = int(np.sum(a_on & (~b_on)))
+        n_b_only = int(np.sum((~a_on) & b_on))
+        n_neither = int(np.sum((~a_on) & (~b_on)))
+        nec_a_for_b = round(float(n_both) / float(max(1, n_both + n_b_only)), 4) if (n_both + n_b_only) > 0 else None
+        suf_a_for_b = round(float(n_both) / float(max(1, n_both + n_a_only)), 4) if (n_both + n_a_only) > 0 else None
+        nec_b_for_a = round(float(n_both) / float(max(1, n_both + n_a_only)), 4) if (n_both + n_a_only) > 0 else None
+        suf_b_for_a = round(float(n_both) / float(max(1, n_both + n_b_only)), 4) if (n_both + n_b_only) > 0 else None
+        if n_both == 0 and (n_a_only + n_b_only) > 0:
+            cont_topo = "mutually_exclusive"
+        elif n_both == 0:
+            cont_topo = "rare_or_unobserved"
+        elif n_a_only == 0 and n_b_only == 0:
+            cont_topo = "always_coactive"
+        elif n_a_only == 0 and n_b_only > 0:
+            cont_topo = "a_subset_of_b"
+        elif n_b_only == 0 and n_a_only > 0:
+            cont_topo = "b_subset_of_a"
+        else:
+            cont_topo = "partial_overlap_with_counterexamples"
+
+        def _cf_shift(src_mask: np.ndarray, dst_v: np.ndarray) -> Tuple[Optional[float], str]:
+            n1 = int(np.sum(src_mask))
+            n0 = int(np.sum(~src_mask))
+            sd = float(np.std(dst_v))
+            if n1 < 2 or n0 < 2 or sd < noise_std_floor:
+                return None, "unobservable"
+            diff_z = float((float(dst_v[src_mask].mean()) - float(dst_v[~src_mask].mean())) / sd)
+            d_lbl = "up" if diff_z >= 0.35 else ("down" if diff_z <= -0.35 else "none")
+            return round(diff_z, 4), d_lbl
+
+        cf_b_given_a, cf_dir_a_to_b = _cf_shift(a_on, b_v)
+        cf_a_given_b, cf_dir_b_to_a = _cf_shift(b_on, a_v)
+        role_swap_asym = bool(
+            cf_dir_a_to_b != cf_dir_b_to_a
+            or (nec_a_for_b is not None and nec_b_for_a is not None and abs(nec_a_for_b - nec_b_for_a) >= 0.20)
+        )
+
+        # Real unit-typed quantitative coupling law (slopes ΔB/ΔA & ΔA/ΔB at lag0 and optimal_lag!)
+        def _ols_slope(x_v: np.ndarray, y_v: np.ndarray) -> Optional[float]:
+            x0 = x_v - x_v.mean()
+            y0 = y_v - y_v.mean()
+            vx = float(np.dot(x0, x0))
+            if vx < (noise_std_floor ** 2) * max(1, x_v.size):
+                return None
+            return round(float(np.dot(x0, y0) / vx), 5)
+
+        if best_tau > 0:
+            la_v, lb_v = a_v[:-best_tau], b_v[best_tau:]
+        elif best_tau < 0:
+            la_v, lb_v = a_v[-best_tau:], b_v[:n_t + best_tau]
+        else:
+            la_v, lb_v = a_v, b_v
+        slope_b_per_a = _ols_slope(la_v, lb_v)
+        slope_a_per_b = _ols_slope(lb_v, la_v)
+        slope_b_per_a_lag0 = _ols_slope(a_v, b_v)
+        gain_unit_b_per_a = DimensionalQuantity.cancel_ratio_unit(unit_b, unit_a)
+        gain_unit_a_per_b = DimensionalQuantity.cancel_ratio_unit(unit_a, unit_b)
+        lag_val_disp = round(float(best_tau) * float(lag_dt_ms), 1) if lag_dt_ms is not None else int(best_tau)
+        lag_unit_disp = "ms" if lag_dt_ms is not None else time_unit
+        space_txt = f" | 공간거리 {spatial_dist_uv:.3f} uv" if spatial_dist_uv is not None else ""
+        slope_txt = (
+            f"ΔB/ΔA={slope_b_per_a:+.4f} [{gain_unit_b_per_a}]"
+            if slope_b_per_a is not None else "ΔB/ΔA=측정불가"
+        )
+        ling_prop = (
+            f"{a_name}[{unit_a}] ↔ {b_name}[{unit_b}] : {proto_cls} | "
+            f"시차 {lag_val_disp} {lag_unit_disp}{space_txt} | {slope_txt} | "
+            f"필요·충분 {cont_topo} | 반사실 ({cf_dir_a_to_b},{cf_dir_b_to_a}) | 전환 {len(switches)}회"
+        )
+
+        sig8 = [
+            round(r_lag0, 4),
+            round(best_r, 4),
+            round(best_tau / 3.0, 4),
+            t_ab,
+            t_ba,
+            round(t_ab - t_ba, 4),
+            win_stab,
+            round(min(1.0, len(switches) / 4.0), 4),
+        ]
+        return {
+            "a": a_name,
+            "b": b_name,
+            "pair_kind": pair_kind,
+            "protocol_class": proto_cls,
+            "r_lag0": r_lag0,
+            "r_peak": best_r,
+            "optimal_lag_steps": int(best_tau),
+            "lag_curve": lag_curve,
+            "transfer_A_to_B": t_ab,
+            "transfer_lag_AB": k_ab,
+            "transfer_B_to_A": t_ba,
+            "transfer_lag_BA": k_ba,
+            "lag_granger_conflict": lag_granger_conflict,
+            "active_window_frac": active_frac,
+            "window_corr_curve": r_wins,
+            "window_stability": win_stab,
+            "regime_switches": switches[:6],
+            "n_steps": int(n_t),
+            "scale_unit_schema": {
+                "unit_a": unit_a,
+                "unit_b": unit_b,
+                "dim_a": dim_a,
+                "dim_b": dim_b,
+                "time_unit": lag_unit_disp,
+                "lag_value": lag_val_disp,
+                "spatial_dist_uv": round(float(spatial_dist_uv), 4) if spatial_dist_uv is not None else None,
+                "area_a_uv2": round(float(area_a_uv2), 5) if area_a_uv2 is not None else None,
+                "area_b_uv2": round(float(area_b_uv2), 5) if area_b_uv2 is not None else None,
+                "slope_B_per_A": slope_b_per_a,
+                "slope_A_per_B": slope_a_per_b,
+                "slope_B_per_A_lag0": slope_b_per_a_lag0,
+                "gain_unit_b_per_a": gain_unit_b_per_a,
+                "gain_unit_a_per_b": gain_unit_a_per_b,
+            },
+            "linguistic_proposition": ling_prop,
+            "contingency_2x2": {"both": n_both, "a_only": n_a_only, "b_only": n_b_only, "neither": n_neither},
+            "contingency_topology": cont_topo,
+            "nec_suf": {
+                "nec_a_for_b": nec_a_for_b,
+                "suf_a_for_b": suf_a_for_b,
+                "nec_b_for_a": nec_b_for_a,
+                "suf_b_for_a": suf_b_for_a,
+            },
+            "counterfactual_absence_shift": {
+                "b_given_a_on_vs_off_z": cf_b_given_a,
+                "dir_a_to_b": cf_dir_a_to_b,
+                "a_given_b_on_vs_off_z": cf_a_given_b,
+                "dir_b_to_a": cf_dir_b_to_a,
+            },
+            "role_swap_asymmetric": role_swap_asym,
+            "protocol_sig_8d": sig8,
+        }
+
     def perceive_and_learn_continuous_stream(
         self,
         frames: np.ndarray,
@@ -3398,42 +3679,231 @@ class CUDAContinuousFieldPrism:
         opp = OpponentChromaticSpectrumManifold.srgb_to_opponent_rotor(fr_np)
         lab_np = np.stack([opp["L"], opp["a"], opp["b"]], axis=-1).astype(np.float32)  # [T, H, W, 3]
 
-        # Downsample cleanly to continuous relational grid (h=18, w=32 -> 576 coupled cells)
-        h_g, w_g = 18, 32
+        ch_names = ("R", "G", "B", "L", "a", "b")
+        scales_spec = (("S_macro", 6, 8), ("S_meso", 12, 16), ("S_micro", 24, 32))
+        sig_r = float(2.0 / max(math.sqrt(max(4, T - 1)), 1.0))
+        t_split = max(3, int((T - 1) * 0.6))
+
+        def _safe_corr(x_v: np.ndarray, y_v: np.ndarray) -> float:
+            x0 = x_v - x_v.mean()
+            y0 = y_v - y_v.mean()
+            den = float(np.linalg.norm(x0) * np.linalg.norm(y0))
+            return round(float(np.dot(x0, y0) / den), 4) if den > 1e-8 else 0.0
+
+        def _local_corr_map(a_t: "torch.Tensor", b_t: "torch.Tensor") -> np.ndarray:
+            ma = F.avg_pool2d(a_t, 3, stride=1, padding=1)
+            mb = F.avg_pool2d(b_t, 3, stride=1, padding=1)
+            va = (F.avg_pool2d(a_t * a_t, 3, stride=1, padding=1) - ma * ma).clamp(min=0.0)
+            vb = (F.avg_pool2d(b_t * b_t, 3, stride=1, padding=1) - mb * mb).clamp(min=0.0)
+            cv_ab = F.avg_pool2d(a_t * b_t, 3, stride=1, padding=1) - ma * mb
+            denom = torch.sqrt(va * vb).clamp(min=1e-6)
+            return torch.clamp(cv_ab / denom, -1.0, 1.0)[0, 0].detach().cpu().numpy()
+
+        # Load persistent per-scale W_dyn (backward-compatible with legacy single W_dyn)
+        prior_seen = 0
+        W_by_scale: Dict[str, "torch.Tensor"] = {sk: torch.zeros((9, 6), device=self.device, dtype=torch.float32) for sk, _, _ in scales_spec}
+        rgb_cov_ema = np.eye(3, dtype=np.float32)
+        if state_path is not None and Path(state_path).exists():
+            try:
+                ck = torch.load(str(state_path), map_location=self.device, weights_only=True)
+                if isinstance(ck, dict):
+                    prior_seen = int(ck.get("samples_seen", 0))
+                    if isinstance(ck.get("W_dyn_by_scale"), dict):
+                        for sk, _, _ in scales_spec:
+                            ws_t = ck["W_dyn_by_scale"].get(sk)
+                            if ws_t is not None and tuple(ws_t.shape) == (9, 6):
+                                W_by_scale[sk] = ws_t.to(self.device, dtype=torch.float32).clone()
+                    elif "W_dyn" in ck and tuple(ck["W_dyn"].shape) == (9, 6):
+                        base_w = ck["W_dyn"].to(self.device, dtype=torch.float32).clone()
+                        for sk, _, _ in scales_spec:
+                            W_by_scale[sk] = base_w.clone()
+                    if "rgb_cov_ema" in ck:
+                        rgb_cov_ema = np.asarray(ck["rgb_cov_ema"], dtype=np.float32)
+            except Exception:
+                pass
+
+        scale_profiles: Dict[str, Dict[str, Any]] = {}
+        W_final_by_scale: Dict[str, "torch.Tensor"] = {}
+        meso_cache: Dict[str, Any] = {}
+        micro_rb_map_np: Optional[np.ndarray] = None
+        any_scale_updated = False
+        tension_held_scales: List[str] = []
+
         with torch.no_grad():
             rgb_t = torch.from_numpy(fr_np).to(self.device).permute(0, 3, 1, 2)  # [T, 3, H, W]
             lab_t = torch.from_numpy(lab_np).to(self.device).permute(0, 3, 1, 2)  # [T, 3, H, W]
-            rgb_g = F.adaptive_avg_pool2d(rgb_t, (h_g, w_g))  # [T, 3, h, w]
-            lab_g = F.adaptive_avg_pool2d(lab_t, (h_g, w_g))  # [T, 3, h, w]
-            lum_g = lab_g[:, 0:1]  # [T, 1, h, w]
 
-            # GPU optical flow between consecutive stream steps t -> t+1
-            vx_list = []
-            vy_list = []
-            for t_i in range(T - 1):
-                vx_i, vy_i = self._lk_scale(lum_g[t_i:t_i + 1], lum_g[t_i + 1:t_i + 2], ksize=5)
-                vx_list.append(vx_i[0])
-                vy_list.append(vy_i[0])
-            vx_t = torch.stack(vx_list, dim=0)  # [T-1, 1, h, w]
-            vy_t = torch.stack(vy_list, dim=0)  # [T-1, 1, h, w]
+            # === 1. MULTI-RESOLUTION 3-SCALE NESTED OBSERVATION (S_macro / S_meso / S_micro) ===
+            for sk, hs, ws in scales_spec:
+                rgb_s = F.adaptive_avg_pool2d(rgb_t, (hs, ws))
+                lab_s = F.adaptive_avg_pool2d(lab_t, (hs, ws))
+                lum_s = lab_s[:, 0:1]
 
-            # Raw 6-channel state s(t) = [R, G, B, L*, a*, b*] and delta ds(t) = s(t+1) - s(t)
-            s_t = torch.cat([rgb_g, lab_g], dim=1)  # [T, 6, h, w]
-            ds_t = s_t[1:] - s_t[:-1]  # [T-1, 6, h, w]
+                vx_l, vy_l = [], []
+                for t_i in range(T - 1):
+                    vxi, vyi = self._lk_scale(lum_s[t_i:t_i + 1], lum_s[t_i + 1:t_i + 2], ksize=3 if hs <= 8 else 5)
+                    vx_l.append(vxi[0])
+                    vy_l.append(vyi[0])
+                vx_s = torch.stack(vx_l, dim=0)
+                vy_s = torch.stack(vy_l, dim=0)
+                s_s = torch.cat([rgb_s, lab_s], dim=1)  # [T, 6, hs, ws]
+                ds_s = s_s[1:] - s_s[:-1]                # [T-1, 6, hs, ws]
 
-            # === 1. SPATIOTEMPORAL 4-NEIGHBOR CO-VARIATION & TORN BOUNDARIES ===
-            # Temporal fate vector per cell: [dL*, da*, db*, vx, vy] over all steps T-1
-            fate = torch.cat([ds_t[:, 3:6], vx_t * 0.2, vy_t * 0.2], dim=1)  # [T-1, 5, h, w]
-            fate_flat = fate.reshape(T - 1, 5, h_g, w_g).permute(2, 3, 0, 1).reshape(h_g, w_g, -1)  # [h, w, (T-1)*5]
+                ds_s_np = ds_s.detach().cpu().numpy()
+                g_dRGB = ds_s_np[:, 0:3].mean(axis=(2, 3))
+                t_rgb_corr = {
+                    "R_B": _safe_corr(g_dRGB[:, 0], g_dRGB[:, 2]),
+                    "R_G": _safe_corr(g_dRGB[:, 0], g_dRGB[:, 1]),
+                    "G_B": _safe_corr(g_dRGB[:, 1], g_dRGB[:, 2]),
+                }
+                R_m = rgb_s[:, 0:1].mean(dim=0, keepdim=True)
+                G_m = rgb_s[:, 1:2].mean(dim=0, keepdim=True)
+                B_m = rgb_s[:, 2:3].mean(dim=0, keepdim=True)
+                rb_map = _local_corr_map(R_m, B_m)
+                rg_map = _local_corr_map(R_m, G_m)
+                gb_map = _local_corr_map(G_m, B_m)
+                motion_mag = float(torch.sqrt(vx_s * vx_s + vy_s * vy_s).mean().item())
+
+                # Per-scale online predictive delta step (NO single global scalar RMSE gate!)
+                ones_s = torch.ones((T - 1, 1, hs, ws), device=self.device, dtype=s_s.dtype)
+                X_s = torch.cat([s_s[:-1], vx_s, vy_s, ones_s], dim=1).permute(0, 2, 3, 1).reshape(T - 1, hs * ws, 9)
+                Y_s = ds_s.permute(0, 2, 3, 1).reshape(T - 1, hs * ws, 6)
+                X_te, Y_te = X_s[t_split:], Y_s[t_split:]
+
+                W_prev = W_by_scale[sk]
+                err_static_t = Y_te
+                err_before_t = Y_te - torch.matmul(X_te, W_prev)
+                W_work = W_prev.clone()
+                for t_i in range(t_split):
+                    xt, yt = X_s[t_i], Y_s[t_i]
+                    err_i = yt - torch.matmul(xt, W_work)
+                    norm_x = float(torch.mean(torch.sum(xt * xt, dim=-1)).item()) + ridge
+                    W_work = (1.0 - 0.01) * W_work + (float(lr) / norm_x) * (torch.matmul(xt.T, err_i) / float(xt.shape[0]))
+                err_after_t = Y_te - torch.matmul(X_te, W_work)
+
+                static_ch = torch.sqrt(torch.mean(err_static_t * err_static_t, dim=(0, 1))).detach().cpu().numpy()
+                before_ch = torch.sqrt(torch.mean(err_before_t * err_before_t, dim=(0, 1))).detach().cpu().numpy()
+                after_ch = torch.sqrt(torch.mean(err_after_t * err_after_t, dim=(0, 1))).detach().cpu().numpy()
+
+                ch_states: Dict[str, str] = {}
+                converged_chs: List[str] = []
+                diverged_chs: List[str] = []
+                for ci, cn in enumerate(ch_names):
+                    b_v, a_v = float(before_ch[ci]), float(after_ch[ci])
+                    if a_v < b_v - 1e-5:
+                        ch_states[cn] = "converged"
+                        converged_chs.append(cn)
+                    elif a_v > b_v + 1e-5:
+                        ch_states[cn] = "diverged_tension"
+                        diverged_chs.append(cn)
+                    else:
+                        ch_states[cn] = "held_invariant"
+
+                # Locate exact spatial coordinate (u_norm, v_norm) & channel of peak divergence!
+                abs_err_grid = torch.abs(err_after_t).mean(dim=0).reshape(hs, ws, 6)  # [hs, ws, 6]
+                flat_idx = int(torch.argmax(abs_err_grid).item())
+                py_i = flat_idx // (ws * 6)
+                rem = flat_idx % (ws * 6)
+                px_i = rem // 6
+                pc_i = rem % 6
+                peak_div_val = float(abs_err_grid[py_i, px_i, pc_i].item())
+
+                fin_ok = bool(torch.isfinite(W_work).all().item())
+                all_ch_regressed = fin_ok and len(converged_chs) == 0 and len(diverged_chs) == len(ch_names)
+                if fin_ok and not all_ch_regressed:
+                    W_final_by_scale[sk] = W_work
+                    any_scale_updated = True
+                else:
+                    W_final_by_scale[sk] = W_prev
+                    tension_held_scales.append(sk)
+
+                scale_profiles[sk] = {
+                    "grid_hw": [hs, ws],
+                    "temporal_rgb_corr": t_rgb_corr,
+                    "spatial_rb_mean_corr": round(float(rb_map.mean()), 4),
+                    "spatial_rg_mean_corr": round(float(rg_map.mean()), 4),
+                    "spatial_gb_mean_corr": round(float(gb_map.mean()), 4),
+                    "spatial_rb_linked_area_pct": round(100.0 * float((rb_map >= 0.5).mean()), 2),
+                    "spatial_rb_separated_area_pct": round(100.0 * float((rb_map <= -0.2).mean()), 2),
+                    "mean_motion_mag_px": round(motion_mag, 5),
+                    "static_by_channel": {ch_names[i]: round(float(static_ch[i]), 6) for i in range(6)},
+                    "before_by_channel": {ch_names[i]: round(float(before_ch[i]), 6) for i in range(6)},
+                    "after_by_channel": {ch_names[i]: round(float(after_ch[i]), 6) for i in range(6)},
+                    "channel_states": ch_states,
+                    "converged_channels": converged_chs,
+                    "diverged_channels": diverged_chs,
+                    "peak_divergence_coord": {
+                        "u_norm": round((px_i + 0.5) / float(ws), 3),
+                        "v_norm": round((py_i + 0.5) / float(hs), 3),
+                        "channel": ch_names[pc_i],
+                        "magnitude": round(peak_div_val, 6),
+                    },
+                    "scale_state_action": "tension_held_prior_kept" if (not fin_ok or all_ch_regressed) else "updated_with_residuals_preserved",
+                }
+
+                if sk == "S_meso":
+                    meso_cache = {
+                        "hs": hs, "ws": ws, "rgb_s": rgb_s, "lab_s": lab_s,
+                        "vx_s": vx_s, "vy_s": vy_s, "ds_s": ds_s,
+                        "rb_map": rb_map, "rg_map": rg_map, "gb_map": gb_map,
+                        "global_dRGB": g_dRGB,
+                    }
+                elif sk == "S_micro":
+                    micro_rb_map_np = rb_map
+
+            # Update persistent RGB co-variation EMA from S_meso raw temporal differences
+            g_dRGB_m = meso_cache["global_dRGB"]
+            cur_cov = np.cov(g_dRGB_m.T).astype(np.float32) if g_dRGB_m.shape[0] >= 3 else np.zeros((3, 3), dtype=np.float32)
+            if np.isfinite(cur_cov).all():
+                rgb_cov_ema = 0.85 * rgb_cov_ema + 0.15 * cur_cov if prior_seen > 0 else cur_cov
+
+            if persist_state and state_path is not None:
+                sp = Path(state_path)
+                sp.parent.mkdir(parents=True, exist_ok=True)
+                torch.save(
+                    {
+                        "W_dyn_by_scale": {k: v.detach().cpu() for k, v in W_final_by_scale.items()},
+                        "rgb_cov_ema": torch.from_numpy(rgb_cov_ema),
+                        "samples_seen": prior_seen + (int(t_split) if any_scale_updated else 0),
+                    },
+                    str(sp),
+                )
+
+            # === 2. CROSS-SCALE DIVERGENCE AS 1ST-CLASS DATA (§12.4) ===
+            cross_scale_divergences: List[Dict[str, Any]] = []
+            for sa, sb in (("S_macro", "S_meso"), ("S_meso", "S_micro"), ("S_macro", "S_micro")):
+                pa, pb = scale_profiles[sa], scale_profiles[sb]
+                rb_t_diff = abs(float(pa["temporal_rgb_corr"]["R_B"]) - float(pb["temporal_rgb_corr"]["R_B"]))
+                rb_s_diff = abs(float(pa["spatial_rb_mean_corr"]) - float(pb["spatial_rb_mean_corr"]))
+                mot_diff = abs(float(pa["mean_motion_mag_px"]) - float(pb["mean_motion_mag_px"]))
+                if rb_t_diff >= 0.12 or rb_s_diff >= 0.12:
+                    cross_scale_divergences.append({
+                        "scale_pair": [sa, sb],
+                        "axis": "chromatic_rb_coupling",
+                        "temporal_rb_a": pa["temporal_rgb_corr"]["R_B"],
+                        "temporal_rb_b": pb["temporal_rgb_corr"]["R_B"],
+                        "spatial_rb_a": pa["spatial_rb_mean_corr"],
+                        "spatial_rb_b": pb["spatial_rb_mean_corr"],
+                    })
+                if mot_diff >= 0.005:
+                    cross_scale_divergences.append({
+                        "scale_pair": [sa, sb],
+                        "axis": "motion_magnitude",
+                        "motion_a": pa["mean_motion_mag_px"],
+                        "motion_b": pb["mean_motion_mag_px"],
+                    })
+
+            # === 3. EMERGENT OBJECTS & TORN BOUNDARIES ON S_meso (+ micro cross-read!) ===
+            h_g, w_g = meso_cache["hs"], meso_cache["ws"]
+            rgb_g, lab_g = meso_cache["rgb_s"], meso_cache["lab_s"]
+            vx_t, vy_t, ds_t = meso_cache["vx_s"], meso_cache["vy_s"], meso_cache["ds_s"]
+            fate = torch.cat([ds_t[:, 3:6], vx_t * 0.2, vy_t * 0.2], dim=1)
+            fate_flat = fate.reshape(T - 1, 5, h_g, w_g).permute(2, 3, 0, 1).reshape(h_g, w_g, -1)
             fate_c = fate_flat - fate_flat.mean(dim=-1, keepdim=True)
-            fate_n = torch.linalg.norm(fate_c, dim=-1, keepdim=True).clamp(min=1e-6)
-            fate_u = fate_c / fate_n
+            fate_u = fate_c / torch.linalg.norm(fate_c, dim=-1, keepdim=True).clamp(min=1e-6)
 
-            # Static mean chromatic/luminance appearance for boundary step contrast
-            app_m = lab_g.mean(dim=0).permute(1, 2, 0)  # [h, w, 3]
-            vel_m = torch.cat([vx_t.mean(dim=0), vy_t.mean(dim=0)], dim=0).permute(1, 2, 0)  # [h, w, 2]
-
-            # Vectorized horizontal (p, right) and vertical (p, down) neighbor affinities
+            app_m = lab_g.mean(dim=0).permute(1, 2, 0)
+            vel_m = torch.cat([vx_t.mean(dim=0), vy_t.mean(dim=0)], dim=0).permute(1, 2, 0)
             h_corr = (fate_u[:, :-1] * fate_u[:, 1:]).sum(dim=-1)
             v_corr = (fate_u[:-1, :] * fate_u[1:, :]).sum(dim=-1)
             h_app_d = torch.linalg.norm(app_m[:, :-1] - app_m[:, 1:], dim=-1)
@@ -3446,112 +3916,19 @@ class CUDAContinuousFieldPrism:
             aff_h = 0.45 * torch.clamp(h_corr, -1.0, 1.0) + 0.35 * torch.exp(-h_app_d / med_app) + 0.20 * torch.exp(-h_vel_d / med_vel)
             aff_v = 0.45 * torch.clamp(v_corr, -1.0, 1.0) + 0.35 * torch.exp(-v_app_d / med_app) + 0.20 * torch.exp(-v_vel_d / med_vel)
 
-            all_aff = torch.cat([aff_h.reshape(-1), aff_v.reshape(-1)])
-            aff_thr = float(all_aff.median().item())
+            aff_thr = float(torch.cat([aff_h.reshape(-1), aff_v.reshape(-1)]).median().item())
             aff_h_np = aff_h.detach().cpu().numpy()
             aff_v_np = aff_v.detach().cpu().numpy()
-
-            # === 2. EMERGENT LOCAL R↔B SPATIAL LINKAGE VS SEPARATION FIELD ===
-            # In every 3x3 neighborhood across the frame, measure corr(R, B) directly from pixels!
-            R_m = rgb_g[:, 0:1].mean(dim=0, keepdim=True)  # [1, 1, h, w]
-            B_m = rgb_g[:, 2:3].mean(dim=0, keepdim=True)  # [1, 1, h, w]
-            G_m = rgb_g[:, 1:2].mean(dim=0, keepdim=True)  # [1, 1, h, w]
-            def _local_corr_map(a_t: "torch.Tensor", b_t: "torch.Tensor") -> np.ndarray:
-                ma = F.avg_pool2d(a_t, 3, stride=1, padding=1)
-                mb = F.avg_pool2d(b_t, 3, stride=1, padding=1)
-                va = (F.avg_pool2d(a_t * a_t, 3, stride=1, padding=1) - ma * ma).clamp(min=0.0)
-                vb = (F.avg_pool2d(b_t * b_t, 3, stride=1, padding=1) - mb * mb).clamp(min=0.0)
-                cv_ab = F.avg_pool2d(a_t * b_t, 3, stride=1, padding=1) - ma * mb
-                denom = torch.sqrt(va * vb).clamp(min=1e-6)
-                return torch.clamp(cv_ab / denom, -1.0, 1.0)[0, 0].detach().cpu().numpy()
-
-            rb_spatial_corr_map = _local_corr_map(R_m, B_m)
-            rg_spatial_corr_map = _local_corr_map(R_m, G_m)
-            gb_spatial_corr_map = _local_corr_map(G_m, B_m)
-            sig_r = float(2.0 / max(math.sqrt(max(4, T - 1)), 1.0))
-
-            # Global temporal R↔G↔B co-variation across the whole scene
-            rgb_t_np = rgb_g.detach().cpu().numpy()  # [T, 3, h, w]
-            ds_np = ds_t.detach().cpu().numpy()      # [T-1, 6, h, w]
+            ds_np = ds_t.detach().cpu().numpy()
             lab_m_np = lab_g.mean(dim=0).permute(1, 2, 0).detach().cpu().numpy()
             rgb_m_np = rgb_g.mean(dim=0).permute(1, 2, 0).detach().cpu().numpy()
             vx_m_np = vx_t.mean(dim=0)[0].detach().cpu().numpy()
             vy_m_np = vy_t.mean(dim=0)[0].detach().cpu().numpy()
 
-            def _safe_corr(x_v: np.ndarray, y_v: np.ndarray) -> float:
-                x0 = x_v - x_v.mean()
-                y0 = y_v - y_v.mean()
-                den = float(np.linalg.norm(x0) * np.linalg.norm(y0))
-                return round(float(np.dot(x0, y0) / den), 4) if den > 1e-8 else 0.0
-
-            global_dRGB = ds_np[:, 0:3].mean(axis=(2, 3))  # [T-1, 3]
-            global_temporal_rgb_corr = {
-                "R_B": _safe_corr(global_dRGB[:, 0], global_dRGB[:, 2]),
-                "R_G": _safe_corr(global_dRGB[:, 0], global_dRGB[:, 1]),
-                "G_B": _safe_corr(global_dRGB[:, 1], global_dRGB[:, 2]),
-            }
-
-            # === 3. ONLINE PREDICTIVE-ERROR LEARNING (persistent W_dyn on GPU!) ===
-            # Features x(t) = [R, G, B, L*, a*, b*, vx, vy, 1.0] (D=9) -> target ds(t) (O=6)
-            ones_t = torch.ones((T - 1, 1, h_g, w_g), device=self.device, dtype=s_t.dtype)
-            X_all = torch.cat([s_t[:-1], vx_t, vy_t, ones_t], dim=1)  # [T-1, 9, h, w]
-            X_seq = X_all.permute(0, 2, 3, 1).reshape(T - 1, h_g * w_g, 9)
-            Y_seq = ds_t.permute(0, 2, 3, 1).reshape(T - 1, h_g * w_g, 6)
-
-            t_split = max(3, int((T - 1) * 0.6))
-            X_test = X_seq[t_split:]
-            Y_test = Y_seq[t_split:]
-
-            rmse_static = float(torch.sqrt(torch.mean(Y_test * Y_test)).item())
-            prior_seen = 0
-            W_dyn = torch.zeros((9, 6), device=self.device, dtype=torch.float32)
-            rgb_cov_ema = np.eye(3, dtype=np.float32)
-            if state_path is not None and Path(state_path).exists():
-                try:
-                    ck = torch.load(str(state_path), map_location=self.device, weights_only=True)
-                    if isinstance(ck, dict) and "W_dyn" in ck and tuple(ck["W_dyn"].shape) == (9, 6):
-                        W_dyn = ck["W_dyn"].to(self.device, dtype=torch.float32).clone()
-                        prior_seen = int(ck.get("samples_seen", 0))
-                    if isinstance(ck, dict) and "rgb_cov_ema" in ck:
-                        rgb_cov_ema = np.asarray(ck["rgb_cov_ema"], dtype=np.float32)
-                except Exception:
-                    pass
-
-            rmse_before_online = float(torch.sqrt(torch.mean((Y_test - torch.matmul(X_test, W_dyn)) ** 2)).item())
-            W_work = W_dyn.clone()
-            # Sequential online delta/Hebbian update over past [0..t_split) ONLY (no future peeking!)
-            for t_i in range(t_split):
-                xt = X_seq[t_i]  # [M, 9]
-                yt = Y_seq[t_i]  # [M, 6]
-                err = yt - torch.matmul(xt, W_work)  # [M, 6]
-                # Normalized damped delta step per frame (bounded, stable online plasticity)
-                norm_x = float(torch.mean(torch.sum(xt * xt, dim=-1)).item()) + ridge
-                grad_step = torch.matmul(xt.T, err) / float(xt.shape[0])
-                W_work = (1.0 - 0.01) * W_work + (float(lr) / norm_x) * grad_step
-
-            rmse_after_online = float(torch.sqrt(torch.mean((Y_test - torch.matmul(X_test, W_work)) ** 2)).item())
-            finite_ok = bool(torch.isfinite(W_work).all().item())
-            accepted_update = bool(finite_ok and rmse_after_online <= rmse_before_online + 1e-6)
-            W_final = W_work if accepted_update else W_dyn
-
-            # Update persistent RGB co-variation EMA from raw temporal differences
-            cur_cov = np.cov(global_dRGB.T).astype(np.float32) if global_dRGB.shape[0] >= 3 else np.zeros((3, 3), dtype=np.float32)
-            if np.isfinite(cur_cov).all():
-                rgb_cov_ema = 0.85 * rgb_cov_ema + 0.15 * cur_cov if prior_seen > 0 else cur_cov
-
-            if persist_state and state_path is not None and finite_ok:
-                sp = Path(state_path)
-                sp.parent.mkdir(parents=True, exist_ok=True)
-                torch.save(
-                    {
-                        "W_dyn": W_final.detach().cpu(),
-                        "rgb_cov_ema": torch.from_numpy(rgb_cov_ema),
-                        "samples_seen": prior_seen + (int(t_split) if accepted_update else 0),
-                        "last_rmse_static": rmse_static,
-                        "last_rmse_after": rmse_after_online,
-                    },
-                    str(sp),
-                )
+            rb_spatial_corr_map = meso_cache["rb_map"]
+            rg_spatial_corr_map = meso_cache["rg_map"]
+            gb_spatial_corr_map = meso_cache["gb_map"]
+            global_temporal_rgb_corr = scale_profiles["S_meso"]["temporal_rgb_corr"]
 
         # === 4. EXTRACT EMERGENT OBJECTS & ADJACENT BOUNDARY CHROMATIC SPLITS ===
         parent = list(range(h_g * w_g))
@@ -3576,22 +3953,20 @@ class CUDAContinuousFieldPrism:
         clusters: Dict[int, List[Tuple[int, int]]] = {}
         for y in range(h_g):
             for x in range(w_g):
-                r = _find(y * w_g + x)
-                clusters.setdefault(r, []).append((y, x))
+                clusters.setdefault(_find(y * w_g + x), []).append((y, x))
 
-        # Keep largest coherent emergent regions (min 6 cells ~1% of field)
-        sorted_c = sorted([(r, pts) for r, pts in clusters.items() if len(pts) >= 6], key=lambda kv: -len(kv[1]))[:8]
+        # Keep coherent regions (min 3 cells on 12x16 ~1.5% of field)
+        sorted_c = sorted([(r, pts) for r, pts in clusters.items() if len(pts) >= 3], key=lambda kv: -len(kv[1]))[:8]
         obj_map = np.full((h_g, w_g), -1, dtype=np.int32)
         objects: List[Dict[str, Any]] = []
         obj_motion_env: List[np.ndarray] = []
-        obj_dRGB_env: List[np.ndarray] = []
 
         for idx_o, (_, pts) in enumerate(sorted_c):
             ys = np.array([p[0] for p in pts], dtype=np.int32)
             xs = np.array([p[1] for p in pts], dtype=np.int32)
             obj_map[ys, xs] = idx_o
-            o_dRGB = ds_np[:, 0:3, ys, xs].mean(axis=2)  # [T-1, 3]
-            o_dmag = np.linalg.norm(ds_np[:, 3:6, ys, xs], axis=1).mean(axis=1)  # [T-1]
+            o_dRGB = ds_np[:, 0:3, ys, xs].mean(axis=2)
+            o_dmag = np.linalg.norm(ds_np[:, 3:6, ys, xs], axis=1).mean(axis=1)
             r_rb_t = _safe_corr(o_dRGB[:, 0], o_dRGB[:, 2])
             r_rg_t = _safe_corr(o_dRGB[:, 0], o_dRGB[:, 1])
             r_gb_t = _safe_corr(o_dRGB[:, 1], o_dRGB[:, 2])
@@ -3599,22 +3974,36 @@ class CUDAContinuousFieldPrism:
                 "coupled_together" if r_rb_t >= sig_r
                 else ("opposed_divergent" if r_rb_t <= -sig_r else "independent_or_static")
             )
+            bb = [round(float(xs.min()) / w_g, 3), round(float(ys.min()) / h_g, 3), round(float(xs.max() + 1) / w_g, 3), round(float(ys.max() + 1) / h_g, 3)]
+            # Cross-scale check: sample overlapping S_micro R↔B spatial correlation inside this object!
+            micro_rb_val = None
+            micro_div_flag = False
+            if micro_rb_map_np is not None:
+                mh, mw = micro_rb_map_np.shape
+                mx0, my0 = int(bb[0] * mw), int(bb[1] * mh)
+                mx1, my1 = max(mx0 + 1, int(bb[2] * mw)), max(my0 + 1, int(bb[3] * mh))
+                sub_m = micro_rb_map_np[my0:my1, mx0:mx1]
+                if sub_m.size > 0:
+                    micro_rb_val = round(float(sub_m.mean()), 4)
+                    micro_div_flag = bool(abs(r_rb_t - micro_rb_val) >= 0.35)
             objects.append({
-                "obj_id": f"O{idx_o}",
+                "obj_id": f"R{idx_o:02d}",
                 "cells": len(pts),
                 "area_pct": round(100.0 * len(pts) / float(h_g * w_g), 2),
-                "bbox_uv": [round(float(xs.min()) / w_g, 3), round(float(ys.min()) / h_g, 3), round(float(xs.max() + 1) / w_g, 3), round(float(ys.max() + 1) / h_g, 3)],
+                "bbox_uv": bb,
+                "centroid_uv": [round(float(xs.mean() + 0.5) / w_g, 3), round(float(ys.mean() + 0.5) / h_g, 3)],
                 "mean_rgb": [round(float(v), 4) for v in rgb_m_np[ys, xs].mean(axis=0)],
                 "mean_lab": [round(float(v), 4) for v in lab_m_np[ys, xs].mean(axis=0)],
                 "mean_flow_xy": [round(float(vx_m_np[ys, xs].mean()), 4), round(float(vy_m_np[ys, xs].mean()), 4)],
                 "temporal_change_energy": round(float(o_dmag.mean()), 5),
                 "temporal_rgb_corr": {"R_B": r_rb_t, "R_G": r_rg_t, "G_B": r_gb_t},
                 "rb_temporal_regime": rb_regime,
+                "micro_spatial_rb_corr": micro_rb_val,
+                "meso_vs_micro_rb_diverged": micro_div_flag,
             })
             obj_motion_env.append(o_dmag)
-            obj_dRGB_env.append(o_dRGB)
 
-        # Adjacent emergent object boundaries -> luminance-only (R&B move same) vs chromatic split (R&B diverge)!
+        # Adjacent emergent object boundaries -> luminance-only vs chromatic split!
         adj_pairs = set()
         for y in range(h_g):
             for x in range(w_g):
@@ -3622,21 +4011,16 @@ class CUDAContinuousFieldPrism:
                 if oi < 0:
                     continue
                 if x + 1 < w_g and obj_map[y, x + 1] >= 0 and int(obj_map[y, x + 1]) != oi:
-                    a, b = sorted((oi, int(obj_map[y, x + 1])))
-                    adj_pairs.add((a, b))
+                    adj_pairs.add(tuple(sorted((oi, int(obj_map[y, x + 1])))))
                 if y + 1 < h_g and obj_map[y + 1, x] >= 0 and int(obj_map[y + 1, x]) != oi:
-                    a, b = sorted((oi, int(obj_map[y + 1, x])))
-                    adj_pairs.add((a, b))
+                    adj_pairs.add(tuple(sorted((oi, int(obj_map[y + 1, x])))))
 
         boundaries: List[Dict[str, Any]] = []
         for oi, oj in sorted(adj_pairs)[:12]:
             d_rgb = np.array(objects[oi]["mean_rgb"]) - np.array(objects[oj]["mean_rgb"])
             d_r, d_g, d_b = float(d_rgb[0]), float(d_rgb[1]), float(d_rgb[2])
             t_corr_oi_oj = _safe_corr(obj_motion_env[oi], obj_motion_env[oj])
-            if d_r * d_b < 0.0 or abs(d_r - d_b) > abs(d_r + d_b) * 0.5:
-                b_kind = "chromatic_rb_separated_boundary"
-            else:
-                b_kind = "luminance_or_shared_rb_boundary"
+            b_kind = "chromatic_rb_separated_boundary" if (d_r * d_b < 0.0 or abs(d_r - d_b) > abs(d_r + d_b) * 0.5) else "luminance_or_shared_rb_boundary"
             boundaries.append({
                 "pair": [objects[oi]["obj_id"], objects[oj]["obj_id"]],
                 "boundary_kind": b_kind,
@@ -3646,24 +4030,21 @@ class CUDAContinuousFieldPrism:
 
         # === 5. CROSS-MODAL AUDIO BAND <-> EMERGENT OBJECT CO-VARIATION BINDING ===
         audio_bindings: List[Dict[str, Any]] = []
+        d_aud_mat: Optional[np.ndarray] = None
         if audio_bands is not None:
             ab = np.asarray(audio_bands, dtype=np.float32)
             if ab.ndim == 2 and ab.shape[0] >= 4:
                 n_sync = min(ab.shape[0], T - 1)
-                d_aud = np.diff(ab[:n_sync], axis=0) if n_sync >= 3 else ab[:n_sync]
+                d_aud_mat = np.diff(ab[:n_sync], axis=0) if n_sync >= 3 else ab[:n_sync]
                 for oi in range(len(objects)):
-                    o_sig = obj_motion_env[oi][: d_aud.shape[0]]
-                    if d_aud.shape[0] < 3 or o_sig.size != d_aud.shape[0]:
+                    o_sig = obj_motion_env[oi][: d_aud_mat.shape[0]]
+                    if d_aud_mat.shape[0] < 3 or o_sig.size != d_aud_mat.shape[0]:
                         continue
-                    best_b = -1
-                    best_abs = 0.0
-                    best_r = 0.0
-                    for b_i in range(d_aud.shape[1]):
-                        rv = _safe_corr(o_sig, d_aud[:, b_i])
+                    best_b, best_abs, best_r = -1, 0.0, 0.0
+                    for b_i in range(d_aud_mat.shape[1]):
+                        rv = _safe_corr(o_sig, d_aud_mat[:, b_i])
                         if abs(rv) > best_abs:
-                            best_abs = abs(rv)
-                            best_r = rv
-                            best_b = b_i
+                            best_abs, best_r, best_b = abs(rv), rv, b_i
                     if best_b >= 0 and best_abs >= sig_r:
                         audio_bindings.append({
                             "obj_id": objects[oi]["obj_id"],
@@ -3672,38 +4053,117 @@ class CUDAContinuousFieldPrism:
                             "binding": "coupled_with_audio_band",
                         })
 
-        rb_linked_pct = round(100.0 * float((rb_spatial_corr_map >= 0.5).mean()), 2)
-        rb_sep_pct = round(100.0 * float((rb_spatial_corr_map <= -0.2).mean()), 2)
+        # === 6. TIME-ORDERED UNIT-TYPED INTERACTION PROTOCOL DISCOVERY (shared unified analyzer!) ===
+        def _analyze_protocol(
+            a_name: str, b_name: str, pair_kind: str, a_s: np.ndarray, b_s: np.ndarray,
+            unit_a: str, unit_b: str, dim_a: str, dim_b: str,
+            spatial_dist_uv: Optional[float] = None, area_a_uv2: Optional[float] = None, area_b_uv2: Optional[float] = None,
+        ) -> Optional[Dict[str, Any]]:
+            return self.analyze_interaction_protocol(
+                a_name, b_name, pair_kind, a_s, b_s,
+                sig_r=sig_r, noise_std_floor=1e-5,
+                unit_a=unit_a, unit_b=unit_b, dim_a=dim_a, dim_b=dim_b,
+                time_unit="frame_step",
+                spatial_dist_uv=spatial_dist_uv, area_a_uv2=area_a_uv2, area_b_uv2=area_b_uv2,
+            )
+
+        # Vectorized temporal visual stroke-change curve across ALL T frames (for screen writing <-> speech!)
+        with torch.no_grad():
+            lum_full = 0.299 * rgb_t[:, 0:1] + 0.587 * rgb_t[:, 1:2] + 0.114 * rgb_t[:, 2:3]
+            loc_mu = F.avg_pool2d(lum_full, 5, stride=1, padding=2)
+            stroke_t = torch.abs(lum_full - loc_mu).mean(dim=(1, 2, 3)).detach().cpu().numpy()
+            d_stroke = np.diff(stroke_t)
+        g_dRGB_m = meso_cache["global_dRGB"]
+        discovered_protocols: List[Dict[str, Any]] = []
+        # 1) Chromatic channel interaction protocols (explicit unit: norm_rgb/frame)
+        for ca, cb, ia, ib in (("R", "B", 0, 2), ("R", "G", 0, 1), ("G", "B", 1, 2)):
+            pr = _analyze_protocol(
+                ca, cb, "chromatic_axis", g_dRGB_m[:, ia], g_dRGB_m[:, ib],
+                unit_a="norm_rgb/frame", unit_b="norm_rgb/frame", dim_a="chromatic_rate", dim_b="chromatic_rate",
+            )
+            if pr is not None:
+                discovered_protocols.append(pr)
+        # 2) Adjacent emergent object interaction protocols (explicit spatial distance & area in uv/uv2!)
+        obj_idx_map = {o["obj_id"]: i_o for i_o, o in enumerate(objects)}
+        for bd in boundaries[:8]:
+            ia = obj_idx_map.get(bd["pair"][0])
+            ib = obj_idx_map.get(bd["pair"][1])
+            if ia is not None and ib is not None:
+                oa, ob = objects[ia], objects[ib]
+                ca_uv, cb_uv = oa["centroid_uv"], ob["centroid_uv"]
+                d_uv = float(math.hypot(ca_uv[0] - cb_uv[0], ca_uv[1] - cb_uv[1]))
+                a_uv2 = float(oa["area_pct"]) / 100.0
+                b_uv2 = float(ob["area_pct"]) / 100.0
+                pr = _analyze_protocol(
+                    bd["pair"][0], bd["pair"][1], "object_pair", obj_motion_env[ia], obj_motion_env[ib],
+                    unit_a="lab_delta/frame", unit_b="lab_delta/frame", dim_a="spatial_region_change", dim_b="spatial_region_change",
+                    spatial_dist_uv=d_uv, area_a_uv2=a_uv2, area_b_uv2=b_uv2,
+                )
+                if pr is not None:
+                    discovered_protocols.append(pr)
+        # 3) Audio <-> Visual object & Audio <-> Screen-stroke interaction protocols (cross-unit explicit!)
+        if d_aud_mat is not None and d_aud_mat.shape[0] >= 8:
+            for ab_info in audio_bindings[:4]:
+                ia = obj_idx_map.get(ab_info["obj_id"])
+                bi = int(ab_info["bound_audio_band_idx"])
+                if ia is not None and 0 <= bi < d_aud_mat.shape[1]:
+                    oa = objects[ia]
+                    pr = _analyze_protocol(
+                        ab_info["obj_id"], f"aud_band_{bi}", "audio_visual", obj_motion_env[ia], d_aud_mat[:, bi],
+                        unit_a="lab_delta/frame", unit_b="log_mel_energy/frame", dim_a="spatial_region_change", dim_b="acoustic_energy_rate",
+                        area_a_uv2=float(oa["area_pct"]) / 100.0,
+                    )
+                    if pr is not None:
+                        discovered_protocols.append(pr)
+            # Best stroke <-> audio band interaction
+            best_spr = None
+            best_ss = 0.0
+            for bi in range(d_aud_mat.shape[1]):
+                pr = _analyze_protocol(
+                    "visual_stroke", f"aud_band_{bi}", "glyph_audio", d_stroke, d_aud_mat[:, bi],
+                    unit_a="lum_stroke_grad/frame", unit_b="log_mel_energy/frame", dim_a="stroke_density_rate", dim_b="acoustic_energy_rate",
+                )
+                if pr is not None:
+                    sc_p = abs(pr["r_peak"]) + max(pr["transfer_A_to_B"], pr["transfer_B_to_A"])
+                    if sc_p > best_ss:
+                        best_ss = sc_p
+                        best_spr = pr
+            if best_spr is not None:
+                discovered_protocols.append(best_spr)
+
         return {
             "status": "ok",
             "device": self.device,
             "frames_processed": int(T),
             "grid_hw": [h_g, w_g],
+            "scales_observed": [sk for sk, _, _ in scales_spec],
+            "scale_profiles": scale_profiles,
+            "cross_scale_divergences": cross_scale_divergences,
             "affinity_median_threshold": round(aff_thr, 4),
             "emergent_objects_count": len(objects),
             "emergent_objects": objects,
             "adjacent_boundaries": boundaries,
+            "discovered_protocols": discovered_protocols,
             "chromatic_field_coupling": {
                 "global_temporal_rgb_corr": global_temporal_rgb_corr,
                 "significance_corr_floor": round(sig_r, 4),
-                "spatial_rb_linked_area_pct": rb_linked_pct,
-                "spatial_rb_separated_area_pct": rb_sep_pct,
-                "spatial_rg_mean_corr": round(float(rg_spatial_corr_map.mean()), 4),
-                "spatial_gb_mean_corr": round(float(gb_spatial_corr_map.mean()), 4),
-                "spatial_rb_mean_corr": round(float(rb_spatial_corr_map.mean()), 4),
+                "spatial_rb_linked_area_pct": scale_profiles["S_meso"]["spatial_rb_linked_area_pct"],
+                "spatial_rb_separated_area_pct": scale_profiles["S_meso"]["spatial_rb_separated_area_pct"],
+                "spatial_rg_mean_corr": scale_profiles["S_meso"]["spatial_rg_mean_corr"],
+                "spatial_gb_mean_corr": scale_profiles["S_meso"]["spatial_gb_mean_corr"],
+                "spatial_rb_mean_corr": scale_profiles["S_meso"]["spatial_rb_mean_corr"],
             },
             "audio_visual_bindings": audio_bindings,
             "online_predictive_learning": {
+                "mode": "multi_scale_per_channel_residual_coordinates",
                 "train_steps": int(t_split),
                 "unseen_future_steps": int(T - 1 - t_split),
                 "prior_samples_seen": prior_seen,
-                "total_samples_seen": prior_seen + (int(t_split) if accepted_update else 0),
-                "unseen_rmse_static_no_learning": round(rmse_static, 6),
-                "unseen_rmse_before_this_video": round(rmse_before_online, 6),
-                "unseen_rmse_after_online_update": round(rmse_after_online, 6),
-                "gain_vs_static_pct": round(100.0 * (rmse_static - rmse_after_online) / max(rmse_static, 1e-8), 2),
-                "gain_vs_before_pct": round(100.0 * (rmse_before_online - rmse_after_online) / max(rmse_before_online, 1e-8), 2),
-                "update_accepted": accepted_update,
+                "total_samples_seen": prior_seen + (int(t_split) if any_scale_updated else 0),
+                "any_scale_updated": any_scale_updated,
+                "tension_held_scales": tension_held_scales,
+                "peak_divergence_by_scale": {sk: scale_profiles[sk]["peak_divergence_coord"] for sk, _, _ in scales_spec},
+                "channel_states_by_scale": {sk: scale_profiles[sk]["channel_states"] for sk, _, _ in scales_spec},
             },
         }
 
@@ -5618,6 +6078,38 @@ class DimensionalQuantity:
 
     def is_dimensionally_isomorphic(self, other: "DimensionalQuantity") -> bool:
         return self.dims == other.dims
+
+    @staticmethod
+    def _split_unit(unit_expr: str) -> Tuple[str, Optional[str]]:
+        s = str(unit_expr or "unit").strip()
+        if "/" in s:
+            num, den = s.split("/", 1)
+            return num.strip(), den.strip()
+        return s, None
+
+    @classmethod
+    def cancel_ratio_unit(cls, unit_num: str, unit_den: str) -> str:
+        """Exact algebraic unit cancellation for coupling ratios (ΔB/ΔA):
+        e.g. (norm_rgb/frame)/(norm_rgb/frame) -> norm_rgb/norm_rgb,
+             (lab_delta/frame)/(log_mel_energy/frame) -> lab_delta/log_mel_energy."""
+        n_num, n_den = cls._split_unit(unit_num)
+        d_num, d_den = cls._split_unit(unit_den)
+        if n_den and d_den and n_den == d_den:
+            return f"{n_num}/{d_num}"
+        if not n_den and not d_den:
+            return f"{n_num}/{d_num}"
+        return f"({unit_num})/({unit_den})"
+
+    @classmethod
+    def chain_units(cls, unit_b_per_a: str, unit_c_per_b: str) -> Tuple[bool, str]:
+        """Exact transitive dimensional chaining: (B/A) * (C/B) => (C/A) when intermediate B cancels!"""
+        ba_num, ba_den = cls._split_unit(unit_b_per_a)
+        cb_num, cb_den = cls._split_unit(unit_c_per_b)
+        if ba_num == cb_den:
+            return True, f"{cb_num}/{ba_den}"
+        if ba_den == cb_num:
+            return True, f"{ba_num}/{cb_den}"
+        return False, f"UNIT_CHAIN_CLASH:({unit_b_per_a})*({unit_c_per_b})"
 
     def to_dict(self) -> Dict[str, Any]:
         return {
