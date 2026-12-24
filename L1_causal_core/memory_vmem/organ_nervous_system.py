@@ -159,21 +159,36 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
                     (lid, min(5, idx), json.dumps(sp, ensure_ascii=False), now, min(5, idx), self.COMP_LONG_TERM_INV, self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED | self.BARRIER_DECAY_EXEMPT, 0, 3, now),
                 )
                 conn.execute(
-                    "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                    "VALUES (?,?,'charter_defines_layer',0.95,1,?,'structural_coupling','T3_long',0.0,1,?,?,0,'layer_charter')",
-                    (root_id, lid, now, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                    "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                    "VALUES (?,?,'charter_defines_layer',0.95,1,?,'structural_coupling','T3_long',0.0,1,?,?,0,'layer_charter','asymmetric_one_way','origin_existence',?,?,?)",
+                    (
+                        root_id, lid, now, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV,
+                        json.dumps({"relation_kind": "charter_defines_layer", "order_preserving": True}, ensure_ascii=False),
+                        json.dumps({"runtime_enforcement_partial": True}, ensure_ascii=False),
+                        json.dumps({"method": "ensure_layer_purpose_charter", "src_comp": self.COMP_LONG_TERM_INV, "dst_comp": self.COMP_LONG_TERM_INV}, ensure_ascii=False),
+                    ),
                 )
                 edges_wired += 1
                 if prev_id is not None:
                     conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,'supports_upper_layer',0.92,1,?,'structural_coupling','T3_long',0.0,1,?,?,0,'layer_charter')",
-                        (prev_id, lid, now, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                        "VALUES (?,?,'supports_upper_layer',0.92,1,?,'structural_coupling','T3_long',0.0,1,?,?,0,'layer_charter','asymmetric_bidirectional','origin_existence',?,?,?)",
+                        (
+                            prev_id, lid, now, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV,
+                            json.dumps({"relation_kind": "supports_upper_layer", "inverse_rel": "governs_lower_layer"}, ensure_ascii=False),
+                            json.dumps({"horizontal_interference_note": "bidirectional_layer_pair"}, ensure_ascii=False),
+                            json.dumps({"method": "ensure_layer_purpose_charter"}, ensure_ascii=False),
+                        ),
                     )
                     conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,'governs_lower_layer',0.92,1,?,'structural_coupling','T3_long',0.0,1,?,?,0,'layer_charter')",
-                        (lid, prev_id, now, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                        "VALUES (?,?,'governs_lower_layer',0.92,1,?,'structural_coupling','T3_long',0.0,1,?,?,0,'layer_charter','asymmetric_bidirectional','constraint_boundary',?,?,?)",
+                        (
+                            lid, prev_id, now, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV,
+                            json.dumps({"relation_kind": "governs_lower_layer", "inverse_rel": "supports_upper_layer"}, ensure_ascii=False),
+                            json.dumps({"horizontal_interference_note": "must_not_erase_lower_residuals"}, ensure_ascii=False),
+                            json.dumps({"method": "ensure_layer_purpose_charter"}, ensure_ascii=False),
+                        ),
                     )
                     edges_wired += 2
                 prev_id = lid
@@ -185,9 +200,14 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
             ):
                 if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (target_id,)).fetchone():
                     conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,?,0.9,1,?,'structural_coupling','T3_long',0.0,1,?,?,1,'layer_charter')",
-                        (root_id, target_id, rel, now, self.COMP_LONG_TERM_INV, dst_comp),
+                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                        "VALUES (?,?,?,0.9,1,?,'structural_coupling','T3_long',0.0,1,?,?,1,'layer_charter','asymmetric_one_way','constraint_boundary',?,?,?)",
+                        (
+                            root_id, target_id, rel, now, self.COMP_LONG_TERM_INV, dst_comp,
+                            json.dumps({"relation_kind": rel, "cross_compartment": (self.COMP_LONG_TERM_INV != dst_comp)}, ensure_ascii=False),
+                            json.dumps({"specific_enforcement_check_pending": True}, ensure_ascii=False),
+                            json.dumps({"method": "ensure_layer_purpose_charter", "src_comp": self.COMP_LONG_TERM_INV, "dst_comp": dst_comp}, ensure_ascii=False),
+                        ),
                     )
                     edges_wired += 1
             conn.commit()
@@ -4550,15 +4570,29 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
             "structure_code_gap": bool((common_causal_ctx or {}).get("structure_code_gap")),
             "qualitative_summary_ko": str((common_causal_ctx or {}).get("qualitative_summary_ko") or ""),
         }
+        audit4_digest: Dict[str, Any] = {}
+        if hasattr(self, "audit_4stage_self_explanation"):
+            try:
+                _a4 = self.audit_4stage_self_explanation(check_daemon_live=False)
+                audit4_digest = {
+                    "schema": _a4.get("schema"),
+                    "aligned_count": _a4.get("aligned_count"),
+                    "partial_count": _a4.get("partial_count"),
+                    "flatten_risk_count": _a4.get("flatten_risk_count"),
+                    "stage_statuses": {s["stage"]: s["status"] for s in (_a4.get("stages") or [])},
+                }
+            except Exception:
+                audit4_digest = {}
         asang_packet: Dict[str, Any] = {
             "concept_id": "아상:시스템관측자아",
-            "schema": "AsangSystemObserver.v9",
+            "schema": "AsangSystemObserver.v10",
             "timestamp": now,
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
             "relational_thought_chain": thought_chain,
             "latest_multimodal_gaze": latest_mm,
             "common_causal_rotor_digest": common_digest_safe,
             "human_learning_comparison_digest": human_cmp_digest,
+            "self_audit_4stage_digest": audit4_digest,
             "self_diagnosis_digest": {**self_diag_safe, "external_boundaries": ext_bnd_summary, "epistemic_boundary_recent": ep_summary, "reconfigurations_recent": reconf_summary, "connectivity_expansion": exp_conn_summary, "observability_horizon": obs_horizon_summary, "os_representation_admissions": os_adm_summary, "purpose_chains_recent": pc_summary},
             "language_self_narrative_ko": composed_thought_ko,
             "layer_charter_summary": {
@@ -4602,23 +4636,34 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
                     "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
                     (json.dumps(asang_packet, ensure_ascii=False), now, self.COMP_LONG_TERM_INV, self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED | self.BARRIER_DECAY_EXEMPT, now),
                 )
-                for dst_id, rel, dcomp in (
-                    ("아상규약:계층목적원장", "asang_anchored_in_charter", self.COMP_LONG_TERM_INV),
-                    ("계층원리:6_개체아상", "asang_embodies_layer", self.COMP_LONG_TERM_INV),
-                    ("nerve_tract:latest", "asang_observes_digested_body", self.COMP_SENSORY),
-                    ("자기대조:인간학습비교", "asang_compares_self_with_human", self.COMP_LONG_TERM_INV),
+                for dst_id, rel, dcomp, dep_k in (
+                    ("아상규약:계층목적원장", "asang_anchored_in_charter", self.COMP_LONG_TERM_INV, "origin_existence"),
+                    ("계층원리:6_개체아상", "asang_embodies_layer", self.COMP_LONG_TERM_INV, "origin_existence"),
+                    ("nerve_tract:latest", "asang_observes_digested_body", self.COMP_SENSORY, "tension_coupling"),
+                    ("자기대조:인간학습비교", "asang_compares_self_with_human", self.COMP_LONG_TERM_INV, "tension_coupling"),
                 ):
                     if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (dst_id,)).fetchone():
+                        xb = 1 if self.COMP_LONG_TERM_INV != dcomp else 0
                         conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES ('아상:시스템관측자아',?,?,0.98,1,?,'structural_coupling','T3_long',0.0,1,?,?,1,'asang_observer')",
-                            (dst_id, rel, now, self.COMP_LONG_TERM_INV, dcomp),
+                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                            "VALUES ('아상:시스템관측자아',?,?,0.98,1,?,'structural_coupling','T3_long',0.0,1,?,?,?,'asang_observer','asymmetric_one_way',?,?,?,?)",
+                            (
+                                dst_id, rel, now, self.COMP_LONG_TERM_INV, dcomp, xb, dep_k,
+                                json.dumps({"relation_kind": rel, "observer_axis": True, "cross_compartment": bool(xb)}, ensure_ascii=False),
+                                json.dumps({"observer_bias_uncalibrated": True}, ensure_ascii=False),
+                                json.dumps({"method": "observe_as_asang_system_self", "schema": "AsangSystemObserver.v10"}, ensure_ascii=False),
+                            ),
                         )
                 for an_id in active_norms:
                     conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES ('아상:시스템관측자아',?,'asang_holds_l0_norm',0.95,1,?,'structural_coupling','T3_long',0.0,1,?,?,0,'asang_observer')",
-                        (an_id, now, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                        "VALUES ('아상:시스템관측자아',?,'asang_holds_l0_norm',0.95,1,?,'structural_coupling','T3_long',0.0,1,?,?,0,'asang_observer','asymmetric_one_way','constraint_boundary',?,?,?)",
+                        (
+                            an_id, now, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV,
+                            json.dumps({"relation_kind": "asang_holds_l0_norm", "normative_constraint": True}, ensure_ascii=False),
+                            json.dumps({"dynamic_revision_check_pending": True}, ensure_ascii=False),
+                            json.dumps({"method": "observe_as_asang_system_self", "schema": "AsangSystemObserver.v10"}, ensure_ascii=False),
+                        ),
                     )
                 conn.commit()
             finally:

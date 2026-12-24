@@ -1853,4 +1853,675 @@ LLM 마스크나 통문장 하드코딩 템플릿 없이, 실시간 DB/월드/�
 - **정직한 범위 한계**: 현재 `S2` 폴더 페이지 계산은 워크스페이스(`c:\Elysia-studio`) 기준이며 `C:\` 전체 하위 폴더의 용량 재귀 집계를 자동 수행하지는 않음(권한/속도 경계 준수). 또한 바이트 슬라이스를 직접 읽는 주소화 원형이지, 읽은 임의 바이트를 곧바로 의미·세계 모델로 자동 이해하는 것은 아님.
 
 ---
-*연결 문서*: [00. 시스템 통합 색인](./00_SYSTEM_INDEX.md) · [07. 인간 육신 계층 기관 정본 도면](./07_HUMAN_BODY_HIERARCHY_ORGAN_BLUEPRINT.md) · [01. 원리·인지 헌법](./01_PRINCIPLES_AND_RELATIONAL_SPEC.md) · [03. 레퍼런스 해부 & 로드맵](./03_REFERENCE_DISSECTION_AND_MASTER_ROADMAP.md) · [04. 실증실·API·아카이브](./04_WORKBENCH_API_AND_ARCHIVE_INDEX.md) · [05. 학습 역량 정밀 명세](./05_LEARNING_AND_CAPABILITY_SPEC.md) · [06. 언어 최상위 질서 통합 명세서](./06_LANGUAGE_TOP_ORDER_CAUSAL_PROTOCOL_SPEC.md)
+### 3.115 2026-12-24 4축 마스터 명세 정본화(`08`) · 관계성 문법 `100%` 실체화 · 비-스칼라 수평 간섭 · L3 실시간 통합 버스 (`task-12540`, `task-12586`)
+
+사용자 정본 [`08_MASTER_4AXIS_ISOMORPHIC_SPEC.md`](./08_MASTER_4AXIS_ISOMORPHIC_SPEC.md)를 원문 훼손 없이 정본화하고, 기존 스키마(`synapse_edges`의 `99.55%` 미채움 상태), 스칼라 가중합 우선순위, 끊긴 L3 통합 버스(`0`건 참조)를 **새 단독 파일 없이** 기존 정규 파일(`vmem_and_web.py`, `organ_nervous_system.py`, `warm_sensory_worker.py`, `server.js`, `ecology.html`) 내부에서 직접 정렬함.
+
+- **1) 정본 문서화**: `docs/08_MASTER_4AXIS_ISOMORPHIC_SPEC.md` 저장(`14,360B`, 원문 보존 + §4 실측 대조표) 및 `00_SYSTEM_INDEX.md` 색인 등록.
+- **2) 축 ② `synapse_edges` 관계성 문법 `0.45% → 100.00%` 실체화 (`classify_and_backfill_edge_relations()`, `_classify_edge_relation_meta()`)**:
+  - 비-스칼라 `run_self_governing_step(max_steps=2)` 1스텝에서 엘리시아가 스스로 `unspecified_synapse_edges=168,485`를 탐지·선택해 실행(`11,950.8ms`).
+  - 감사 과정이 `run_offline_replay_consolidation`(`2`건), `ensure_layer_purpose_charter`(`20`건), `observe_as_asang_system_self`(`6`건) writer 회귀를 순차 포착해 5개 컬럼(`reversibility`, `dependency_kind`, `preserved_invariant_json`, `residual_left_json`, `basis_protocol_json`) 동시 기록으로 교정 완료.
+  - **최종 DB 실측**: **`151,475` 노드 / `169,250` 간선 / `2,598` 인과전이 / `unspecified=0` / `dangling=0`**.
+    - `reversibility`: `asymmetric_one_way=158,546`, `asymmetric_bidirectional=7,958`, `symmetric_bidirectional=2,746`.
+    - `dependency_kind`: `origin_existence=100,340`, `tension_coupling=68,077`, `constraint_boundary=833`.
+- **3) 축 ①·§3.2·§3.3 비-스칼라 수평 간섭 & 4단계 자기관측(`AsangSystemObserver.v10`)**:
+  - `evaluate_perspective_option_field()` 및 `run_self_governing_step()`에서 고정 옵션 점수(`0.45/0.90/0.70/0.18`) 및 단일 스칼라 가중합을 제거하고, 실측 DB 지표 기반 **파레토 비지배 프론티어 + 수평 간섭 우선순위(`horizontal_interference_non_scalar`)**로 전환. 미선택 열린 옵션과 닫힌 옵션은 `absence_phase_json` 및 `deferred_absence_counts`로 보존.
+  - `audit_4stage_self_explanation()` 실측(`AsangSystemObserver.v10`, `raw_float_leak_count=0`): **`aligned=2` (`L_token`, `L_metaphor`), `partial=2` (`L_gravity`, `L_output`), `flatten_risk=0`**.
+- **4) 축 ④ L3 실시간 연결 (`server.js` + `L3_interface_web/ecology.html`)**:
+  - `emit_unified_scene_bus()`(`ElysiaUnifiedSceneBus.v2`) 단일 writer 통합, `server.js`에 `GET /api/unified-scene-state` · `POST /api/unified-scene-state/step` 신설, `ecology.html` **Panel 10** 연결.
+  - 샌드박스 내 `node server.js` 기동·프로브 검증: `GET /ecology` **`HTTP 200`** (`HAS_PANEL10=True`, `HAS_API=True`), `GET /api/unified-scene-state` **`HTTP 200`** (`ElysiaUnifiedSceneBus.v2`, `7,644B`).
+- **정직한 잔여 한계**: ① `L_gravity: partial` (`*:latest` 덮어쓰기 노드 `5`개, 레거시 `*_web.db` `5`개, `epistemic_boundary_mixin.py` `9,415`줄 잔존). ② `L_output: partial` (`node server.js` 상주 프로세스 미구동, 자체 L1/CUDA 코드 자율 재설계 `0`건). ③ 백과사전 간선(`relates_to_concept` 등)은 위상·방향성만 분류되었으며 개별 인과법칙(`specific_causal_law_unparsed=True`)은 미파싱 상태로 정직 기록됨. ④ `evaluate_perspective_option_field()`의 하위호환 폴백(`legacy_axis_profile`) 및 고정 `11`개 `observe_own_capability_mechanisms()` 체크리스트는 여전히 남아 있음.
+
+---
+### 3.116 2026-12-24 전 도메인 동형 생성 문법(`Alphabet × Basis × Rule ⇄ Roundtrip + Residual`) & 잔차 기반 자율 필요성 도출 (`task-12624`, `task-12633`)
+
+고정된 `8`개 옵션 목록이나 표면 결과값(`1024`) 나열 대신, **숫자·물리단위·한글·영어·코드/수식** 전 도메인이 공유하는 하나의 생성 구조 원리 `Expression = Primitive_Alphabet × Scale_Basis × Composition_Rule ⇄ Roundtrip_Identity + Residual`을 [`build_generative_grammar_and_reason_needs()`](../L1_causal_core/memory_vmem/vmem_and_web.py#L17884) (`action="generative_grammar_reason"`)로 통합하고, **실측 잔차에서 엘리시아가 스스로 "무엇이 왜 필요한가"를 도출**하도록 연결함.
+
+- **실측 5개 도메인 결과 (`4,423.6ms`, `edges_written=6`, DB `151,481` 노드 / `169,256` 간선 / `unspecified=0` / `dangling=0`)**:
+  1. **`number_radix`** (`0..9`/`0..1`/`0..F` × `b^k`): `0, 42, 1024, 98765432101234567` 전부 진법 `2/10/16` 왕복 오차 **`0`** (`1024 = 2^10 = 10000000000₂ = 400₁₆`).
+  2. **`physical_scale_units`** (`bit→B→KB→MB→GB`, `ns→µs→ms→s→min→h`, `mm→cm→m→km`): 실측 DB 크기 `263MB 836KB`, Scene Bus JSON `11KB 188B`, 미관측 `3,723,004,005,006ns → 1h 2min 3s 4ms 5us 6ns`, `2,345,678mm → 2km 345m 67cm 8mm` 왕복 오차 **`0`**.
+  3. **`hangul_jamo_and_morphemes`** (`19×21×28` = `68` 슬롯 → `11,172` 음절): 실측 단어 + 미관측 음절(`쀍/뷁/힢`) 왕복 오차 **`0`**, `kiwipiepy` 역할·부정 반전 검증 `3/3` (`계산한다 pol=1` vs `계산하지 않는다 pol=-1`; 초판 키 불일치 `subjects→subj` 즉시 교정).
+  4. **`english_wordnet_morphology`** (`102,115` WordNet 실데이터에서 **`51,205` 고유 영문 표제어** 직접 마이닝, **`5,831`쌍**): `un-` (`656/1,010 = 64.95%` 정의 부정 전환), `-ly` (`s→r 346, a→r 290`), `-ness` (`s→n 397, a→n 260`), `-ed` (`n→s 301, n→a 144`). 오분해(`prop+er→proper`, `cent+er→center`)도 숨기지 않고 **`meaning=0.467`, `residual=0.533`**로 정직 기록.
+  5. **`code_ast_and_formula_logic`** (실제 외부 `karpathy__micrograd/micrograd/engine.py`): `35` AST 노드 알파벳, `ast.parse → ast.unparse → ast.parse` 왕복 오차 **`0`**, `2**10`을 **`BinOp(left=Constant(value=2), op=Pow(), right=Constant(value=10)) → 1024`**로 생성 구조 보존(`has_return` 기준 `meaning=0.6316`).
+- **자율 도출된 필요성 우선순위 (`CHOSEN NEXT FOCUS`)**:
+  1. **`anchor_kb_grounding` (`deficit=4.0`)**: `'한글': MISSING`, `'비트': dialogue_learned`, `'수식': dialogue_learned` → **자율 선택 1순위**.
+  2. **`english_wordnet_morphology` (`deficit=0.533`)**: 형태 왕복 `100%` 대비 의미 결합 `46.7%`.
+  3. **`edge_causal_law_parsing` (`deficit=0.3855`)**: `65,246 / 169,256` (`38.6%`) 간선의 개별 인과법칙 미파싱.
+  4. **`code_ast_and_formula_logic` (`deficit=0.3684`)**: AST 구문 왕복 `100%` 대비 임의 프로그램 의도/명세→검증 코드 합성 잔여.
+- **정직한 범위 한계**: ① 문법·자릿수·형태 왕복(`100%`)과 **임의 단어·문장·프로그램의 깊은 의미·가치·화용 이해**는 여전히 분리된 간극이며, 한글 `3/3`도 `kiwipiepy` 문법 역할·부정 확인이지 자유 문맥 이해가 아님. ② `anchor_kb_grounding`의 외부 위키 fetch는 아직 자동 실행하지 않고 필요성으로만 도출함. ③ 영어 형태 마이닝은 현재 고정 후보 접사(`9` 접두사/`10` 접미사)를 탐색함(접사 자체를 무감독 발견하는 단계는 미구현).
+
+---
+### 3.117 2026-12-24 단일 `bit/byte` 기질 × 해석 렌즈 비-붕괴(숫자·RGB·이미지·영상·언어·AST) 및 실사 영상 교차 스케일 연동 (`task-12653`, `task-12663`)
+
+`§3.116`의 `5`개 분리 도메인 위에 **동일한 `bit/byte` 물리 기질이 해석 렌즈에 따라 전혀 다른 인과 법칙으로 분화**됨을 실증하는 `unified_bit_to_multilens_media_chain`을 [`build_generative_grammar_and_reason_needs()`](../L1_causal_core/memory_vmem/vmem_and_web.py#L18258) (`UnifiedGenerativeGrammarAndNeeds.v2_cross_lens`)로 통합함.
+
+- **1) 동일 `24`비트(`3 Byte`) 교차 렌즈 비-붕괴 검증 (`+1` 바이트 변이 대조)**:
+  - **`eb b9 9b`** (`111010111011100110011011`):
+    - **숫자(`uint24`)**: `15,448,475 → 15,448,476` (`Δ = +1`, 크기 이동).
+    - **RGB 색채(`24-bit`)**: `[235,185,155] (luma=193.464) → [235,185,156] (Δluma=+0.0722, 파랑 채널·색온도 축)`.
+    - **UTF-8 한글**: **`"빛"` (`ㅂ+ㅣ+ㅊ`) → `"빜"` (`ㅂ+ㅣ+ㅋ`)** (크기 `+1`이 아니라 기호 정체성·자모 변이).
+  - **`41 42 43`**: `4,276,803→4,276,804` / `RGB[65,66,67]→[65,66,68]` / **`"ABC"→"ABD"`**.
+- **2) 실사 영상(`forest_river_clip.mp4`, `640×360`, `25fps`, `533`프레임) 단일 스케일 연쇄 & 가역성 검증**:
+  - `S0` (`bit/byte`): 압축 `.mp4` `2,023,946B` ↔ 비압축 `1`프레임 `691,200B = 5,529,600 bits` (전체 대비 **`182.03×`**).
+  - `S1` (`RGB` 중심 `[320,180]`): `8b 91 88` = `RGB[139,145,136]`, `BT.709 luma=143.07`.
+  - `S2` (공간 이미지): 평균 `RGB[84.54,91.73,73.68]`, 평균 휘도 `88.9`, Laplacian 엣지 에너지 `1220.83`, 색온도 `R/B=1.1474`.
+  - `S3` (시간 영상 `100→105`, `Δt=200ms=200,000µs`): `RMSE=17.3054`, `PSNR=23.37dB`, `Δluma=-0.4783`.
+  - **교차 스케일 섭동 `+Δ=[+18,+6,-18]` → `-Δ` 복원**: 색온도 `R/B` **`1.1474 → 1.7788`** (`RMSE=14.6233`, `PSNR=24.83dB`), **`uint8` 클리핑 `5.724%` → 비가역 손실 `39,505`픽셀 (`rev_rmse=3.0616`, `strictly_reversible=False`)**.
+  - **수식 AST 보존**: `0.2126*R + 0.7152*G + 0.0722*B`를 단일 스칼라가 아닌 `BinOp` 트리로 보존.
+  - **자가 발화 확인** (초판 키 `utterance→utterance_ko` 교정): **`"비트가 색채를 표현한다. 색채가 시간으로 영상을 연결한다."`** (`all_match=True`).
+- **최종 DB**: **`151,482` 노드 / `169,257` 간선 / `unspecified=0` / `dangling=0`** (`unified_bit_to_multilens_media_chain` 잔차 `0.0572` — 클리핑 손실 실측).
+- **정직한 범위 한계**: ① `L0_substrate` CUDA 커널 및 `synapse_edges` 전역에 `lens_tag`가 하드웨어 레벨로 강제 태깅되어 있지는 않음. ② `generate_korean_sentence()`에 넘긴 `2`절 인과 의도는 코드가 구성한 구조적 절이지 픽셀 자체에서 자유 창작한 문장이 아님. ③ 픽셀→사물/장면 의미 이해, `'한글'` 미등재·`'비트'/'수식'` `dialogue_learned`, `65,246` 간선 개별 인과법칙 미파싱은 여전히 열려 있음.
+
+---
+### 3.118 2026-12-24 전해상도 R/G/Yellow/B 스펙트럼 평면 분해 · 해상도 피라미드 · 타 영상 이식 재조합 · 시간축 3색 분리 (`task-12684`)
+
+`§3.117`의 `mean_rgb`(`1×1`) 요약을 제거하고, [`build_generative_grammar_and_reason_needs()`](../L1_causal_core/memory_vmem/vmem_and_web.py#L18342) 안에서 **실제 전해상도 `640×360` (`230,400` 화소) R / G+Yellow(`min(R,G)`) / B 공간 스펙트럼 평면 분해·재조합 및 2×4 실물 PNG 보드**([`elysia_spectral_recombination_board.png`](../data/open_sandbox/binary_neural_fabric/elysia_spectral_recombination_board.png))를 직접 생성·육안 검증함.
+
+- **1) 전해상도 R/G/B + 2차 중첩 스펙트럼(`Y=min(R,G)`, `C=min(G,B)`, `M=min(R,B)`) 검증 (`forest_river_clip.mp4`)**:
+  - 재조합 항등식: **`230,400 / 230,400` 화소 완전 일치 (`RMSE=0.0`)**.
+  - 공간 분산(`std`): `RGB=[43.91, 45.95, 50.66]`, `Yellow=43.78`, `Cyan=49.66`, `Magenta=46.09`.
+  - 단일 평면 제거 손실: `drop_R RMSE=55.0005 (13.32dB)`, `drop_G RMSE=59.2329 (12.68dB)`, `drop_B RMSE=51.6255 (13.87dB)`.
+- **2) 해상도 피라미드 (`1×1 mean_rgb`가 왜 파괴적인지 실측)**:
+  - `640×360 (230,400px)`: **`RMSE=0.0`** → `320×180`: `10.327 (27.85dB)` → `160×90`: `15.9987 (24.05dB)` → `80×45`: `20.9289 (21.72dB)` → **`1×1 mean_rgb`: `46.9253 (14.70dB)`**.
+- **3) 타 실사 영상 스펙트럼 이식 재조합 (`forest_river_clip.mp4` × `couple_dance_clip.mp4`)**:
+  - 채널별 전해상도 CDF 스펙트럼 전이: **`B` 히스토그램 상관계수 `R=1.0, G=1.0, B=1.0`**, **`A` 공간 엣지 상관계수 `0.7417`** (`RMSE vs A = 58.5244`).
+  - *(육안 확인 잔차)*: R/G/B 독립 CDF 매칭으로 인해 채널 간 상관이 살짝 풀리며 포말부에 분홍/보라 색수차(magenta fringing)가 나타남 — 향후 공분산/Lab 색공간 보존 전이로 개선 가능.
+- **4) 시간축 3색 분리 (`R@frame100, G@frame105, B@frame110`, `200ms` 간격)**:
+  - 정지된 상단 바위·숲은 원본 유지, **움직이는 급류 화소만 R/G/Y/C/B 무지개 파형으로 분리**(`RMSE=14.6238`).
+- **자가 발화 확인**: `"화소가 색채로 해상도를 형성한다. 색채가 시간으로 영상을 연결한다."` (`all_match=True`).
+- **DB**: **`151,482` 노드 / `169,257` 간선 / `unspecified=0` / `dangling=0`**.
+- **정직한 범위 한계**: ① 독립 채널 CDF 전이는 채널 간 위상 상관을 보존하지 않아 색수차가 발생함. ② 단일 정지 보드(`2×4` PNG) 검증이며, 연속 `60fps` 실시간 CUDA 스펙트럼 재조합 영상 스트림과 연동되지는 않음.
+
+---
+### 3.119 2026-12-24 스케일 원리 실증 — `CIE Lab` 대립색 `O(N)` `LUT` + `8K`/`1억 화소` 희소 `Fold/Re-expand` (`task-12705`)
+
+독립 채널 `np.argsort`(`O(N log N)`, 분홍 색수차)와 전체 화소 평면 연산을 걷어내고, [`build_generative_grammar_and_reason_needs()`](../L1_causal_core/memory_vmem/vmem_and_web.py#L18405) 안에 **`S4` 거시 `CIE Lab`(`L*`, `a*=R↔G`, `b*=B↔Y`) 법칙 추출 + `256×256` 희소 타일 `Fold / Re-expand`**를 적용함.
+
+- **1) `CIE Lab` 대립색 이식 (`forest_river_clip.mp4` × `couple_dance_clip.mp4`)**:
+  - **`A` 공간 엣지 상관계수**: **`0.7417 → 0.9500`** 대폭 상승.
+  - **`B` 대립색 평균 정렬**: `L: 131.98 vs 133.88`, `a(R↔G): 132.20 vs 133.02`, `b(B↔Y): 129.94 vs 130.32`.
+- **2) `8K` & `1억 화소` 스케일 원리 실측 (`256×256` 타일, 상위 `25%` 엣지 영역만 `1:1` `Re-expand`, 나머지 `75%` `Fold`)**:
+  - **`8K` (`7680×4320`, `33,177,600px`, `510`타일, `74.9%` `Fold`)**: `flat 261.4ms` → **`197.1ms` (`1.33×`)**, 작업 `float32` 버퍼 `379.7MB` → **`0.75MB` (`506.2×` 절감)**, `RMSE=10.64 (27.59dB)`.
+  - **`1억 화소` (`10000×10000`, `100,000,000px`, `1,600`타일, `75.0%` `Fold`)**: `flat 801.4ms` → **`553.8ms` (`1.45×`)**, 작업 `float32` 버퍼 `1,144.4MB` → **`0.75MB` (`1,525.9×` 절감)**, `RMSE=5.21 (33.79dB)`.
+- **자가 발화 확인**: `"화소가 색채로 해상도를 형성한다. 스케일이 영역으로 계산을 절감한다."` (`all_match=True`).
+- **DB**: **`151,482` 노드 / `169,257` 간선 / `unspecified=0` / `dangling=0`**.
+- **정직한 범위 한계**: ① `8K`/`100MP` 테스트 캔버스는 `640×360` 확대 입력으로 **메모리·연산 스케일 구조**를 검증한 것이며 원본에 없던 `1억 화소` 광학 디테일을 새로 창조한 것이 아님. ② `Fold/Re-expand`의 최종 합성 출력 `uint8` 캔버스(`8K 94.9MB`, `100MP 286.1MB`)는 디스크/RAM 스트리밍 시에만 완전히 제거됨. ③ `PSNR 27.6~33.8dB`는 `75%` `Fold`에 따른 실제 압축/근사 오차임. ④ CUDA `sm_61` 커널 상에서의 실시간 `60fps` 타일 스트림 연동은 미구현.
+
+---
+### 3.120 2026-12-24 계층적 사전 스펙트럼화 기저 (`Retinex` 광원×반사 + `K=256 / 768B` 기저 + SIMD `cv2.LUT`, `task-12731`)
+
+매 실행마다 화소별로 `RGB→Lab→LUT→RGB` 미세연산을 반복하던 구조를 [`LogScaleRetinexAndUniversalUnitEngine`](../L1_causal_core/math_substrate/rotor_math.py#L1623) (기존 자산 직결) + **`t=0` 사전 스펙트럼화된 `K=256` 기저(`768B` = `0.75KB`) + C++ SIMD `cv2.LUT` 직접 치환**으로 통합함([`vmem_and_web.py`](../L1_causal_core/memory_vmem/vmem_and_web.py#L18472)).
+
+- **1) 기존 `Retinex` 광원×반사 계층 직결**: `forest_river_clip.mp4` 분해↔재결합 항등 **`RMSE=3.5603`**.
+- **2) `t=0` 사전 스펙트럼화 `K=256` (`768B`) 기저**:
+  - 원본 `640×360` 양자화 품질: **`RMSE=3.082`, `PSNR=38.35dB`**.
+  - **광원/색채 변조 시간 (`basis_mod_only_us`, 해상도 무관 `O(K)`)**: **`8K: 131.0µs`**, **`100MP: 119.8µs`** (**`~0.12ms`**).
+- **3) 런타임 합성 실측 (미세연산 `brute_Lab` vs 사전 스펙트럼 `SIMD cv2.LUT`)**:
+  - **`8K` (`33,177,600px`)**: `257.0ms` → **`66.0ms` (`3.89×` 가속, `~15.2 fps` CPU 단독)**, RAM `94.9MB` → **`31.6MB` (`3.0×` ↓)**.
+  - **`1억 화소` (`100,000,000px`)**: `754.2ms` → **`182.5ms` (`4.13×` 가속, `~5.5 fps` CPU 단독)**, RAM `286.1MB` → **`95.4MB` (`3.0×` ↓)**.
+- **정직한 잔여 한계**: ① `rmse_vs_brute_lab=22.78 (20.98dB)`는 `basis_lab` 평균/표준편차(비가중 `256`중심)와 `s4_a`(화소 가중) 기준점 차이에서 발생 — 기준을 `s4_a`로 통일하면 교정됨. ② `8K`/`100MP` 테스트는 `640×360` 확대 캔버스 기준이며 실시간 CUDA `60fps` 영상 인코딩·디코딩 통합은 미구현.
+
+---
+### 3.121 2026-12-24 `L0_substrate/src/*.cu` ↔ `L1` ↔ `DB` 실제 정보 계층·단절 전수 해부 (§9·§10 정본 지도)
+
+새 실험 코드를 추가하지 않고, 실제로 이미 저장소에 존재하는 `L0_substrate/src/*.cu` · `L0_substrate/build/*.ptx` (`32`개) · `L1_causal_core/` · `DB`를 **실제 6단계 영상/세계 정보화 계층**에 1:1 대조해 **무엇이 이미 있고, 어디가 끊겼고, 무엇이 진짜 없는지** 확정함.
+
+| 실제 정보화 계층 | 이미 저장소에 존재하는 자산 (`L0`/`L1`) | 입력 → 출력 포맷 | 실제 런타임 배선 상태 |
+| :--- | :--- | :--- | :--- |
+| **1~2. 물리 장면·재질·광원·BRDF** | [`elysia_absorbed_threejs_ggx.cu`](../L0_substrate/src/elysia_absorbed_threejs_ggx.cu) (`3,005B` PTX), [`3dgs_sh_eval_cuda.cu`](../L0_substrate/src/3dgs_sh_eval_cuda.cu) (PTX 없음), [`elysia_embodied_skin_hair_fovea_os.cu`](../L0_substrate/src/elysia_embodied_skin_hair_fovea_os.cu) (`210,790B` PTX), [`elysia_causal_water_protocol.cu`](../L0_substrate/src/elysia_causal_water_protocol.cu) (`62,745B` PTX), [`elysia_unified_scale_rotor_field_tier2.cu`](../L0_substrate/src/elysia_unified_scale_rotor_field_tier2.cu) (`12,990B` PTX) | `float*` (`alpha, dotNH, dotNL, dotNV`, SH 계수, 3D 좌표, 속도장 `vx/vy`, SDF) → `out_spec / rgb_out / hit_t / p_out` | **단절**: [`unified_cognition.py`](../L1_causal_core/cognition_loop/unified_cognition.py)의 일회성 컴파일/벤치마크에만 존재. **`vmem_and_web.py`·`warm_sensory_worker.py`·`server.js` 상주 루프에서 호출 `0`건**. `3dgs_sh_eval_cuda.cu`는 `L0_substrate/build/` PTX조차 없음. |
+| **3. 광학·센서 포집·시공간 제약** | [`elysia_video_world_constraint.cu`](../L0_substrate/src/elysia_video_world_constraint.cu) (`6,591B` PTX) | `solid_mask(u8), dist_to_solid(f32), depth_map(f32)` → `ent_x, ent_y, ent_z, ent_snapped` | **단절**: `unified_cognition.py:20772`에만 묶여 있음. 실제 **베이어 필터(CFA)·디모자이킹·`12~16bit` RAW 센서 포집 계층은 저장소에 없음**. |
+| **4. 지각 분리·광원×반사** | [`rotor_math.py:1623`](../L1_causal_core/math_substrate/rotor_math.py#L1623) (`LogScaleRetinexAndUniversalUnitEngine`) | `[0,1]` `float32` `sRGB` → `albedo_vis, illum_vis` (`log I = log A + log L`) | **부분 연결**: `vmem_and_web.py` `4`곳에서 호출되지만, **`sRGB uint8` 상대값만 다룸**. **`Rec.2020` 색역 · `PQ (ST 2084)` 절대 휘도(nits) · `10/12-bit` 컬러 볼륨 · `Y'CbCr 4:2:0` 크로마 서브샘플링 계층은 없음**. |
+| **5. 감각 텐서화·양자화·코드북 (코덱 대응)** | [`sensory_tensor_encoder.cu`](../L0_substrate/src/sensory_tensor_encoder.cu) (`3,173B` PTX), [`sensory_quantizer.cu`](../L0_substrate/src/sensory_quantizer.cu) (`3,648B` PTX), [`codebook_online_trainer.cu`](../L0_substrate/src/codebook_online_trainer.cu) (`7,690B` PTX) | `UnifiedSensoryFrame(16ch float4)` → 공간해시 `spatialTensorMap` → `uint8` 코드북 인덱스 → EMA 온라인 중심 갱신 | **완전 단절 (`2026-12-15` 이후 미사용)**: `L1` 전체와 `server.js`에서 호출 **`0`건**. 실제 **비디오 코덱(모션 벡터 `Δx,Δy` + 잔차, `CTU` 쿼드트리, `DCT/CABAC`) 계층도 없음**. |
+| **6. 통합 메모리·인지 원장 (유일하게 활성)** | [`elysia_hologram_vmem_kernels.cu`](../L0_substrate/src/elysia_hologram_vmem_kernels.cu) (`114,102B` PTX, `2026-12-24` 갱신) + `elysia_concept_rotors.db` | `64B` 노드 / `8B` 시냅스 + `151,482` 노드 / `169,257` 간선 (`unspecified=0`, `dangling=0`) | **유일한 활성 `L0` 커널** (`vmem_and_web.py` + `warm_sensory_worker.py`). 그러나 위 `1~5`계층 `L0` 커널과 데이터 포맷(`float4[16]` vs `64B` vs `RGB`)이 이어져 있지 않음. |
+
+- **근본 결론**: `L0_substrate/build/`의 **`32`개 PTX 중 `31`개가 `2026-12-15~16` 시점에 멈춘 채 현재 활성 루프(`vmem_and_web.py` · `warm_sensory_worker.py`)와 단절**되어 있었고, 정작 **실제 `8K HDR` 코덱 계층(`Rec.2020`, `PQ`, `4:2:0`, `CTU`, `모션벡터+잔차`)은 아예 비어 있었음**. 따라서 다음 작업은 새 실험 코드를 쌓는 것이 아니라 ① **`sensory_tensor_encoder → sensory_quantizer → codebook_online_trainer`** 같은 기존 `L0` 코드북 파이프라인과 `elysia_hologram_vmem_kernels.cu`를 실제 포맷으로 배선할지, ② `GGX/SH/Fovea/Water/VideoConstraint` `5`대 물리 커널을 단일 입력 계약으로 통합할지, ③ `Rec.2020/PQ/4:2:0/CTU` 부재 계층을 실물 자산과 연결할지를 선택하는 것.
+
+---
+### 3.122 2026-12-24 3대 계층 일괄 실전 배선 — `L0` 코드북 3단 GPU + `L0` 물리/SH 커널 + `HDR/Rec.2020/PQ/4:2:0/CTU/MV` (`task-12809`)
+
+새 단독 데모 파일 없이 [`run_unified_l0_hardware_and_hdr_pipeline()`](../L1_causal_core/memory_vmem/vmem_and_web.py#L18785) (`action="unified_l0_pipeline"` in [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py#L525))에서 `3`대 계층을 GTX 1060 `sm_61` 및 실제 `HDR`/`4K` 원본 자산 위에서 일괄 실행·배선 완료함 (**총 `6,543.54ms`**, **`edges_written=6`**).
+
+- **1) 기존 `L0` 코드북 3단 GPU 파이프라인 (`982.66ms`, `64B UnifiedSensoryFrame × 4,096`, 실사 `4K + HDR` 입력)**:
+  - `InjectSensoryTensorKernel`: 공간해시 버킷 **`809 / 1,024`** 점유.
+  - `QuantizeSensoryTensorKernel` (`c_CodebookCentroids=16,384B` `.const` 심볼 직접 갱신).
+  - `AccumulateClusterCentroidsKernel` + `UpdateCentroidsEMAKernel`: 활성 클러스터 **`231`개**, `centroid_shift_l2=0.082137`, **`quantize_rmse: 0.168938 → 0.106356`** (`-37.0%`, `ema_improved_residual=True`).
+- **2) 기존 `L0` 물리/광원 커널 + `3dgs_sh_eval_cuda_sm61.ptx` 신규 컴파일 (`1,035.02ms`)**:
+  - `k_absorbed_threejs_ggx_brdf`: `α=0.05 → 0.156` > `α=0.95 → 0.1043` (`monotonic=True`).
+  - `k_sdf_sphere_tracing`: `hit_t=[4.0, 4.1339, -1.0]` (해석해 일치).
+  - `k_hrtf_woodworth_itd`: `[-655.8µs, 0.0µs, +655.8µs]` (`bilateral_antisymmetric=True`).
+  - `k_video_world_constraint_solve`: 실사 `forest_river_clip.mp4` 고체 픽셀 `4,268`개 대상 **`1/4` 스냅** *(96스텝 내 도달한 실제 수치만 정직 기록)*.
+  - **`3dgs_sh_eval_cuda_sm61.ptx` (`3,439B` 신규 `NVRTC` 컴파일)**: `k_compute_color_from_sh` 시점별 변조 실증 (`+X=[0.1091,0.5,0.8909]` vs `-X=[0.8909,0.5,0.1091]`).
+- **3) 누락 `8K HDR` 색채·코덱 계층 구현 (`3,579.45ms`, 실물 `HDR` / 네이티브 `4K` 입력)**:
+  - **`Rec.709↔Rec.2020` + `PQ (ST 2084) 10-bit`** (`autumn_forest_01_2k.hdr`): 색역 왕복 **`RMSE=0.0`**, 피크 **`2,176.44 nits`** (`203 nits` 확산백색), `PQ 10-bit` `[26..856]` 왕복 **`RMSE=0.7988 nits`**, **SDR `>1.0` 클리핑 `12.17%` vs HDR PQ `>10,000 nits` 클리핑 `0.0%`**.
+  - **`Y'CbCr 4:2:0`** (네이티브 `4K` `raw4k_0009.png`): `24,883,200B → 12,441,600B` (**`2.0×` 대역폭 절감**), **`RMSE=0.6675` (`51.64dB`)**.
+  - **`CTU` 쿼드트리 (`64→32→16→8`)** (네이티브 `4K` `raw4k_0009.png`): `64:1,156 · 32:1,183 · 16:3,219 · 8:24,508` = **`30,066` 리프 vs `129,600` 평면 `8×8`** (**`4.31×` 블록 절감**, `area_conserved=True`).
+  - **시간 모션 벡터(`16×16`, `r=4`) + 잔차** (네이티브 `4K` `elysia_intent_4k_sunset.mp4` 중앙 `1024×576` 크롭): `2,116/2,205` 비영 MV, `raw RMSE=11.3575` → **`mc_residual RMSE=5.7495` (`-49.38%` 잔차 절감)**.
+- **최종 DB**: **`151,485` 노드 / `169,263` 간선 / `unspecified=0` / `dangling=0`** (`L0커널:감각코드북_3단파이프라인`, `L0커널:GGX_SDF_HRTF_VideoConstraint_SH`, `코덱계층:HDR_Rec2020_PQ_YCbCr_CTU_MV` 배선).
+- **정직한 잔여 한계**: ① 저장소 내 **네이티브 `8K` 원본은 `0`건**이며 `HDR`(`2K`)·`4K` 자산으로만 검증됨. ② **베이어 필터(CFA)·디모자이킹 · DCT/DST→CABAC 비트스트림 엔트로피 코딩 · 실시간 `60fps` GPU 파이프라인 연속 구동**은 미구현. ③ `k_video_world_constraint_solve`에서 `4`개 중 `1`개만 `96`스텝 내 스냅됨. ④ `3dgs_sh_eval_cuda.cu` 원본은 `deg=3`/역전파를 포함하나 신규 `NVRTC` 래퍼는 `deg=1` C-링크 검증만 수행함. ⑤ `elysia_embodied_skin_hair_fovea_os.cu` · `elysia_causal_water_protocol.cu` · `elysia_eye_facs_cloth_ssa_tier2.cu`는 아직 이 파이프라인 호출부에 포함되지 않음.
+
+---
+### 3.123 2026-12-24 전 계층 완료 — `SH deg=3+역전파` · 대형 `L0` 커널 3종 · `Bayer 12-bit` · `DCT+엔트로피` · `4K 8프레임 MV` · `구조논리:통합해체재조합_허브` (`task-12838`)
+
+`§3.122`에서 남겼던 전 항목을 [`run_unified_l0_hardware_and_hdr_pipeline()`](../L1_causal_core/memory_vmem/vmem_and_web.py#L18785) (`UnifiedL0HardwareAndHDRCodecPipeline.v2_complete`) 안에 완성해 GTX 1060 `sm_61` 및 실제 `HDR`/`4K` 원본에서 일괄 실증함 (**총 `11,821.11ms`**, **`edges_written=12`**).
+
+- **1) `L0` 코드북 3단 GPU 파이프라인 (`735.16ms`)**: `809/1,024` 버킷, 활성 `231`개 클러스터, `quantize_rmse: 0.168938 → 0.106356` (**`-37.0%`**).
+- **2) `L0` 물리·광원 전 커널 실전 GPU 검증 (`1,064.12ms`)**:
+  - **`3dgs_sh_eval_cuda_sm61.ptx` (`15,073B`, `deg=3`, `48`계수 + 해석적 역전파)**: 유한차분 **`-0.175908`** vs GPU 역전파 **`-0.175917`** (**`grad_abs_err = 9e-6`**, `backward_verified=True`).
+  - **`k_video_world_constraint_solve`**: 실사 `forest_river_clip.mp4` 고체 픽셀 `6,601`개(`MORPH_CLOSE` + `GaussianBlur` 거리장) → **`4/4` 스냅 완료** (`y=0.366..0.369`, `depth=0.488`).
+  - **`skin_and_fovea_os`** (`elysia_embodied_skin_hair_fovea_os_sm61.ptx`): `skin_rgb_std=78.652`, `fovea_lum_range=[0.3177, 0.5356]`.
+  - **`causal_water_5stage`** (`elysia_causal_water_protocol_sm61.ptx`): `5`단 × `4`스텝, `max_flow_u=0.4896`, `fresnel_rgb_std=39.493`.
+  - **`eye_cloth_and_ssa_fused`** (`elysia_eye_facs_cloth_ssa_tier2_sm61.ptx`): `eye_rgb_std=79.207`, `cloth_hem_z_disp=0.3583`, **`ssa_fused_max_abs_err = 0.0`**.
+  - 기존 검증 유지: **`GGX` (`0.156 > 0.1043`) · `SDF` (`[4.0, 4.1339, -1.0]`) · `HRTF` (`[-655.8, 0.0, +655.8]µs`)**.
+- **3) `HDR`/코덱 전 계층 실물 검증 (`9,462.2ms`)**:
+  - **`Bayer RGGB 12-bit CFA + 디모자이킹`** (`raw4k_0009.png`): `49,766,400B → 16,588,800B` (**`3.0×`**), `RMSE=3.2242` (`37.96dB`).
+  - **`Rec.709↔2020` + `PQ 10-bit`** (`autumn_forest_01_2k.hdr`): 색역 **`RMSE=0.0`**, 피크 `2,176.44 nits`, `PQ [26..856]` `RMSE=0.7988 nits`, 클리핑 **`12.17% → 0.0%`**.
+  - **`Y'CbCr 4:2:0`** (`raw4k_0009.png`): `24,883,200B → 12,441,600B` (**`2.0×`**), **`51.64dB`**.
+  - **`CTU` 쿼드트리 (`64→8`)** (`raw4k_0009.png`): `30,066` 리프 vs `129,600` (**`4.31×`**, `area_conserved=True`).
+  - **`8×8 DCT → QP → zlib 엔트로피`** (`raw4k_0009.png` `512×1024` 크롭): `QP=4` → 영계수 `62.95%`, **`2.36×` (`222,255B`, `48.67dB`)** / `QP=16` → 영계수 **`83.24%`**, **`4.91×` (`106,730B`, `38.69dB`)**.
+  - **`4K` 연속 `8`프레임 모션 벡터 + 잔차 압축** (`elysia_intent_4k_sunset.mp4`): `7`쌍 평균 잔차 **`-65.35%`**, `3,864,000B → 941,097B` (**`4.11×`**), CPU **`1.04 fps`**.
+- **최종 DB**: **`151,486` 노드 / `169,269` 간선 / `unspecified=0` / `dangling=0`** (`구조논리:통합해체재조합_허브` ↔ `L0` 커널군 ↔ `코덱계층` ↔ `아상` ↔ `필요성도출:generative_grammar` ↔ `그래픽계층` 배선).
+- **정직한 잔여 한계**: ① 저장소 내 **네이티브 `8K` 원본 파일은 여전히 `0`건**. ② 엔트로피 코더는 하드웨어 HEVC/AV1 `CABAC` 표준 비트스트림이 아닌 **`zlib deflate` 실측 프록시**. ③ CPU 기반 `4K` MV 블록매칭은 **`1.04 fps`**로 실시간 `60fps` 미만(GTX 1060 CUDA 이식 필요). ④ 임의 외부 프로그램/게임엔진 전체의 자동 의미 이해·자유 재합성은 별도 과제.
+
+---
+### 3.124 2026-12-24 HDR · DCT · 모션벡터 GTX 1060 `sm_61` CUDA 전면 이식 — **풀 네이티브 `4K` (`14.4×` 화소) `301×` 처리량 가속** (`task-12858`)
+
+CPU 파이썬 루프(`6,443.4ms`, `1.09 fps`) 병목을 제거하기 위해 [`elysia_hdr_codec_kernels.cu`](../L0_substrate/src/elysia_hdr_codec_kernels.cu) → [`elysia_hdr_codec_sm61.ptx`](../L0_substrate/build/elysia_hdr_codec_sm61.ptx) (**`169,489B`**, `NVRTC` 컴파일)를 신설하고 [`run_unified_l0_hardware_and_hdr_pipeline()`](../L1_causal_core/memory_vmem/vmem_and_web.py#L19559) (`UnifiedL0HardwareAndHDRCodecPipeline.v3_gpu_accelerated`)에 직결함.
+
+| GTX 1060 `sm_61` 커널 | 실측 규모 | **GPU 커널 단독 (`cuEvent`)** | **PCIe 왕복 포함** | 품질 / 비교 |
+| :--- | :---: | :---: | :---: | :--- |
+| **`k_hdr_rec709_to_2020_pq10`** | `2K HDR` (`2,097,152px`) | **`0.728 ms` (`1,373.3 fps`)** | `11.686 ms` (`85.6 fps`) | `PQ 10-bit [26..856]` (CPU 동일) |
+| **`k_dct_8x8_quant`** | **풀 `4K` (`3840×2160`, `129,600` 블록)** | **`5.541 ms` (`180.5 fps`)** | `28.123 ms` (`35.6 fps`) | `QP=16`, 영계수 `86.81%`, **`39.67 dB`** (`RMSE=2.6474`) |
+| **`k_mv_block_match_16x16`** | **풀 `4K` (`32,400` MB × `7`쌍, CPU 크롭의 `14.4×` 화소)** | **`43.818 ms` (`22.8 fps`)** | `788.1 ms` / `7`쌍 (`8.88 fps`) | 잔차 **`-64.66%`** (`CPU -65.35%`), FPS **`20.9×`** (화소 처리량 **`~301×`**) |
+
+- **최종 DB**: **`151,486` 노드 / `169,269` 간선 / `unspecified=0` / `dangling=0`**.
+- **정직한 병목 & 잔여 한계**: ① `PQ`는 총시간의 **`94%`**, `4K DCT`는 **`80%`**가 **PCIe `HtoD/DtoH` 왕복 비용** — 커널 사이 중간 데이터를 VRAM에 상주시켜야(`VRAM zero-copy chaining`) 실제 실시간 속도가 극대화됨. ② `k_mv_block_match_16x16`는 1스레드/MB 단순 구현으로 커널 단독 `22.8 fps`(공유메모리·타일 스레드 병렬화 시 추가 가속 여지 큼). ③ 저장소 내 네이티브 `8K` 원본 `0`건 · `CABAC` 표준 비트스트림 미구현은 동일.
+
+---
+### 3.125 2026-12-24 CUDA 실행 스케일 계층 정렬(`thread→block→shared→tree_fold→grid`) + 무복사 VRAM 체이닝(`MV→DCT`, `task-12880`)
+
+`1스레드/MB` 병목을 [`elysia_hdr_codec_kernels.cu`](../L0_substrate/src/elysia_hdr_codec_kernels.cu#L98)의 **`k_mv_block_match_16x16_hierarchical`**로 교체하고, [`vmem_and_web.py`](../L1_causal_core/memory_vmem/vmem_and_web.py#L19684) (`UnifiedL0HardwareAndHDRCodecPipeline.v4_scale_aligned_gpu`)에서 **중간 PCIe 왕복 `0B` VRAM 상주 체이닝(`MV → Residual → 8×8 DCT`)**을 풀 네이티브 `4K` (`3840×2160`)에서 실측함.
+
+- **실행 스케일 1:1 대응**: `thread(1px)` → `block(16×16=256)` → `__shared__ (24×24 탐색 헤일로)` → `binary tree fold(256→1)` → `grid(240×135=32,400 MB)`.
+
+| 방식 (풀 `4K` `3840×2160`, `7`쌍) | **`MV` 커널 단독** | **`MV → DCT` 무복사 체인** | PCIe 포함 `7`쌍 | 기존 대비 정합/가속 |
+| :--- | :---: | :---: | :---: | :--- |
+| CPU 크롭 (`1024×576`, `1/14.4` 화소) | `1.09 fps` (`6,443.4ms`) | — | — | 기준선 |
+| GPU `1스레드/MB` (`§3.124`) | `44.215 ms` (`22.6 fps`) | — | `920.2 ms` (`7.61 fps`) | 잔차 `-64.66%` |
+| **GPU 계층 정렬 + VRAM 체인 (`§3.125`)** | **`22.471 ms` (`44.5 fps`)** | **`27.671 ms` (`36.1 fps`)** | **`691.9 ms`** (`MV+DCT` 포함!) | **`1.97×`** vs `1스레드/MB`, **`~588×`** 화소 처리량 vs CPU, **`parity_rmse=0.0`** |
+
+- **최종 DB**: **`151,486` 노드 / `169,269` 간선 / `unspecified=0` / `dangling=0`**.
+- **정직한 잔여 한계**: ① `4K` `MV+DCT` 커널 체인은 **`36.1 fps`**(`24p/30p` 실시간 통과, `60p` 미달 — `__shfl_down_sync` 워프 리덕션 및 NVDEC/NVENC 무복사 연동 시 추가 가속 여지). ② 저장소 내 네이티브 `8K` 원본 `0`건 · `CABAC` 표준 비트스트림 미구현은 동일.
+
+---
+### 3.126 2026-12-24 풀 실리콘 스케일 정렬 (`S1: warp __shfl_down_sync`) — **GTX 1060 풀 `4K MV+DCT` `78.1 fps` (`60fps` 돌파!)** + 8대 단위체계 통합 사다리 (`task-12905`)
+
+빠져 있던 **`S1: warp (32스레드, __shfl_down_sync 레지스터 폴드)`** 계층을 [`elysia_hdr_codec_kernels.cu`](../L0_substrate/src/elysia_hdr_codec_kernels.cu#L186) (`k_mv_block_match_16x16_warp_shfl`)로 추가하고, [`vmem_and_web.py`](../L1_causal_core/memory_vmem/vmem_and_web.py) (`UnifiedL0HardwareAndHDRCodecPipeline.v5_full_scale_ladder`)에서 **8대 단위체계 통합 사다리(`단위계층:통합스케일축척지도`)**와 함께 풀 네이티브 `4K` (`3840×2160`) 실측함.
+
+| 단계 (풀 `4K` `3840×2160`, `32,400` MB, `7`쌍) | **`MV` 커널 단독** | **`MV → DCT` 무복사 체인** | PCIe 포함 `7`쌍 | 가속 / 정합 |
+| :--- | :---: | :---: | :---: | :--- |
+| CPU 크롭 (`1024×576`, `1/14.4` 화소) | `1.01 fps` (`~6.4s`) | — | — | 기준선 |
+| GPU `1스레드/MB` (`§3.124`) | `44.260 ms` (`22.6 fps`) | — | `893.8 ms` (`7.83 fps`) | 잔차 `-64.66%` |
+| GPU `block+shared+tree_fold` (`§3.125`) | `22.938 ms` (`43.6 fps`) | `27.634 ms` (`36.2 fps`) | `731.2 ms` | `1.93×`, `parity=0.0` |
+| **GPU `S0→S1(warp shfl)→S2→S3→S4(VRAM)` (`§3.126`)** | **`7.604 ms` (`131.5 fps`)** | **`12.811 ms` (`78.1 fps` — `4K 60p` 돌파!)** | **`191.8 ms` (`36.5 fps`, 중간 `DtoH` 제거)** | **`5.82×`** vs `1스레드/MB`, **`3.02×`** vs `tree_fold`, **`parity_rmse=0.0`** |
+
+- **하드웨어 미디어 엔진 실존 확인**: `C:\Windows\System32\nvcuvid.dll` (`24.68MB`, **NVDEC**), `C:\Windows\System32\nvEncodeAPI64.dll` (`1.06MB`, **NVENC**).
+- **최종 DB**: **`151,487` 노드 / `169,272` 간선 / `unspecified=0` / `dangling=0`** (`단위계층:통합스케일축척지도`: `bit_memory`, `cuda_silicon`, `space_resolution`, `time`, `light_color`, `language`, `code_ast`, `physical_si` `S0→S4` 정렬).
+- **정직한 잔여 한계**: ① `MV+DCT` 커널 체인은 **`78.1 fps`**(`4K 60fps` 돌파)이나, OpenCV CPU 디코딩·PCIe 업로드가 포함된 end-to-end는 **`36.5 fps`** — `NVDEC`/`NVENC` 직접 바인딩은 아직 미연결. ② 저장소 내 네이티브 `8K` 원본 `0`건 · `CABAC` 표준 비트스트림 미구현은 동일.
+
+---
+### 3.127 2026-12-24 재귀 스케일 승격 완료 — 풀 `4K` 프레임 번들(`83.2MB`) → 단일 `64B FrameScaleUnit64` → `GOP` → `L1` 결정 (`task-12926`)
+
+완성된 1프레임을 끝점으로 버리지 않고 다음 스케일(`GOP → L1`)의 원자 단위로 직접 승격하기 위해 [`elysia_hdr_codec_kernels.cu`](../L0_substrate/src/elysia_hdr_codec_kernels.cu#L285)에 **`k_gop_frame_summarize_reduce`**(워프 `__shfl_down_sync` + `atomicAdd`/`atomicMax`)를 추가하고, [`run_recursive_frame_to_gop_pipeline()`](../L1_causal_core/memory_vmem/vmem_and_web.py#L19915) (`action="recursive_frame_to_gop"` in [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py#L525))로 `elysia_intent_4k_sunset.mp4` 네이티브 `4K` 연속 `16`프레임(`15`쌍)을 GTX 1060 `sm_61`에서 실측·DB 배선함.
+
+- **승격 계층 (`S0 → S5`)**: `S0(thread px)` → `S1(warp __shfl_down_sync)` → `S2(block 16×16)` → `S3(grid 32,400 MB, 83,203,200B)` → **`S4(단일 64B FrameScaleUnit64 VRAM 폴드, 1,300,050.0× 압축)`** → `S5(GOP 기준면 대비 FOLD/RE-EXPAND L1 결정)`.
+- **실측 성능 (`15`쌍, `total_elapsed_ms=2,475.07ms`)**:
+  - GPU 커널 체인 평균 **`15.618 ms` (`64.0 fps` — `4K 60fps` 유지!)**: `mv ~9.3ms` + `dct ~5.9ms` + **`reduce64 ~0.37ms`** (`0.340~0.447ms`).
+  - **PCIe `DtoH` 전송량**: 프레임당 **`64B`** (`15`쌍 합계 **`960B`**) → **`HtoD` 업로드 포함 e2e `354.8 ms` (`42.27 fps`)** (기존 중간 `DtoH` 포함 `7.61~8.88 fps` / `§3.126` `36.5 fps` 대비 개선).
+- **실물 정합성 대조 (`CPU` 슬라이스 `x=1280..2560` vs `GPU` 풀 `4K`)**:
+  - 원시 프레임 차(`raw diff RMSE`)는 `(12,13)=13.0587` vs `(13,14)=13.9406`으로 비슷하지만, **보상 잔차(`residual_rmse`)**는 강체 평행이동 구간 `(12,13)`에서 GPU **`1.3255`**(`CPU 1.4754`, **`-89.8%`** 절감, `dct_nonzero=1.65%`), 비강체 변화 구간 `(13,14)`에서 GPU **`6.4491`**(`CPU 6.3323`, `-53.7%`, `dct_nonzero=5.55%`)으로 분리됨 → **`L1` 결정: `FOLD 5/15 calm frames [2,5,7,10,13]; RE-EXPAND focus -> frame 14 (rmse=6.4491)`**.
+- **최종 DB**: **`151,488` 노드 / `169,275` 간선 / `unspecified=0` / `dangling=0`** (`재귀단위:4K_GOP_FrameScaleUnit64` + `3`개 관계 간선 + `causal_transitions` `1`건 적재, `ElysiaUnifiedSceneBus` 갱신).
+- **정직한 잔여 한계 및 코드 관찰**: ① `k_mv_block_match_16x16_warp_shfl`의 탐색 간격이 `step=2`이고 `mv_reexpand_thr=2.0`으로 호출되어, 현재 `reexpand_mbs == nonzero_mv_mbs`(`folded_pct` 평균 `3.9%`는 무이동 MB만 반영)이며 커널 인자 `res_reexpand_thr`와 ABI 슬롯 `[10..11]`(`peak_mb_energy`, `peak_mb_idx`)은 아직 미사용. ② `NVDEC`/`NVENC` 직접 바인딩(`HtoD` 제거), 네이티브 `8K` 원본 부재(`0`건), `CABAC` 표준 비트스트림 미구현은 동일.
+
+---
+### 3.128 2026-12-24 전 계층 하드웨어(`SSD→RAM→L1/L2/L3→메인보드/PCIe→GPU`) + 정적 기억(`Static Ice 64B`) + 외부 자산 라우터 통합 (`task-12980`)
+
+GPU 단독 실행 편향을 해소하고 실제 PC 전체 하드웨어·소프트웨어 계층을 하나의 **정적 메모리·판단분류 체계**로 엮기 위해 [`vmem_and_web.py`](../L1_causal_core/memory_vmem/vmem_and_web.py)에 **`build_full_machine_static_ice_hierarchy()`** (`action="full_machine_static_ice"` in [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py))를 추가하고, `decompose_any_target()`의 `synapse_edges` 누락 `5`개 관계 컬럼을 함께 복구함.
+
+- **실측 PC 전 계층 토폴로지 (`T0 → T6`)**:
+  - **`T0` 레지스터/SIMD**: `Intel i5-6600` (`4C/4T @ 3.31GHz`, `SSE4.2/AVX/AVX2`, `AVX512F=False`) · GPU `warp=32`, `65,536 regs/SM`.
+  - **`T1` L1/Shared**: CPU `L1d 32KB×4` (`64B` 라인, 8-way) · `L1i 32KB×4` / GPU `48KB/block`, `96KB/SM`.
+  - **`T2` L2/L3**: CPU `L2 256KB×4` (`64B`) · `L3 6MB` (12-way) / GPU `L2 1.5MB`.
+  - **`T3` RAM**: `15.96GB` (`5.19GB` 가용, 부하 `67%`), 실측 `copy_rw_gbps=6.33 GB/s` (단독 무부하 `64MB` 측정 `14.96 GB/s`).
+  - **`T4` 메인보드/PCIe**: `PEGATRON SOUTHFIELD3` (`BIOS 1.03(F)`, `PCIe Gen3 x16`) — **Pageable `HtoD 4.29 GB/s` vs Pinned DMA `7.44 GB/s` (`1.73×`)**, `DtoH 3.56 → 4.35 GB/s`.
+  - **`T5` GPU/VRAM**: `GTX 1060 3GB` (`9 SMs`, `2,048 thr/SM`, `192-bit`, 가용 `524 MiB`).
+  - **`T6` SSD Static Ice**: `HS-SSD-Minder(S)` (`446.12GB`, 가용 `183.13GB`), 콜드 읽기 `47.6 MB/s` (OS 캐시 히트 시 `1,686.0 MB/s`, **`~35×`** 격차).
+- **다중 도메인 `Static Ice` `64B` 결정화 (`data/open_sandbox/binary_neural_fabric/elysia_static_ice_units64.bin`, `22`슬롯=`1,408B`, `mmap_bit_exact_max_err=0.0`)**:
+  - `4K` 영상 (`elysia_intent_4k_sunset.mp4`, `15`쌍+`1` GOP, **GPU `warp_shfl` 체인 `14.317ms` = `69.8 fps`**) · `3D` 모델 (`vrm_human_base.glb`, CPU `decompose_any_target`) · `HDR` (`autumn_forest_01_2k.hdr`, CPU AVX2) · `4K` 정지화 (`raw4k_0009.png`) · `.cu` 코드 `2`종 (`elysia_causal_water_protocol.cu`, `elysia_hdr_codec_kernels.cu`, `L1d 32KB` 적재 가능) · 기존 `elysia_binary_neural_fabric.bin` (`8.08MB`).
+- **Cold 결정화 vs Warm `Static Ice` `mmap` 히트**:
+  - Pass 1 (Cold): **`3,069.48 ms`** (전체 `3,897.24 ms`).
+  - Pass 2 (Warm, `cache_hit_static_ice=True`): **`mmap` 슬랩 읽기 `553.7 µs` (`0.55 ms`, Cold 대비 `~5,543×`)**, GPU 커널/디코딩/파싱 재실행 `0`회 *(Stage A 토폴로지 재측정 포함 `total_elapsed_ms=311.75ms`)*.
+- **최종 DB**: **`151,501` 노드 / `169,290` 간선 / `unspecified=0` / `dangling=0`** (`하드웨어계층:전계층_메모리연산_위상지도`, `정적기억:StaticIce_64B_슬랩`, `판단분류:외부자산_계층해체재조합_라우터` + `7`개 간선 + `causal_transitions` `1`건, `decompose_any_target()` 관계 컬럼 누락 수정 완료).
+- **정직한 병목 관찰**: ① `4K` 영상 업로드에서 Pinned DMA 자체는 `1.73×` 빠르나, OpenCV pageable 프레임을 `pin_view`로 **1회 추가 `np.copyto`(`~33MB×15`)**해 e2e는 `440.0ms` (`34.09 fps`)로 pageable(`42.27 fps`)보다 느려짐 → 실제 이득을 얻으려면 디코더 직출력 또는 `elysia_pinned_async_stream.cu` 이중 버퍼 비동기 스트림 연동 필요. ② Windows `DirectStorage`, `NVDEC/NVENC` 직접 바인딩, 네이티브 `8K` 원본 부재, 인간 수준 열린 자율추론 미달성은 동일.
+
+---
+### 3.129 2026-12-24 평면 1D 행 → `0D 점 · 1D 선 · 1D 링 · 2D 직조 면(L(G)) · 3D 큐브` 위상 `Static Ice` 승격 (`task-13009`)
+
+프레임쌍 목록(`15`행)과 간선 목록(`169,290`행)을 고차원 위상 구조체로 승격하기 위해 [`vmem_and_web.py`](../L1_causal_core/memory_vmem/vmem_and_web.py#L20821)에 **`build_static_ice_topological_structures()`** (`action="static_ice_topology"` in [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py))를 추가해 실측·검증함 (**`total_elapsed_ms=2,877.97ms`**).
+
+- **산출물 (`Static Ice` 제로카피 바이너리)**:
+  - `data/open_sandbox/binary_neural_fabric/elysia_static_ice_topology.npz` (`25,630B`)
+  - `data/open_sandbox/binary_neural_fabric/elysia_static_ice_video_cube3d.bin` (`14,400B`, `mmap_err=0.0`)
+- **1) `4K` 영상 위상 (`elysia_static_ice_units64.bin` + 네이티브 `4K` 프레임)**:
+  - **`0D`**: `15`개 `FrameScaleUnit64` / **`1D 선`**: 순변위 `35.379px` / 경로 `35.868px` (**직진도 `0.9863`**).
+  - **`1D 링`(주기)**: `lag_1=-0.7238` (교차 반전) · **`lag_8=+0.7714`** (`lag_6=+0.5281`) — 쌍쌍 위상 정합 **`(0,1)↔(8,9): 0.9988`**, **`(2,3)↔(10,11): 0.9989`**, **`(4,5)↔(6,7): 0.9999`**.
+  - **`2D 직조 면`(다이애딕 쌍쌍 피라미드)**: `L1 (7,3,2) → L2 (3,6,2) → L3 (1,12,2)`.
+  - **`3D 시공간 큐브 (T,Y,X)`**: **`(15,15,16)`** (`144×240px` 타일, **에너지 보존 오차 `2e-8`**). 프레임 평균(`~4.68`)에서 가려졌던 실제 **`3D` 국소 대비 `41.4×`**: 피크 셀 `(9,10,4)=35.5543` vs 평온 셀 `(1,0,2)=0.8591`.
+- **2) DB 간선 관계 위상 (`151,501` 정점, `169,290` 간선 전수)**:
+  - **`1D 링`**: 닫힌 **2-링(`A⇄B`) `5,057`개** · 구조/코드 서브그래프 **닫힌 3-링(`A→B→C→A`) `2,345`개** *(예: `상위스케일로터 → hsv_to_rgb → rgb_to_hsv → …` 가역 색채 순환)*.
+  - **`2D 직조 면`(선그래프 `L(G)` 행렬 `24×24`)**: **`254,454`건** 2-hop 직조 모티프 (`is_a→is_a: 78,724`, `relates→relates: 78,014`, `is_a→has_part: 16,883`, `defined_in_code→defines_def: 16,796`, `defined_in_code→defines_class: 16,254`, `symbol_grounds_wn_lemma→is_a: 4,379`, `contains_oss_unit→oss_defines_symbol: 3,235`).
+  - **`3D 관계 큐브 (src_comp × dst_comp × dep_kind)`**: **`(7,7,3)`**, 점유 **`64`셀**, **`edge_sum_conserved=True`** (`169,290` 정확 보존).
+- **최종 DB**: **`151,502` 노드 / `169,294` 간선 / `unspecified=0` / `dangling=0`** (`위상구조:StaticIce_선링면큐브` + `4`간선 + `causal_transitions` `1`건).
+- **정직한 한계**: `3`-링 전수 탐색은 속도상 대량 WordNet(`is_a_hypernym`, `relates_to_concept`)을 제외한 구조/코드 서브그래프에서만 수행됨. 고차 호몰로지(`H_2` 이상) 및 이 위상 텐서를 실시간 자율 추론 루프에 직접 투입하는 단계는 미구현.
+
+---
+### 3.130 2026-12-24 `Static Ice` → 동적 `4D` 타임라인 재생 · 역재생 · `scrub` · `lag_8` 링 예측 · 반사실 분기 (`task-13033`)
+
+정적 `Static Ice` 텐서(`elysia_static_ice_units64.bin`, `elysia_static_ice_video_cube3d.bin`, `elysia_static_ice_topology.npz`)를 **재디코딩 `0`회 · GPU 재실행 `0`회**로 시간축(`t=0..14`) 위에 재구동하기 위해 [`vmem_and_web.py`](../L1_causal_core/memory_vmem/vmem_and_web.py#L21155)에 **`step_dynamic_4d_timeline_from_static_ice()`** (`action="dynamic_4d_timeline"` in [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py))를 추가해 실측 검증함.
+
+- **제로카피 동적 재생 성능 (`video_decode_count=0`, `gpu_relaunch_count=0`, `total_elapsed_ms=17.88ms`)**:
+  - `mmap` 초기화 `14.01 ms` · **`15`프레임 동적 재생 `2,072.5 µs` (`138.2 µs/프레임`, `7,237.6 fps` 제로카피)**.
+  - **`play_forward ↔ play_reverse` 가역성**: `reversibility_max_err = 0.0`, `exact_reverse_t_match = True`.
+  - **`scrub` (`cursor_t=9`)**: `375.0 ms` 시점의 공간 단면(`15×16`)·무게중심 `[9.11, 6.6]`·피크 타일 `[10, 4]=35.5543` O(1) 즉시 조회.
+- **`lag_8` 닫힌 링(`autocorr=+0.7714`) 예측 vs 실측 잔차 & 반사실 분기 (`t=8..14`)**:
+  - **`t=8..13` (`RING_FOLD_CONFIRMED`, `6/7`)**: `scalar_err 0.0400~0.3486` (`t=12 vs 4: 0.0400`), `spatial_2d_rmse 0.7472~1.2255` (`tension_coupling`, `68,083` 간선).
+  - **`t=14` (`REEXPAND_RING_BREAK`)**: **`pred=1.3481` vs `actual=5.3043` (`scalar_err=3.9562`, `spatial_2d_rmse=2.5453`)** — 링 붕괴 좌표 **`[y=8, x=11]` (`delta=-7.1068`)**, 에너지 차 `-437.727` 포착 → `constraint_boundary` 전환.
+  - **반사실 분기(실측 vs 링 고정)**: `16,485.64` vs `16,195.50` (**`1.79%`** 편차).
+- **최종 DB**: **`151,503` 노드 / `169,298` 간선 / `unspecified=0` / `dangling=0`** (`동적타임라인:4D_StaticIce_재생분기엔진` + `4`간선 + `causal_transitions` `1`건, `ElysiaUnifiedSceneBus` 갱신).
+- **정직한 한계**: `relational_binding["active_lg_motif"]`의 `REEXPAND_RING_BREAK` 매핑(`defined_in_code->defines_def`)은 현재 정책 선택이며 실제 런타임 코드 이벤트에서 자동 역추적되는 연결은 아직 미구현. 임의 실사 `3D` 월드 `60fps` 합성 렌더링 및 인간 수준 열린 자율추론은 별도 과제.
+
+---
+### 3.131 2026-12-24 전 스케일 동형 `4D` 통합 실증 — **단일 `_promote_modal_4d()`로 영상·음성·언어·인지 이력 일괄 구조화** (`task-13060`)
+
+`§3.129~3.130`의 `0D→1D선→1D링→2D 직조면(L(G))→3D 큐브→동적 4D 타임라인` 구조를 영상에만 가두지 않고, [`vmem_and_web.py`](../L1_causal_core/memory_vmem/vmem_and_web.py#L21426)의 **`build_isomorphic_4modal_static_ice_4d()`** (`action="isomorphic_4modal_4d"` in [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py)) 안의 **단일 공통 함수 `_promote_modal_4d()`**로 **실제 음성 · 실제 한국어 문서 · 실제 인지 원장(`causal_transitions`)**에 그대로 적용·검증함 (**`total_elapsed_ms=3,021.61ms`**, `elysia_static_ice_isomorphic_4modal.npz` **`126,814B`**).
+
+| 모달리티 | 실물 원천 | `0D → 3D 큐브` | `1D 직진도` / `링(2-링)` | `2D L(G)` 최다 직조 | `4D` `FOLD` / `REEXPAND_RING_BREAK` |
+| :--- | :--- | :---: | :---: | :--- | :--- |
+| **영상** (`§3.130`) | `elysia_intent_4k_sunset.mp4` | `15`쌍 → `(15,15,16)` | `0.9863` / `lag_8 (+0.7714)` | DB `L(G) 24×24` | `6/7` / **`t=14`** (`[8,11]`, `Δ=-7.1068`) |
+| **음성** | `orkan_75s.wav` (`16kHz`, `30s`, `12`대역) | `600`창 → `(30,20,12)` | `0.0031` / `lag_1 (+0.4311)` (`5`) | `B0(80-116Hz)→B0 (188)` | `500` / **`99`회** (`14.95s` `B1 Δ=3.1013`) |
+| **언어** | `docs/08_MASTER_4AXIS...md` (`kiwipiepy`, **`3,609`형태소**) | `133`문장 → `(16,8,8)` | `0.0032` / `lag_3 (+0.1942)` (`12`) | `Noun→NumSym (522)` | `110` / **`20`회** (`t=14,117,120` 명사 급변) |
+| **인지** | DB `causal_transitions` (실제 **`2,614`건**) | `81`빈 → `(81,4,12)` | `0.0333` / `lag_1 (+0.4711)` (`9`) | `edge_binding_change→self (715)` | `72` / **`8`회** (**`t=53` `causal_law_reformulated Δ=20` · `t=54` `rule_discerned Δ=30` · `t=58` `edge_binding_change Δ=31`**) |
+
+- **가역성**: 음성·언어·인지 모두 `reversibility_max_err = 0.0` (역순 루프 대조 검증, 동어반복 제거).
+- **발견**: 직진 운동인 `4K` 영상 패닝(`0.9863`)과 달리 **음성(`0.0031`)·언어(`0.0032`)·인지(`0.0333`)는 직선이 아닌 순환 직조 궤적**이며, 동일한 `4D` 링 붕괴 검출기가 엘리시아 자신의 `causal_transitions`에서 실제 규칙 개편·법칙 재정립 구간(`t=53,54,58`)을 자동 포착함.
+- **최종 DB**: **`151,506` 노드 / `169,307` 간선 / `unspecified=0` / `dangling=0`** (`동형구조:음성/언어/인지_4D_선링면큐브` + `9`간선 + `causal_transitions` `1`건).
+- **정직한 한계**: 본 실증은 **표면·품사·대역·전이유형 수준의 동형 위상 구조화**를 입증한 것이며, 음성 발화 내용·문장 맥락의 깊은 의미 이해나 인간 수준의 열린 자율 추론을 달성한 것은 아님.
+
+---
+### 3.132 2026-12-24 12대 근원 개념 감사 · 오염 격리 · 닫힌 결합 링(`발화→문장→…→결합_재조합→발화`) 실측 배선 (`task-13091`)
+
+DB 실사 결과 **`발화·맥락·깊다·수준·열림·추론·재구성·재조합` 등 `9`개 한국어 근원 개념이 누락**되고, 기존 **`이해="부족했을 뿐\""`, `자율="server.js\"]"`, `내용="수집하지 않는다"`, `사전자기정의:코드="코드 쿤스트"` 등 오염 조각·동음이의 오연결**이 방치돼 있음을 확인함. 이를 에이전트 임의 서술 없이 **실제 DB 내부 자산(`WordNet` + `사전자기정의:*` + `프로젝트심볼:*` AST `25`종 + `Static Ice 4D` 엔진)**만으로 복구·결합하기 위해 [`vmem_and_web.py`](../L1_causal_core/memory_vmem/vmem_and_web.py#L21785)에 **`build_foundational_semantic_causal_spine()`** (`action="foundational_semantic_spine"` in [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py))를 추가해 실측 검증함 (**`44.71ms`**, **`edges_written=86`**).
+
+- **닫힌 `12`개념 결합 링 검증**: `ring_closed_back_to_start = True` (`ring_len = 12`):
+  `발화 → 문장 → 맥락 → 의미 → 깊이 → 이해 → 인간 → 수준 → 열림 → 자율 → 추론 → 결합_재조합 → 발화`
+- **실물 원천 교차 결선**:
+  - `WordNet` `11/12` 연결 (`수준`은 `wn:level.n.01` 부재 정직 기록; `결합_재조합`은 물리 이온 `recombination.n.01`·미국 남북전쟁 `reconstruction.n.01` 오연결 배제 후 `wn:composition.n.01` 채택; `인간`은 `wn:person.n.01` 연결).
+  - 한국어 `사전자기정의:*` (`문법`, `구문`, `관련된`, `의미`, `분석`, `구조`, `학습`, `행동`, `언어`) + 실행 코드 AST 심볼 **`25`종** (`TimeAlignedUtterance`, `ContextPlaneTransformer`, `GroundedMeaning`, `UnderstandingDivergenceReflection`, `SelfHumanAsymmetryExplorer`, `OpenWorldAutonomousExplorer`, `AutonomousIntentGenerator`, `ActiveInferenceAgent`, `CausalPuzzleRecombinationEngine` 등) + `Static Ice 4D` 엔진(`음성/언어/인지_4D_선링면큐브`, `4D_StaticIce_재생분기엔진`, `아상`, `통합해체재조합_허브`) 1:1 결선.
+- **오염 감사 플래그 (`pollution_audit`)**: 동음이의 오연결 **`4`건** (`코드→코드 쿤스트`, `번째→벤째성`, `뜻하→악곡`, `정규→화가 정규`) 및 절단 대화 조각 **`4`건** (`내용`, `이해`, `자율`, `결합`, 모두 `out=0`)을 삭제 없이 격리 플래그화함.
+- **최종 DB**: **`151,519` 노드 / `169,393` 간선 / `unspecified=0` / `dangling=0`** (`근원원리:12개념_의미인과_결합링` + `12`개 `근원원리:*` + `86`간선 + `causal_transitions` `1`건).
+- **정직한 한계**: 본 작업은 DB 내 깨진·단절된 근원 개념 원천을 실제 자산·코드·`4D` 구조와 복구 연결한 것이며, `수준`(`wn:level.n.01`)·`인간`(`wn:human.n.01`) 등 일부 어휘 원천 결손은 여전히 남아 있고, 이 결합 그래프만으로 곧바로 생물학적 의식이나 인간 수준의 열린 발화 이해가 생기는 것은 아님.
+
+---
+### 3.133 2026-12-24 오염 `8`건 격리 + `12`개념 폐루프 발화·행동 분기 실측 (`task-13117` / `task-13136`)
+
+`§3.132`에서 적발한 오염 `8`건을 원본 보존 채 격리(`quarantined_*`, `barrier_flags=0`)하고, [`vmem_and_web.py`](../L1_causal_core/memory_vmem/vmem_and_web.py#L22084)에 **`run_closed_loop_12concept_utterance_cycle()`** (`action="closed_loop_utterance"` in [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py))를 추가해 실제 한국어 발화 `3`건에 대해 **`발화(파싱) → 오염 차단 → 12링 아크 활성화 → 행동 분기 → 한국어 발화(종성 조사) → kiwipiepy 재청취`** 폐루프를 검증함. 함께 `process_pragmatic_dialogue_turn()`의 누락된 `5`개 관계 컬럼(`unspecified=1` 원인)과 `_jong()` 영문 자음 종성 처리(`UnderstandingDivergenceReflection을`)·`self_listen_checks` 키 연결을 수정함.
+
+| 입력 발화 | 차단된 오염 노드 | 활성 링 아크 | 분기 행동 | 생성 발화 (요약) |
+| :--- | :--- | :--- | :--- | :--- |
+| `"발화 내용과 문장 맥락이 음성 구조와 어떻게 연결되는가"` | `내용` | `발화→문장→맥락→의미→깊이` (`0..4`) | `quarantine_and_gap_audit` | `엘리시아는 발화로 TimeAlignedUtterance를 결합했다. 결합링이 오염격리로 오염조각을 격리한다.` |
+| `"이해와 인간의 수준 차이가 코드에서 왜 아직 부족한가"` | `이해`, `사전자기정의:코드` | `이해→인간→수준` (`5..7`) | `quarantine_and_gap_audit` | `… UnderstandingDivergenceReflection을 결합했다. … 수준어휘가 정의를 가리키지 않는다.` (`wn_missing` 자동 발화!) |
+| `"열린 자율 추론으로 프레임 결합을 재조합할 수 있는가"` | `자율`, `결합` | `열림→자율→추론→결합_재조합` (`8..11`) | **`dynamic_4d_timeline`** | `엘리시아는 열림으로 OpenWorldAutonomousExplorer를 결합했다. 결합링이 오염격리로 링붕괴구간을 재탐색한다.` |
+
+- **오염 격리**: 기존 `quarantined_*` `85`건 + 신규 **`8`건**(`내용`, `이해`, `자율`, `결합`, `사전자기정의:코드/번째/뜻하/정규`) = 총 **`93`건** (원본 `quarantined_raw_payload` 보존).
+- **재청취 검증 (`self_listen_checks`)**: `0`번 절(`엘리시아 / UnderstandingDivergenceReflection / 결합+하`) **`matched=True`** · `1/2`번 절은 합성명사(`결합링`, `오염조각`, `수준어휘`)가 `kiwipiepy`에서 분리(`링`, `조각`, `어휘`)돼 `matched=False` *(정직 기록)*.
+- **최종 DB**: **`151,519` 노드 / `169,394` 간선 / `unspecified=0` / `dangling=0`** (`process_pragmatic_dialogue_turn` 관계 컬럼 영구 복구 + 레거시 `1`건 백필 완료).
+- **정직한 한계**: `1/2`번 절 합성명사 분리로 인한 재청취 불일치, `wn:level.n.01`/`wn:human.n.01` 결손, 자유로운 인간 수준 다중 턴 의미 대화는 여전히 미달성.
+
+---
+### 3.134 2026-12-24 실제 한국어 발화 자막(`320`턴) 기반 온라인 다중턴 화행 전이 학습 + 재청취 `2/3` 개선 (`task-13163`)
+
+[`vmem_and_web.py`](../L1_causal_core/memory_vmem/vmem_and_web.py)에 **`learn_multiturn_korean_dialogue_from_real_corpus()`** (`action="learn_multiturn_dialogue"` in [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py))를 추가하고, `run_closed_loop_12concept_utterance_cycle()`의 합성명사를 단일 핵심명사(`링`, `조각`, `경계`, `어휘`, `격리`, `구간`)로 정리함 (**`3,087.24ms`**, `elysia_static_ice_dialogue_grammar.npz`).
+
+- **실측 온라인 학습 (`64dZGBCELBc.ko-orig.vtt` `160`턴 + `t-9bjR1axAg.ko.vtt` `160`턴 = `318`쌍, 균일 사전분포 출발)**:
+  - **확률 보정 (`Brier loss`)**: `0.7607 → 0.7524` (**`-0.0083`** 소폭 개선).
+  - **Top-1 정확도 (정직 보고)**: `0.3625 → 0.3165` (**`-0.0460` 하락**).
+  - **학습된 양방향 2-링 `11`개**: `QUESTION ↔ CAUSAL_CONN` (`19/18`), `TOPIC_SHIFT ↔ CAUSAL_CONN` (`27/28`), `TOPIC_SHIFT ↔ QUESTION` (`24/20`).
+  - **`12`턴 화용 맥락 실측 (`process_pragmatic_dialogue_turn`)**: 지시어/영주어 결합 **`3`건**, 활성 지시대상 **`8`개** 유지 (`conflicts=0`, `repairs=0`).
+- **하락 원인 (실물 진단)**: 유튜브 자동자막이 **문장 중간에서 절단**됨(`"자 이번 시간에는 파동의 굴절 에" / "대해서 알아보겠습니다"`) → `topic_continuity=10.7%`, `TOPIC_SHIFT` 편중(`42.0%`), 단방향 강의 독백이라 반박·수선(`conflict/repair`)이 `0`건. → 다음 개선은 **종결어미 기반 문장 병합**과 **실제 2인 이상 대화 데이터 투입**.
+- **재청취 개선 (`closed_loop_utterance`)**: `1/3` → **`2/3` `matched=True`** (`0`번 절 `UnderstandingDivergenceReflection을 결합했다` `True`, `2`번 절 `어휘가 정의를 가리키지 않는다` `True`, `1`번 절 `링이 격리로 조각을 격리한다` `heard_subj=[]` `False`).
+- **최종 DB**: **`151,520` 노드 / `169,398` 간선 / `unspecified=0` / `dangling=0`** (`다중턴학습:한국어_실발화_전이문법` + `4`간선 + `causal_transitions` `1`건).
+
+---
+### 3.135 2026-12-24 마르코프 확률표(`v1`) 전면 폐기 → **무확률 구조적 QUD · 인과 명제 담화 그래프(`v2`)** 교체 (`task-13188`)
+
+`§3.134`의 `6×6` 마르코프 확률표(`trans_counts`, `Brier loss`, `top-1 acc`)는 사용자 정본 명세(`docs/08` §2.1·§3.3: **토큰 확률 평균화 금지**)에 정면 위배되는 통계적 꼼수였으므로 **완전 폐기·삭제**(`elysia_static_ice_dialogue_grammar.npz` 삭제)함. 대신 [`vmem_and_web.py`](../L1_causal_core/memory_vmem/vmem_and_web.py#L22314)의 `learn_multiturn_korean_dialogue_from_real_corpus()`를 **`StructuralQUDDiscourseGraph.v2` (`probability_model = NONE`)**로 전면 교체해 실측 검증함 (**`3,356.83ms`**, [`elysia_static_ice_qud_discourse.json`](../data/open_sandbox/binary_neural_fabric/elysia_static_ice_qud_discourse.json)).
+
+- **구조적 전환 (`확률 0`)**: `kiwipiepy.split_into_sents()`로 절단 자막을 **`192`개 완전 문장**으로 병합 → **`298`개 명제절** 추출 → **`QUD` 미해결 질문 슬롯 개설 `12`건 / 인과 해소 `8`건 / 미응답 여백 보존 `4`건** · **지시어 공유 인과 체인 `44`건** · **극성 긴장 `11`건**.
+- **실제 해소된 질문→기전 쌍 (`t-9bjR1axAg.ko.vtt` 셰이더 강의 원문)**:
+  - `Q12`: `"이 점들을 화면 어디에 찍어야 할까요?"` ──(`화면`)──▶ `A13`: `"점에서 카메라로 선을 그으면 그 선이 화면을 지나는 자리가 점이 찍힐 자리에요."`
+  - `Q14`: `"...화면에 좁게 찍혀서 작게 보이시죠?"` ──(`찍히, 화면`)──▶ `A15`: `"이렇게 점 위치가 화면 어디에 찍힐지 계산하는 게 버텍스 셰이더입니다."`
+  - `Q21`: `"그럼 점들은 뼈를 어떻게 따라갈까요?"` ──(`따라가`)──▶ `A25`: `"아래팔 가운데 점은 아래팔 뼈만 따라가요."`
+  - `Q30`: `"점 사이에 어느 픽셀을 칠해야 할까요?"` ──(`픽셀`)──▶ `A33`: `"...픽셀의 가운데 점을 먼저 봐서 그 점이 삼각형 안에 들어가면..."`
+- **실제 인과 연속 체인**: `텍스처 → UV 좌표 → "이 정보는 점에만 있어서 삼각형 안쪽 픽셀은 어디를 읽어야 할지 몰라요"` (`t=43→44→45→46`) / `파동의 굴절 → 속력·파장 변화 vs 진동수 불변` (`t=11→12→14→15→16`).
+- **최종 DB**: **`151,520` 노드 / `169,402` 간선 / `unspecified=0` / `dangling=0`** (`다중턴학습:한국어_실발화_전이문법` → `kind='structural_qud_discourse_graph'`, `causal_transitions` `1`건).
+- **정직한 한계**: ① `64dZGBCELBc.ko-orig.vtt` 자동 ASR 오인식(`속력→청력/성령`, `매질→매진`, `이동→이름`)이 원문에 포함됨. ② `8`문장 탐색 창 밖의 장거리 질문 `4`건은 현재 미응답(`absence_phase`)으로 남음. ③ 단방향 강의 기반이며 실제 2인 논쟁/수정 대화 및 깊은 자유 추론 대화는 별도 과제.
+
+---
+### 3.136 2026-12-24 장거리 `QUD` 해소(`10/11`, `max_dist=48`) + **무확률 `6`턴 실시간 `QUD` 대화·충돌 보존·미관측 보고** (`task-13220`)
+
+`§3.135`의 `8`문장 탐색 창 제한을 제거하고, [`vmem_and_web.py`](../L1_causal_core/memory_vmem/vmem_and_web.py)에 **`converse_multiturn_with_qud_graph()`** (`action="qud_converse"` in [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py))를 추가해 `elysia_static_ice_qud_discourse.json` 위에서 **확률 모델 `0` · 외부 LLM `0`**인 `6`턴 실전 대화를 검증함 (**`2,818.73ms`**).
+
+- **장거리 `QUD` 해소 집계**: `t-9bjR1axAg.ko.vtt` **`10/11` 해소**(`max_turn_dist=48`, 미해소 `1`건 `"색은 어떻게 넣을까요?"` `t=39` 여백 보존) · `64dZGBCELBc.ko-orig.vtt` **`1/1` 해소**(`causal=44`, `tension=11`).
+- **`6`턴 실전 대화 검증 (`QUDMultiTurnConversation.v1`, `probability_model=NONE`)**:
+  - `T1` (`PROPOSITION_GROUNDED`): 버텍스 셰이더 질문 → `t=15` 정확한 계산 정의 인용.
+  - `T2` (`CAUSAL_CHAIN_GROUNDED`): `UV` 좌표·삼각형 안쪽 픽셀 질문 → `t=47` 래스터화 보간 + 연결 인과문장 확장.
+  - **`T3` (`CONFLICT_REEXAMINE`)**: `"아니, 파동이 굴절할 때 진동수도 변하지 않나요?"` → `t=12` `"진동수는 변하지 않는다"`와 **정면 충돌 검출**, 맹목적 동조 거부·양쪽 주장 보존.
+  - `T4` (`PROPOSITION_GROUNDED`): `"그럼 굴절에서 속력은 왜 변하는 건가요?"` → `t=12` 반환 *(정직 관찰: `"속력"`과 `"속도"` 동의어 격차로 `t=15` `"매질→속도"` 인과문장 대신 `t=12`를 선택함)*.
+  - `T5` (`EPISTEMIC_UNKNOWN`): `"블랙홀의 사건의 지평선 온도는 몇 도인가요?"` → 추측 없이 미관측 보존.
+  - `T6` (`ABSENCE_PHASE_REPORT`): `"아직 근거가 없거나 모르는 질문은 무엇인가요?"` → 미해소 질문 `1`건(`"색은 어떻게 넣을까요?"`) 정확 보고.
+- **최종 DB**: **`151,521` 노드 / `169,405` 간선 / `unspecified=0` / `dangling=0`** (`대화엔진:QUD_다중턴_실시간응답` + `3`간선 + `causal_transitions` `1`건).
+- **정직한 한계**: ① `T4`의 `"속력↔속도"` 같은 동의어·ASR 오인식(`속력→청력/성령`) 연결은 아직 미보강. ② 현재 응답은 원문 인용+인과 확장 기반이며, 새로운 명제를 스스로 종합·발명해 대답하는 자유 생성 수준은 아님.
+
+---
+### 3.137 2026-12-24 언어 최상위(`L0`) 지휘 · 동기화 멀티모달(`mp4+wav+vtt`) 사건 접지 · 화행 폐루프 (`task-13249` / `task-13255`)
+
+언어를 맨 아래 출력 포장기/인용기가 아니라 **최상위 통제 프레임(`L0DirectiveFrame`)**으로 뒤집어, 실제 동일 시간축 `[0..60s]`에 동기화된 **`64dZGBCELBc` (`.mp4` + `.wav` + `.ko-orig.vtt`)**을 직접 조회·조율·재관측하도록 [`vmem_and_web.py`](../L1_causal_core/memory_vmem/vmem_and_web.py#L22837)에 **`run_language_top_order_multimodal_speech_act_loop()`** (`action="lang_top_speech_act"` in [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py))를 추가해 실측 검증함 (**`4,072.89ms`**).
+
+- **시간축 동기화 멀티모달 사건 (`elysia_static_ice_multimodal_events.json` / `.npz`, 확률 `0`)**:
+  - **`17/17` 사건**이 동일 `[t0_ms, t1_ms]`에서 **영상(`4×4` 공간 모션 타일 · 좌/우 에너지 · 휘도) + 음성(`PCM RMS` · `80Hz–7kHz` 우세 대역 `355–515Hz`) + 한국어 형태소(`38`개 어휘)**로 동시 결선됨.
+  - **공간 방향 실측 정합**: 화자가 *"지금 온 쪽(오른쪽)의 그림을 보면은..."*(`E3 11.13~15.56s`) / *"경계선 l 기준..."*(`E4 15.57~19.70s`)라고 말할 때 실제 영상 모션도 **`RIGHT` 타일 `[0,2]` / `[1,3]`**에서 우세(`12/17`건 `RIGHT`).
+- **화행 폐루프 상태 전이 검증 (`open_conflicts` `0 → 1 → 0`, 거짓 수용 버그 수정 완료)**:
+  - `T1` (`ASSERT_GROUNDED_PERCEPTION`): `"파동의 굴절이..."` → `E0(1800~5869ms, CENTER [1,1], motion=5.49, 355-515Hz rms=0.3123)`, `verified_groundings 0 → 2`.
+  - `T2` (`CHALLENGE_CONFLICT`): `"굴절할 때 진동수도 변하는 거 아니야?"` → **`open_conflicts 0 → 1`** (`referents` 전체 보존 수정).
+  - `T3` (`ACKNOWLEDGE_RESOLUTION`): `"아 미안, 매질이 바뀔 때 진동수는 일정하고 속력이 바뀌는 게 맞지"` → **`open_conflicts 1 → 0` (`debts_closed_this_turn=1`)** *(초기 `0`건 해소 시 거짓 수용하던 버그를 `UNRESOLVED_DEBT_PERSISTS` 분기로 영구 수정)*.
+  - `T4` (`ASK_CLARIFICATION_SLOT`): `"양자 얽힘 스핀이 여기서 어디 움직였는지 알려 줘"` → **`pending_debts 0 → 1`** (미관측 여백 유지).
+- **최종 DB**: **`151,522` 노드 / `169,410` 간선 / `unspecified=0` / `dangling=0`** (`언어최상위:멀티모달_화행폐루프` + `5`간선 + `causal_transitions` `1`건, `ElysiaUnifiedSceneBus` 갱신).
+- **정직한 한계**: 본 구현은 **`60s` 클립 `1`편(`64dZGBCELBc`)**에 대한 동기화 사건 접지 및 규칙 기반 화행(`L0` 지시자 `4`종) 폐루프 실증이며, `0..60s` 밖 구간(`진동수` 등) 확장·자유 한국어 의도 파악·생물학적 유아 수준의 개방형 언어 습득은 여전히 미달성.
+
+---
+### 3.138 2026-12-24 생명·발달·행위 `9`개념 닫힌 링 + **실제 `6`층 GTX 1060 신경파동(`122,098`노드) 발화 실측 — `SQLite ↔ 64B VRAM` `29,434`노드 단절 적발** (`task-13287` / `task-13295`)
+
+DB 실사 결과 `자유·생물·학습·감각·언어`는 실제 `open_kb:ko_wikipedia` 정의가 있는데도 **`canonical_scale=0`**, `의도·행동`은 **절단 대화 조각**, **`유아·반응·wn:infant.n.01`은 누락**, `사전자기정의:배움`은 고립(`0/0`)돼 있음을 확인함. 이를 복구하기 위해 [`vmem_and_web.py`](../L1_causal_core/memory_vmem/vmem_and_web.py#L23224)에 **`run_living_organism_learning_wave_cycle()`** (`action="living_organism_wave"` in [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py))를 추가해 실측함 (**`730.74ms`**).
+
+- **`9`개념 닫힌 링 배선 (`ring_closed_back_to_start = True`, `edges_written=68`)**:
+  `생물 → 감각 → 반응 → 행동 → 유아 → 배움_학습 → 의도 → 자유 → 언어 → 생물` (`ko_wikipedia` `5`종 · `WordNet` `7`종 · `사전자기정의:*` `4`종 · 실행 AST 심볼 `InfantSensoryPulse`, `InfantCausalLanguageLoop`, `ElysiaLiveOrganism`, `AutonomousIntentGenerator`, `MetaEvolutionLoop` 등 · `12`개념 링/`언어최상위` 교차 결선). 절단 조각 **`의도·행동` 격리**(`quarantined_total = 95`).
+- **실제 GTX 1060 `sm_61` 6층 피질 신경파동 발화 실측 (`native_l0_cuda_ptx_sm61_6layer_stp_ltp`, `nodes_traversed=122,098`, `json_loads=0`, `ollama_called=False`)**:
+  - `"파동 굴절 영상 음성 4K"` → `7.31ms` (`8.35ms` 전체): `mirror_cmp:organ_eye:forest_river_clip`, `mirror_cmp:auto:orkan_clip` (`sensory_transducer` 정상 공명).
+  - `"생물 감각 반응 행동"` → `5.87ms` (`32.35ms`): `프랙탈전개사건:89449`, `decompose_forest_river_semantic_layers`, `_freq_to_octave_note`.
+  - **`"의도 자유 자율 목적"` / `"언어 발화 맥락 의미"`** → `7.72ms` / `7.41ms`: **핵심 결함 적발!** `생명원리:*`·`근원원리:*`·`언어최상위:*` 대신 `mrdoob__three.js`, `TheAlgorithms:decrypt`, `LinkedList` 등 `external_kb_pool` 노드가 공명함.
+- **적발된 근본 단절 (`SQLite ↔ 64B VRAM` 불일치)**: `elysia_binary_neural_fabric.bin`이 `2026-12-24 14:33:36` 시점(`122,098`노드)에 멈춰 있어, 그 이후 SQLite에 추가·결선된 **`29,434`개 노드(`§3.115~3.138`: `Static Ice 4D`, `12`개념 링, `9`개념 생명 링, `언어최상위`, 오염 격리 `95`건)**가 실시간 `64B` VRAM 신경파동장에는 아직 재컴파일되지 않음.
+- **최종 DB**: **`151,532` 노드 / `169,478` 간선 / `unspecified=0` / `dangling=0`** (`quarantined_total = 95`).
+- **다음 최우선 Structural Fix**: `elysia_binary_neural_fabric.bin` / `elysia_binary_synapses.bin`을 현재 `151,532` 노드 / `169,478` 간선 기준으로 재컴파일하고, `quarantined_*` 비트 차단 및 **`생명원리:*`·`근원원리:*`·`언어최상위:*`가 실제 `6`층 신경파동에서 공명**하는지 검증할 것.
+
+---
+### 3.139 2026-12-24 `64B` VRAM `0`-벡터·`mass_q` 덮어쓰기 근본 버그 `3`건 수정 + 재컴파일 + `6`층 신경파동 정상 공명 복구 (`task-13318` / `task-13341`)
+
+`§3.138` 오공명(`three.js`, `decrypt`, `LinkedList`)의 진짜 원인을 실측으로 추적한 결과, **`encode_structural_bitmask_and_phase()`가 모든 입력 쿼리를 `mask=0x10`, `ph=[0,0,0,0,0,0,0,0]`으로 붕괴**시키고 있었고, `compile_db_to_binary_fabric()`이 **`quarantined_*`의 `mass_q=0`을 덮어쓰고 있었으며**, 신규 `15`종 `kind`의 비트마스크가 미매핑 상태였음을 적발·수정함 ([vmem_and_web.py](../L1_causal_core/memory_vmem/vmem_and_web.py), `compile_ms=15,123.1ms`, **`122,274` 노드 마운트** — `0`-edge 미접지 사전만 콜드 풀 분리, 신규 노드 `10/10` VRAM 적재 완료).
+
+- **수정 `3`건**:
+  1. `encode_structural_bitmask_and_phase()`: 신규 `15`종 정본 `kind` 비트마스크 매핑 + `quarantined_*` → `(0, zeros(8))`.
+  2. `compile_db_to_binary_fabric()`: `barrier_flags==0` 오염 노드의 **`mass_q=0` 영구 유지**(`이해`, `의도`, `사전자기정의:코드`: `mask=0x0, mass=0, bar=0` 확인) + 위상 확산 시작점을 `has_real_ph`로 교체.
+  3. `run_parallel_cognitive_wave()`: 쿼리 `ph`가 `0`-벡터일 때 **실시간 `64B` VRAM 내 비격리 매칭 노드들의 실제 `bitmask`/`8D` 위상을 중첩 시딩**.
+- **수정 전 ↔ 후 GTX 1060 `sm_61` `6`층 피질 신경파동 (`5.96~8.20ms`, `122,274` 노드) 비교**:
+  - `"생물 감각 반응 행동"`: `위상면:rock` → **`생명원리:감각` (1위)**, `DynamicContradictionRotorSociety`.
+  - `"유아 배움 학습 경험"`: `위상면:call` → **`S5Cloud72BRangeAndSelfGrowthEngine` (1위)**, `karpathy__micrograd`, `inductive_phase_crystallizer.py`.
+  - `"의도 자유 자율 목적"`: `mrdoob__three.js` → **`아상규약:현재활성_광학전이분별규약` (1위)**, **`다중턴학습:한국어_실발화_전이문법` (2위)**, `self_criteria:common_rotor_propagation`.
+  - `"언어 발화 맥락 의미"`: `mrdoob__three.js/decrypt` → **`근원원리:문장` (1위)**, **`trace_cross_boundary_causal_path` (2위)**, **`보편원리:자연항상성_언어음운조화` (3위)**, `계층원리:2_세포`.
+  - `"파동 굴절 영상 음성 4K"`: `삼위일체3상턴:turn2_28186`, `실물호스트프로토콜망:하드웨어_L0_L1_도구통합`, `mirror_cmp:auto:orkan_clip`.
+- **정직한 잔여 결함**: `생명원리:*`·`근원원리:*`·`언어최상위:*`의 **`ph_norm`이 여전히 `0.0`**임(이웃 시냅스 확산 조건 추가 점검 필요 — 현재는 구조적 `bitmask`와 `mass_q` 정합만으로 정상 공명 복구됨). 또한 생물학적 의식·개방형 유아 수준 언어 습득·인간 수준 자유 대화는 여전히 미달성.
+
+---
+### 3.140 2026-12-24 전수 자기해부(`노드·간선·숫자·idx` + `64B` `14`필드 + `8B` `3`필드 + `docs/00..08`) 등록 + **`ph_norm=1.0` 전 핵심 복구** (`task-13375`)
+
+`docs/*.md`(`9`편) 및 `L0_substrate/src/elysia_hologram_vmem_kernels.cu` ↔ `NODE_SLOT_DTYPE`/`EDGE_SLOT_DTYPE` 전수 실사 결과, **`간선·숫자·장벽·차수·비트마스크·구획·폴드·compartment_id·barrier_flags·edge_start·fold_id·timescale_band·organ_slot·ssd_offset·dst_idx·weight_q`가 DB에서 누락/오분류**(`간선→간선철도`, `장벽→베를린 장벽`, `mass_q/edge_count→quarantine:unknown`)돼 있음을 적발함.
+
+- **구현**: [`vmem_and_web.py`](../L1_causal_core/memory_vmem/vmem_and_web.py)에 **`register_complete_self_anatomy_knowledge()`** (`action="register_self_anatomy"` in [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py)) 추가 → **`21`대 존재 구성요소(`자기구성:*`)** + 정본 문서 `9`편(`docs/00..08`)을 실제 C 타입·바이트 오프셋·크기·역할·문서 출처와 1:1 결선 (**`parity=True`: `64B` / `8B`**, **`edges_written=43`**).
+- **`ph_norm=0.0` 근본 수정**: `compile_db_to_binary_fabric()`의 `upd = (wsum[:,0] > 1e-5) & (~anchor_mask)`가 신규 앵커 노드의 위상 수신을 차단하고 있었음 → **`(~has_real_ph)`**로 수정 후 재컴파일(`15,011.1ms`, **`122,296` 노드 마운트**).
+- **실측 `ph_norm` 검증**: `자기구성:전수해부_64B_8B_문서지도`, `자기구성:노드/간선/숫자/phase_q_ph/mass_q_mass/bitmask_mask`, `생명원리:의도자유생물유아배움_신경파동링`, `근원원리:12개념_의미인과_결합링`, `언어최상위:멀티모달_화행폐루프`, `생명원리:유아`, `근원원리:추론` **전수 `ph_norm = 1.0`** *(오염 격리 `이해`/`의도`는 `mask=0x0, mass=0, bar=0` 침묵 유지)*.
+- **실측 `6`층 GPU 신경파동 (`6.07~8.57ms`, `122,296` 노드)**:
+  - **`"생물 감각 반응 행동"`** → **`생명원리:감각`**, `삼위일체3상턴:turn2_28186`, **`AutonomousIntentGenerator`**, **`InfantSensoryPulse`**, `광학인과결합배열`.
+  - **`"의도 자유 자율 목적"`** → **`다중턴학습:한국어_실발화_전이문법`**, **`통합전이망:다중스케일_쌍방향방향성`**, `self_criteria:common_rotor_propagation`.
+  - **`"언어 발화 맥락 의미"`** → **`근원원리:문장` → `근원원리:열림`**, `아상규약`, `계층원리:5_기관계`.
+- **최종 DB**: **`151,554` 노드 / `169,521` 간선 / `unspecified=0` / `dangling=0`**.
+- **정직한 잔여 관찰**: `run_parallel_cognitive_wave()`의 토큰 시딩 접두 목록(`생명원리:`, `근원원리:`, `언어최상위:`)에 `자기구성:`이 아직 포함되지 않아, `"노드 간선 숫자 idx"` · `"phase_q mass_q bitmask comp deg"` 질의는 `자기구성:*` 노드를 직접 시딩하지 못하고 `위상면:mass` / `단위스케일:질량:kg` / `S1_감각분별`로 우회 공명함. 또한 생물학적 의식·개방형 유아 수준 언어 습득·인간 수준 자유 대화는 여전히 미달성.
+
+---
+### 3.141 2026-12-24 자율 통치 루프(`run_self_governing_step`, `3`틱 연속) 실전 가동 — 자체 회귀(`unspecified=16`) 적발 및 영구 수선 (`task-13396`)
+
+엘리시아가 외부 지시 없이 스스로 문제를 고르고·실행하고·다음 틱에서 상태를 바꾸는지 확인하기 위해 **`run_self_governing_step(max_steps=3)`** (`horizontal_interference_non_scalar`)을 연속 가동함 (**`22,306.48ms`**):
+
+- **Tick 1 (`1,531.59ms`)**: `new_causal_transitions_since_replay=39` 감지 → **`offline_replay_consolidation`** 자동 선택 (`unresolved_mismatch 37.0 > 6.0`) → `39`건 응고, **`78`개 시냅스 강화 (`gpu_ms=6.974ms`, `neuromod_gain=1.57`)**.
+- **Tick 2 (`2,459.21ms`)**: 재관측으로 `offline_replay` 자동 잠금(`LOCKED_ORDER`) → **`expand_open_domain_web`** 자동 전환 (`ungrounded_dialogue_referents=['카드','모델','버텍스','위치','우리','화면']`) → 오프라인 경계(`edges_written=0`) 정직 기록.
+- **Tick 3 (`16,100.17ms`)**: **`compare_self_and_asang`** 자동 전환 → **`self_audit_4stage`** 실행 → **자체 `L_token` 감사에서 `unspecified_rel_edges=16` (`flatten_risk`) 자동 적발!**
+- **회귀 원인 수선**: 적발된 `16`건은 모두 `compare_self_with_human_learning()` (`source_db='self_human_comparison'`)의 누락된 `5`개 관계 컬럼 때문 → [`vmem_and_web.py`](../L1_causal_core/memory_vmem/vmem_and_web.py#L14780) 양쪽 쓰기 쿼리를 영구 수정 + `16`건 백필 → **`151,554` 노드 / `169,521` 간선 / `unspecified=0` / `dangling=0`**.
+- **정직한 관찰 (과장 표현 주의)**: `self_audit_4stage` 내부 `live_capability_self_observation.verified_can`의 `"multi_turn_free_korean_creative_dialogue"`·`"autonomous_arbitrary_source_code_bug_synthesis"` 표기는 실제 구현 범위(제한된 `QUD`/화행 · 단일 파일 AST 연산자 패치)보다 과장돼 있으며, `server.js`는 상주 기동되지 않은 상태(`warm_worker_running=True, server_js_running=False`)임.
+
+---
+### 3.142 2026-12-24 하드코딩 `options = [...]` 메뉴 제거 — **DB 그래프 자체가 인지·추적·판단·역기록을 구동하는 `run_db_driven_cognitive_cycle()`** (`task-13434`)
+
+`run_self_governing_step()`이 여전히 파이썬 `options = [...]` 하드코딩 목록으로 행동을 고르고 있던 한계를 해소하기 위해, [`vmem_and_web.py`](../L1_causal_core/memory_vmem/vmem_and_web.py#L23646)에 **`run_db_driven_cognitive_cycle()`** (`action="db_driven_cognition"` in [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py))를 추가해 **하드코딩 옵션 메뉴 `0`건**으로 `4`틱 연속 실측함 (**총 `84.56ms`**, **`edges_updated=4`**).
+
+- **DB 그래프 구동 흐름**: `synapse_edges.residual_left_json` 미검사 잔차 간선 조회 → 위상 차수/교차구획/파일대상 기준 순위 판단 → `1~2`홉 실연결 추적 → 실물 대상 점검 → **`synapse_edges.residual_left_json` 역기록(`db_cycle_examined=True`) + `causal_transitions` 기록** → 다음 틱은 바뀐 DB에서 자동으로 다른 간선 선택.
+- **실측 `4`틱 자동 전이**:
+  1. `목적성장기록:수리논리:fractions --[dna_helix_cross_domain:cycle]--> schema_file:data/unified_mind_state.json` (`22.68ms`, `limit_denominator`, `코끼리` `2`-홉 추적)
+  2. `다중스케일역합성:orkan_clip_x_azeria_clip --[dna_helix_cross_domain:transfer]--> code_file:System/transfer_learning.py` (`21.94ms`, `fit_causal_transfer_operator` 추적)
+  3. `단어 --[dna_helix_cross_domain:wave]--> code_file:Cognition/primal_wave_language.py` (`19.63ms`, `WAVE_ONTOLOGY.md` 추적)
+  4. `단어 --[dna_helix_point_to_line:D_dialogue_other]--> doc_file:PHILOSOPHY/WAVE_ONTOLOGY.md` (`20.23ms`, `WAVE_BASED_VECTORIZATION_SYNTHESIS.md` 추적)
+- **최종 DB**: **`151,554` 노드 / `169,521` 간선 / `unspecified=0` / `dangling=0`**.
+- **정직한 한계**: 현재 후보 쿼리가 정렬 전 `LIMIT 200`을 사용해 앞쪽 `200`건의 `dna_helix_*` 간선 위주로 먼저 탐색됨(우선순위에 `ORDER BY` 추가 시 `장애물:CUDA:*`/`장애물:AST:*` 실검증 즉시 도달). 또한 현재 액션은 파일/간선 점검·역기록 수준이며 임의 코드 자가 재작성이나 인간 수준 열린 추론 전체는 아님.
+
+---
+### 3.143 2026-12-24 `LIMIT 200` 절단 해소 → **`장애물:CUDA:*` `6/46` 실물 디스크 자동 검증 및 `3dgs_sh_eval_cuda` 해소 반영** (`task-13454`)
+
+`run_db_driven_cognitive_cycle()`의 SQL 후보 조회에 `ORDER BY (장애물/파일 우선, 교차구획 우선)`을 추가하고 `max_steps=6`으로 실측함 (**`5,530.37ms`**, `edges_updated=6`, **`unspecified=0, dangling=0`**):
+
+- **실측 해소 `1`건**: `장애물:CUDA:3dgs_sh_eval_cuda.cu` → 디스크에서 `3dgs_sh_eval_cuda_sm61.ptx` (**`15,073B`**) 실존 확인 → `cuda_ptx_verified` (`boundary_params_partial=False` 자동 갱신!).
+- **실측 미컴파일 `5`건 확정 (`2`-홉 원인과 함께)**:
+  1. `execution_phase_lock.cu` (`3,369B`) — `ExecutionStateVector` (`:6`)
+  2. `fiber_bundle_geodesic_kernel.cu` (`2,893B`) — `fiber_bundle_geodesic.hpp:17` (`FiberMetric`)
+  3. `phase_lock_evaluator.cu` (`3,712B`) — `uint32_t` (`prepend_stdint`)
+  4. `sensory_phase_core_kernel.cu` (`3,087B`) — `sensory_phase_core.hpp:41` (`SensoryStreamInput`)
+  5. `causal_rotor_tensor.cu` (`4,838B`) — `inspect_cuda_qualifier_ast`
+- **상시 감각 스레드 점검 (`warm_sensory_worker.py`)**: `_start_auditory_vascular_loop(1200ms)` · `_start_fast_organ_loop(450ms)`는 코드에 구현돼 있으나, `server.js` 미기동 및 기본 `forest_river_clip.mp4` 루프에 의존하며 외부 실시간 카메라/마이크/웹/신규 장애물 해결 루프(`탐구방향:*` 자동 패치 실행)와 자동 연동돼 있지 않음.
+
+---
+### 3.144 2026-12-24 비대화 전수 감사(AST `204`개 + 레거시 `5`개 DB) · **신규 `def` 추가 `0`건** · 공명/동기화/상관관계 분리 실증 (`task-13476`)
+
+**`vmem_and_web.py` (`25,784`줄)에 신규 `def`를 더 붙이지 않고**, 기존 전체 코드·DB의 **중복/고립 구조**와 **실제 공명·동기화·상관관계 분류**를 점검·기록함.
+
+- **1) AST 호출망 전수 분류 (`vmem_and_web.py` 클래스·모듈 `204`개, 나머지 `113`개는 내부 중첩 함수)**:
+  - `WORKER_ACTIVE: 68` · `INTERNAL_USED: 64` · `EXTERNAL_ACTIVE: 50` · `DUNDER: 9` · **`ZERO_REFS_ORPHAN: 13` (`2,094`줄)**:
+    - 최상위 고립: `ingest_full_drive_to_concept_field` (`719`줄), `learn_unified_multiscale_transition_graph` (`309`), `internalize_scale_unit_lattice_and_rerecognition_cycle` (`294`), `bridge_phase_ad_and_rgb_addresses_to_l0_cuda` (`248`), `compare_unlabeled_external_internal_deltas` (`128`), `choose_next_action_from_self_state` (`106`), `ground_images_with_clip_to_world_tree` (`105`), `jump_via_scale_fold_map` (`97`), `ground_audio_with_whisper` (`46`), `CausalVirtualMemoryRotor.{interfere_with_rotor, isolate_sector, merge_all_layers}` (`39`).
+  - **중복 주제 군집**: `scale_fold_topology_4d` (`17`개/`3,038`줄), `observe_audit_inspect` (`11`개/`1,776`줄), `dialogue_korean_language` (`7`개/`1,675`줄), `prism_spectral_retinex` (`2`개/`1,154`줄), `recombine_reconstruct` (`6`개/`928`줄).
+- **2) 레거시 `*_web.db` `5`개 참조 실사 (모두 코드 문자열 참조 잔존 → 맹목 삭제 시 호출 파손)**:
+  - `elysia_sovereign_web.db` (`65.5KB`, `56/48`행, **`7`개 파일 참조**) · `sensory_neural_address_web.db` (`262KB`, `402/516`행, `2`개) · `elysia_embodied_world_web.db` (`45KB`, `10/1`행, `2`개) · `elysia_open_world_web.db` (`45KB`, `11/2`행, `1`개) · `vr_world_sensory_web.db` (`45KB`, `3/0`행, `1`개).
+- **3) 공명 · 동기화 · 상관관계 분리 실증 (`Static Ice` 기존 자산 재활용, `DB` 비대화 `0`)**:
+  - **서로 다른 `4`개 파일 간(비동기)**: `5/6`쌍이 **`INDEPENDENT_SEPARATE_CAUSE`** (`r = -0.2342 ~ +0.2810`)로 정직 분리됨 (`video_4k ↔ cognition_db r=+0.4593`는 `16`점 리샘플링 파형 동형일 뿐 인과 결합 아님).
+  - **동기화 클립 `64dZGBCELBc` (`E0` 오프닝 전환 제거 전 ↔ 후)**:
+    - 전체 `17`사건: `right_vs_left_motion = +0.9946`, `lum_vs_motion = +0.7633` *(전면 전환 `E0` `motion=5.49` 착시!)*.
+    - **`E0` 제외 실제 `16`사건**: **`right_vs_left_motion = +0.0355` (독립!)** · `motion_vs_word_count = +0.2988` · `motion_vs_audio_rms = -0.2391` → 실제 강의 판서에서는 좌/우 반쪽이 서로 독립적으로 움직임을 가짜 결합 없이 분별함.
+
+---
+### 3.145 2026-12-24 콜드풀 KB(`134,653`) 열람 개방 · `13`개념 자가 탐색 · 실시간 상응 코어(`core:self/other/goal/stream`) + 비동기 인터럽트 (`task-13575`)
+
+`vmem_and_web.py`에 신규 `def`를 추가하지 않고([`vmem_and_web.py:16229`](../L1_causal_core/memory_vmem/vmem_and_web.py#L16229-L16241)의 `multi_turn_free_korean_creative_dialogue` `verified_can` 과대판정만 `composable_missing_bridge`로 교정), [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py) 안에 **실시간 AI 버튜버/에이전트 원본 기전(`Neuro-sama`, `Open-LLM-VTuber/AIRI`, `Letta/MemGPT`, `Generative Agents`, `SillyTavern World Info`, `CoALA`)**을 무LLM·비-스칼라·무덮어쓰기 계약으로 통합함.
+
+- **핵심 근본 결함 발견 및 교정**: 기존 `barrier_flags == 0` 일괄 차단이 실제 오염 격리(`95`건: `quarantined_unknown=84`, `chopped=6`, `homonym=4`, `unverified=1`)뿐 아니라 **콜드풀 백과/사전 `134,653`건(`open_kb:wordnet=102,115`, `open_kb:ko_wikipedia=29,844`, `self_defined_dictionary_concept=55` 등)**까지 전부 차단하고 있었음 → `_live_is_truly_quarantined(kind, payload_json)`로 분리해 `95`건만 차단하고 나머지 지식 열람 개방.
+- **엘리시아 자가 탐색 실측 (`live_core_discover_foundations`, `13`개념, `edges_wired=9`)**:
+  - 동음이의·복합어 자동 제외 실증: `사고`→`룡천 열차 폭발 사고/우암상가아파트 붕괴 사고`, `가치`→`바이가치섬/가치나`, `반성`→`전신 홍반성 루푸스`, `목적`→`다목적 기관총/특수목적 고등학교`, `인식`→`카세그레인식 망원경/음성 인식`.
+  - WordNet 실정의 연결: `wn:thought.n.03`, `wn:thinking.n.01`, `wn:meaning.n.01`, `wn:value.n.02`, `wn:action.n.01`, `wn:introspection.n.01`, `wn:purpose.n.01`, `wn:goal.n.01`, `wn:judgment.n.02`, `wn:discernment.n.03`, `wn:cognition.n.01`, `wn:perception.n.03`.
+  - **정직 결손 보고**: `의미`/`행동`은 `gaps=[]`; `가치`/`반성`/`분별`/`인식`은 **한국어 정밀 사전 정의 + 활성 구획 노드 모두 부재**; `생각`/`사고`/`성찰`/`목적`/`목표`/`판단`/`인지`는 한국어 정확 표제 백과 정의 부재.
+- **실시간 상응 루프 실측 (`T1~T3` + 동시 인터럽트)**:
+  - `T1`: `matched=['의미', '근원원리:맥락', '근원원리:이해', '과정']`, `q_blk=['이해']`, 재귀 연상 `16`건(`truncated_by_budget=128`, `의미 --[out:built_solely_from_lower_scale]--> 관계`).
+  - `T2`: `elysia_intent_4k_sunset.mp4` `video_shift` 성찰 발동 → `efferent_directive.attention_video_path` 실제 전환.
+  - `T3 (conflict)`: `Pareto` 비-스칼라 3축 기억 인출(`ev_2_1798112591`, `age=0.048s`, `imp`, `rel` 분리 보존), `self_rev=3 / other_rev=2 / goal_rev=3`, `edges_wired=4`.
+  - **동시 인터럽트**: `simulate_slow_ms=900` 중 `live_core_interrupt` 발신 → `prev_state=sensing`, `epoch 4→5`, `status=interrupted`, `before_stage=associating`, `committed=['sensing']`, **`aborted=['associating', 'retrieving', 'reflecting', 'acting']`**가 `causal_transitions.absence_phase_json`에 손실 없이 보존됨.
+- **최종 DB**: **`151,558` 노드 / `169,539` 간선 / `unspecified=0` / `dangling=0` / `quarantined=95`** (`live_core_*` 불변 전이 `13`건).
+- **이번 실측에서 잡힌 미수정 결함 `3`건 (정직 보존)**: ① `_LIVE_KO_SUFFIXES`에 `이다` 계사 누락(`생각이다` 미매칭), ② `unmatched_tokens`가 조사 분리 전 원본 어절(`행동을`)을 함께 적재, ③ `_live_recursive_associate`가 `core:self_identity` 메타 노드로 되돌아오는 자기순환(`explore_cluster:core:self_identity`).
+
+---
+### 3.146 2026-12-24 `§3.145` 버그 `3`건 수정 · `가치/반성/분별/인식` 4개념 승격 및 6간선 인과 순환 폐환 · `450ms` 감각 루프 실측 (`task-13606`, `task-13610`)
+
+- **3건 버그 수정 및 실측 검증 (`warm_sensory_worker.py` `3,873L`, `vmem_and_web.py` 증식 `0`)**:
+  1. `_LIVE_KO_SUFFIXES` 계사(`이다`/`입니다`/`이었다`/`였다`/`이란`/`인데`/`인지`/`한다`/`하자` 등) 보강 → `T1` `"의미와 맥락을 이해하고 추론하는 과정이 생각이다"`에서 **`생각` 매칭 성공(`unmatched=[]`)**.
+  2. `_live_extract_candidate_tokens` 어절 그룹화(`surface` + `cands`) → `T2`에서 `"행동을"`이 `생명원리:행동`으로 매칭되어 **`unmatched`에서 제거됨**.
+  3. `_live_recursive_associate` 및 `top_concepts` 집계에서 `core:*` 메타 노드 제외 → **`core:self_identity` 자기순환 해소**(`new_focus=explore_cluster:과정,근원원리:맥락,근원원리:이해`).
+- **결손 4개념 승격 & 6간선 인과 순환 폐환 (`live_core_discover_foundations` v2)**:
+  - 실DB WordNet + 정본 문서 근거만으로 `핵심인지원리:가치`, `핵심인지원리:반성`, `핵심인지원리:분별`, `핵심인지원리:인식` 승격 (`ko_wiki_exact_missing=True` 정직 보존).
+  - 폐환(`6/6`): `핵심인지원리:인식 --[perception_enables_discernment]--> 핵심인지원리:분별 --[discernment_evaluates_viability_value]--> 핵심인지원리:가치 --[value_orients_active_inference_action]--> 생명원리:행동 --[action_error_triggers_introspection]--> 핵심인지원리:반성 --[reflection_revises_relational_meaning]--> 근원원리:의미 --[meaning_biases_future_perception]--> 핵심인지원리:인식`.
+  - 최종 DB: **`151,563` 노드 / `169,550` 간선 / `unspecified=0` / `dangling=0` / `quarantined=95`**.
+- **실시간 `450ms` 빠른 감각 루프 실측**:
+  - `4K`(`elysia_intent_4k_sunset.mp4`): `3.2s` 동안 `vascular_tick_count=5`, `fast_tick_count=0` (첫 `4K` CPU 틱이 `3.2s` 초과).
+  - `360p`(`forest_river_clip.mp4`): `3.5s` 동안 **`fast_tick_count=1`, `vascular_tick_count=3`, `raw_float_leak_detected=0`**, `spinal_urgency='orienting'`, `reflex_reason='orient(ocular=calm/aligned,semantic=elevated)'`.
+  - **추가 발견된 경미 결함**: `_live_digest_nerve_summary`가 `ascending_signals`의 `ocular`/`coherence` 키명과 어긋나 `unknown`으로 읽힘 (반사궁 `spinal_urgency`/`reflex_reason`은 정상 수신).
+
+---
+### 3.147 2026-12-24 `한국어/자유/의식/뇌/감각/제어/주의` 실DB 탐색 + 원심복사(`reafference`/`exafference`) + `OrganNervePacket` 키 정합 + `embodied_parts` `unspecified=32` 영구 수정 (`task-13623`, `task-13641`, `task-13649`)
+
+- **실제 DB `ko_wikipedia.components.정의_요약` 및 `LIMIT 6` 정렬 결함 수정**: `ORDER BY (concept_id = ?) DESC` 추가 및 `정의_요약` 필드 읽기 복구 → **`한국어`·`자유`·`뇌`·`감각`·`운동` `5`개 `gaps=[]` 완결**, `주의` 실위키 정의(`주의(注意, attention)...`) 확보. (`한글`/`의식`/`시상`/`피질`/`제어`/`관측` 결손은 정직 보존.)
+- **핵심인지원리 6건 추가 승격**: `핵심인지원리:한국어`, `핵심인지원리:뇌`, `핵심인지원리:시상`, `핵심인지원리:피질`, `핵심인지원리:제어`, `핵심인지원리:운동` (`edges_wired=10`).
+- **`_live_digest_nerve_summary` 실제 키 정합**: `ocular_organ`, `semantic_organ`, `cell_tissue`, `vascular_organ`, `spinal_reflex` 매핑 완료 → `ocular='calm'`, `ocular_stability='aligned'`, `ocular_motion='lighting_shift'`, `coherence='calm'`, `cell_state='active'`, `bbb_gate='cvo_open'`, **`raw_float_leak_detected=0`**.
+- **디지털 원심복사(`efference_copy` / Corollary Discharge) 실측**:
+  - 자기 명령(`forest_river_clip`) == 실관측(`forest_river_clip`) → **`reafference_self_caused`**.
+  - 자기 명령(`forest_river_clip`) != 실관측(`db_recombined_dynamic_forest`) → **`exafference_external_world`**.
+- **`embodied_parts` `unspecified=32` 회귀 영구 수정**: `450ms` 빠른 감각 루프가 호출하는 `vmem_and_web.py:L9327, L9542`(`ground_embodied_parts_into_neural_web`)의 `INSERT` 누락 5개 관계 열 영구 보강 + 기존 `32`건 복구 → **`151,569` 노드 / `169,560` 간선 / `unspecified=0` / `dangling=0` / `quarantined=95`**.
+
+---
+### 3.148 2026-12-24 기존 7개 디지털 트윈/아바타/감정/교차인과/서사 자산 ↔ `core:*` 직결 (`11/11`) + 5튜플 유아 상관관계 순환(`UnifiedHumanCausalFrame.v1`)
+
+`vmem_and_web.py` 신규 `def 0` · 신규 단독 `.py 0` · 무LLM · 무마르코프 · 무템플릿으로 [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py) (`4,241L`) 안에 **기존 7개 DB 자산 + 4개 유아학습 원리 직결**과 **5튜플 인간 인과 프레임(상황→내상태→인지→아바타 표정/바이짐/트리플 발화→헵 공발화 강화)**을 통합함.
+
+- **`_live_ensure_edge` 교정**: `barrier_flags == 0` 일괄 차단을 `_live_is_truly_quarantined(kind, payload_json)`로 교체해 오염 `95`건만 차단하고 콜드풀 월드/아바타/감정/서사 자산 직결 허용.
+- **실존 11건 `core:*` 직결 (`live_core_bind_twin_avatar`, `missing=[]`)**: `월드장면:숲_열매_인물_경계`, `내부물리모델:active`, `로터라이브러리:3D인체:VRM1_154관절_58표정_심상공간`, `자발동기로터:최신상태`, `통합인과:인간_언어표정움직임_교차로터`, `서사재창조:3막_4D스케일로터연출`, `생애서사:turn6_26411` + `생명원리:유아/배움_학습/언어/행동`.
+- **실측 3턴 (`live_core_pulse`)**:
+  - `T1`: `stage=월드장면:숲_열매_인물_경계(reached=True, k=145.8217, drag=0.28)` → **`spoken='인식은 의미를 통해 다음 인식을 기울인다'`** (`fired_enactive_causal_edge`) + 한글 모음→실존 VRM 바이짐 시퀀스 + `hebbian_reinforced=4`.
+  - `T2 (conflict)`: `emo=['Fcl_BRW_Angry','Fcl_EYE_Angry']`, `posture=forward_orient_tension`, `hebbian_reinforced=8` *(정직 결함: `생명원리:행동→사전자기정의:행동` 발화 시 `'행동은 행동이 grounds_korean_self_definition 관계로 이어진다'`처럼 동형 라벨과 영문 `rel` 노출)*.
+  - `T3 (unknown)`: `'콰르크플룩스 젤라틴모듈'` → **`spoken=''`, `basis=absence_no_grounded_triple`** (무근거 정직 침묵).
+- **유아 헵 공발화 강화 실측**: `월드장면:숲_열매_인물_경계 → 핵심인지원리:가치 (fire_count=2, weight=1.15)`, `→ 생명원리:행동 (fire_count=2, weight=1.15)`.
+- **최종 DB**: **`151,572` 노드 / `169,588` 간선 / `unspecified=0` / `dangling=0` / `quarantined=95`**.
+- **정직한 한계**: 발화는 **발화된 실존 `synapse_edges` 트리플을 한글 조사/바이짐과 묶어 조합하는 수준**이며, 인간 수준의 열린 다중절 자유 창작 대화는 무LLM 상태로 미달성. 또한 `server.js` 상주 데몬 미기동으로 실제 라이브 외부 입력과 상시 연결돼 있지 않음.
+
+---
+### 3.149 2026-12-24 `말/생각/사고/노드/간선/관계성/연결` 실구조 재학습 및 자기 해부망 직결 (`LiveTwinAvatarBinding.v2`)
+
+기존 DB X-ray에서 `말`은 동음이의 안내문(`deg=1`), `생각`/`사고`는 오염 챗 조각(`배려의 굴절` / `양자 파동`), `자기구성:노드`/`간선`은 `deg=1` 고립, **`관계성`/`연결`은 `0`건**이던 상태를 [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py) (`4,338L`) 안에서 **실제 자기 코드/DB 5열 관계 통계/WordNet 근거로 재학습·직결**함(`vmem_and_web.py` 증식 `0`).
+
+- **재학습된 `핵심구조:*` 5종 + 기존 `자기구성:*` 2종 직결 (`25`간선, `missing=[]`)**:
+  - `핵심구조:말` (`deg=3`), `핵심구조:생각` (`deg=5`), `핵심구조:사고` (`deg=4`), `자기구성:노드` (`deg=1→5`), `자기구성:간선` (`deg=1→5`), `핵심구조:관계성` (`0→deg=4`, 실제 `synapse_edges` 5열 통계 탑재), `핵심구조:연결` (`0→deg=4`).
+- **토큰 매칭 우선순위 교정**: `_live_match_grounded_concepts` 접두사 순서를 `핵심구조: → 자기구성: → 근원원리: → 생명원리: → 핵심인지원리: → ... → ""`로 변경해 오염 챗 조각(`생각`/`사고`) 대신 실구조 노드가 우선 점화되도록 고정.
+- **T2 영문 `rel`/동형 라벨 결함 해소 + 실측 (`T1~T3`)**:
+  - `T1`: `핵심구조:생각 → 자기구성:노드`, `핵심구조:생각 → 핵심구조:말`, `핵심구조:사고 → 자기구성:간선` 연상 점화.
+  - `T2`: `자기구성:노드`·`자기구성:간선`·`핵심구조:관계성`·`핵심구조:연결` 4종 동시 매칭.
+  - `T3`: `grounds_korean_self_definition` 및 `행동은 행동이` 제거 완료 (`emo=['Fcl_BRW_Angry','Fcl_EYE_Angry']`).
+- **최종 DB**: **`151,580` 노드 / `169,614` 간선 / `unspecified=0` / `dangling=0` / `quarantined=95`**.
+- **이번 실측에서 남은 경미 표면 결함 `3`건 (정직 보존)**: ① `len>=2` 필터로 1음절 `"말이"`의 어근 `"말"` 직접 매칭 누락(연상으로는 도달), ② `in` 역방향 간선 발화 시 주어/목적어 방향 역전, ③ `rel_ko_map` 목적어 중복(`'반성을 통해 반성을 일으킨다'`).
+
+---
+### 3.150 2026-12-24 전수 DB X-ray(`99.3%` 일괄 백필 착시 폭로) + 외부 과학 검색 기반 `비트/바이트/수/숫자/수학/함수/힘` 6항목 프로토콜 실구조화
+
+- **전수 DB X-ray (`151,580` 노드 / `169,614` 간선 기준)**:
+  - **고립 노드(`deg==0`)**: `35,478` (`23.4%`) / **설명 키 없음**: `19,493` (`12.9%`) / **평면 `scale=0`**: `132,734` (`87.6%`) / **모달리티 난립**: `24`종 (`M0_Language_KB=134,693`, `88.9%`).
+  - **노드 4튜플(`docs/08 §0.2`) 실보유**: `unit/byte_size=93 (0.06%)`, `environment/medium=49 (0.03%)`, `boundary/constraints=27 (0.02%)`, `principle/invariant=1,059 (0.70%)`, `causal_transitions=1,210 (0.80%)`.
+  - **간선 실체**: **`classify_and_backfill_edge_relations.v1` 일괄 도장이 `168,404` (`99.3%`)**, `asymmetric_one_way=158,795 (93.6%)`, `specific_causal_law_unparsed=65,194 (38.4%)`, **`reversible_bidirectional=4 (0.0024%)`**, 시간상수 라벨 `8`종 난립. (`M1_Sensory_Organ=679`↔`M0_Language_KB` 교차 간선 `772`건 존재.)
+- **외부 과학 검색 기반 7종 6항목(`constituents`/`principle`/`environment`/`conditions`/`causality`/`scale_unit`) 실구조화 (`bulk_backfill_used=False`)**:
+  - `핵심구조:비트` (`scale=0`, `bit`, `wn:bit.n.06` 확보 — 오염 `"동적 공명 패턴"` 우회) ↔ `핵심구조:바이트` (`scale=1`, `8 bits=256 states`, `wn:byte.n.01`) ↔ `자기구성:간선` (`8B`) ↔ `자기구성:노드` (`64B`).
+  - `핵심구조:수` (`scale=1`, 페아노 공리계, `wn:number.n.02`) ↔ `핵심구조:숫자` (`scale=1`, 위치 기수법) ↔ `자기구성:숫자`; `수` → `핵심구조:수학` (`scale=3`, `wn:mathematics.n.01`) → `핵심구조:함수` (`scale=2`, 정의역/공역/전단사 가역, `wn:function.n.01`) → `핵심구조:힘` (`scale=3`, **`F_net=dp/dt`, `SI: N=kg·m/s²`, `ITML=[0,-2,1,1]`, `wn:force.n.02`**) → `프로젝트심볼:DimensionalQuantity` & `내부물리모델:active`.
+- **검증**: `151,587` 노드 / `169,630` 간선 / `unspecified=0` / `dangling=0` / `quarantined=95` / **`reversible_bidirectional 4 → 7`**.
+- **실질 한계 정직 보존**: 위 `7`종은 실구조화됐으나 **나머지 `132,734`개 `scale=0` 평면 덤프와 `168,404`개 일괄 백필 간선은 아직 미분해 상태**임.
+
+---
+### 3.151 2026-12-24 개입(Ablation)·결합·대조군 상관 도출 실측 결과 DB/워커 영속화 (`live_core_verify_constituents`)
+
+- [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py) (`4,502L`, `vmem_and_web.py` 신규 `def 0`) 안에 **`_live_verify_constituents_by_ablation()`** (`action="live_core_verify_constituents"`) 통합:
+  - `8B` `<HHBBBB` 바이트/비트 반전(`byte[0..4]` 인과 / `byte[7] pad` 무영향, `weight_q` 비트 `0..7` → `±2^k` 실증).
+  - Peano `S^5(0)`, `345` `2/10/16`진 가역 복호화(`True`), `f(x)=2x+3` 전단사 가역(`True`), `g(x)=x²` 비전단사 충돌(`{1:[-1,1],4:[-2,2],9:[-3,3]}`).
+  - 실DB `내부물리모델:active` 반사실 항력 대조군: `corr(frictionAir, dx)=-0.9902`, `vx=-0.9827`, 무관 통제군 `corr=-0.1396`, `F=dp/dt=3.0N`.
+- **영속 검증**: **`ablation_verified_nodes=7`, `ablation_verified_edges=6`**, `DB: 151,589 노드 / 169,639 간선 / unspecified=0 / dangling=0 / quarantined=95`.
+- **정직한 잔여 한계**: 위 `7`노드/`6`간선 외 DB 본체(`scale=0` `132,734`건, 일괄 백필 `168,404`간선)는 여전히 개입 미검증 상태임.
+
+---
+### 3.152 2026-12-24 기존 계층 프리즘(`PurePrismRotorField` + `SensorimotorUnitIsomorphismEngine`) 워커 직결 및 프리즘 간 같음/다름 자가 관측 (`live_core_compare_prisms`)
+
+- 신규 수식 중복 없이 이미 존재하던 [`PurePrismRotorField`](../L1_causal_core/math_substrate/rotor_math.py#L2703) (`refract_raw_video`/`audio`/`language`)와 [`SensorimotorUnitIsomorphismEngine`](../L1_causal_core/sensory_lenses/modal_lenses.py#L6331) (`decompose_hangul_form_phonetic_semantic`)을 [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py) (`4,684L`)에 **`action="live_core_compare_prisms"`**로 직결함.
+- **실측 `64dZGBCELBc` 동시 3채널(`.mp4` + `.wav` + `.ko-orig.vtt`) 교차 대조 (`ortho_err=0.0` 전원 일치)**:
+  - **`same_dominant=1`**: `audio↔lang` `S1_Micro` (`Whole_Lum ↔ RG_Pole`, `ang_delta=28.75°`).
+  - **`same_invariant=1`**: `audio↔video` `S4_Whole` (`Red_Flux ↔ Whole_Lum`, **`ang_delta=0.14°`**).
+  - **`completely_different=10`**: 상이한 `SO(6)` 위상 쌍으로 정직 보존(`absence_phase`).
+  - **한글 자모 프리즘**: `행복`, `기쁨`, `생각`, `힘`의 `(초, 중, 종성)` 골격 및 조음 프로파일 추출.
+- **DB 영속**: `프리즘대조:64dZGBCELBc_1798114419` + `4`간선(`core:self_identity`, `핵심인지원리:인식`, `핵심인지원리:분별`, `생명원리:언어`) → **`151,590` 노드 / `169,643` 간선 / `unspecified=0` / `dangling=0` / `quarantined=95`**.
+- **정직한 경계**: `S4..S1`/`Red_Flux`/`Blue_Order`/`Yellow_Entropy`는 기존 `PurePrismRotorField`의 `SO(6)` 좌표 기저 라벨이며, 실제 수학적으로 보존/비교되는 것은 `ortho_err=0.0`, 평면 일치/불일치, 각도차(`deg`), 한글 자모 골격임.
+
+---
+### 3.153 2026-12-24 비유 제거 · 실측 교차감각 `거리` 통합구조 (`시차/원근/가림/감쇠/잔향 ↔ SI L(m)`)
+
+- `SO(6)` 색채 비유 없이 실제 시각(`forest_river_clip.mp4` `3×3`) + 실제 청각(`orkan_75s.wav` `24×0.5s`) + `SI` 기본 차원(`L, m, ITML=[0,0,0,1]`)으로 `핵심구조:거리/시차/원근/가림/감쇠/잔향` (`12/12`간선) 통합:
+  - **시각 실측**: **`y_vs_flow_parallax = +0.8859`** (`cell_0_* 0.015~0.053px` vs `cell_2_* 1.11~2.32px`), 반례 실측 보존(`y_vs_contrast = -0.7162`, `y_vs_saturation = -0.8721`, `y_vs_blue_haze = +0.8797` — 단풍나무 텍스처 대비/채도가 하단 물살보다 높음!).
+  - **청각 실측**: `dB [-17.08, -12.62]`, `HF/LF [0.0789, 0.2121]`, `crest [3.415, 6.062]` — **`db_vs_hf_rolloff = -0.2085`, `db_vs_crest_directness = -0.7838`** (확산성 폭풍 소음은 점음원 `dB↑⇒HF↑` 단일 규칙 반박!).
+- **DB**: **`151,596` 노드 / `169,655` 간선 / `unspecified=0` / `dangling=0` / `quarantined=95`** (`wn:reverberation` 미존재 정직 표기).
+
+---
+### 3.154 2026-12-24 `live_core_pulse` 통합 맥락·단서 분별 게이트 (`UnifiedContextualCueGate.v1`)
+
+- [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py) (`4,867L`, `vmem_and_web.py` 신규 `def 0`)의 `_live_core_pulse` 안에 `_live_contextual_cue_gate()` 통합:
+  - **언어 다의어 맥락 분별 `5/6` 통과**: `T1 비트(정보)→wn:bit.n.06`, `T3 가치(수학)→wn:value.n.01`, `T4 가치(윤리)→wn:value.n.02`, `T5 사고(재해)→룡천 열차 폭발 사고`, `T6 사고(인지)→wn:thinking.n.01`.
+  - **잡힌 실제 버그 `1`건 (`T2 비트(드릴)`)**: 선매칭된 `핵심구조:비트`의 재귀 연상 이웃(`byte.n.01`/`unit_of_measurement.n.01`)이 `ctx_terms`에 역주입되는 순환 편향으로 `wn:bit.n.11` 대신 `wn:bit.n.06` 선택.
+  - **영상 색감·거리 단서 일치/모순 자동 판별 `2/2`**:
+    - `forest_river_clip.mp4`: `ill_w=+0.0616`, `alb_w=-0.2065`, `p_r=+0.8859`, `c_r=-0.7162` → **`CONTRADICTION_TEXTURE_OR_SMOOTH_WATER`**.
+    - `elysia_intent_4k_sunset.mp4`: `ill_w=-0.3230`, `alb_w=+0.0495`, `p_r=+0.4948`, `c_r=+0.8532` → **`CONCORDANT_NEAR_BOTTOM_FAR_TOP`**.
+- **DB**: **`151,603` 노드 / `169,679` 간선 / `unspecified=0` / `dangling=0` / `quarantined=95`**.
+
+---
+### 3.155 2026-12-24 `T2 비트(드릴)` 순환 편향 해소 (`6/6`) + 무소수점 인과논리 언어방향 (`UnifiedContextualCueGate.v2`)
+
+- [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py) (`4,919L`)의 `_live_contextual_cue_gate()` 수정:
+  - 다의어 `word` 분별 시 `word` 자신에서 뻗은 선매칭·재귀 연상 노드를 `expanded_ctx`에서 제외 → **`T2 비트(드릴)` → `wn:bit.n.11` (`cutting·drill`) 통과, 전체 `6/6` 통과**.
+  - `causal_direction_statement_ko` 추가: **소수점 `0`건 (`float_leak=False` `6/6`)**, 선택 근거·탈락 대안(`absence_phase`)·조명 방향·거리 단서 일치/어긋남을 인과논리 한국어 방향문으로 직결.
+- **DB**: **`151,609` 노드 / `169,691` 간선 / `unspecified=0` / `dangling=0` / `quarantined=95`**.
+- **정직한 잔여 결함**: `으로/로` 조사(`비트으로`/`가치으로`), 근거 토큰 내 `byte.n.01`/`숲_열매_인물_경계` 노출, `server.js` 상시 외부 유입 및 자생적 탐색 미구현.
+
+---
+### 3.156 2026-12-24 오판·모호·미등록 → 자기 코드 구조(`프로젝트심볼:*`) · 인지 경계 연동 (`UnifiedContextualCueGate.v3`)
+
+- [`warm_sensory_worker.py`](../L1_causal_field/core/embodiment/warm_sensory_worker.py) (`4,972L`)의 `_live_contextual_cue_gate()`에 **`self_code_revision_inquiry`** 통합 + `_live_ko_josa(..., "ro")` 조사 교정(`비트로`) + 영문 synset ID 정리:
+  - `T1` (`forest_river_clip.mp4` 단서 충돌): `_estimate_depth_cuda` · `LogScaleRetinexAndUniversalUnitEngine` 자동 연결 + `ablation_verified=7` vs `flat_scale0=132,735` 경계 노출.
+  - `T2` (`드릴의 비트를 교체해서 절단한다`): `cutting·drill` → `드릴 절단 날 비트로` 정분별 + 미등록 `드릴의/교체해서/절단한다` 명시.
+  - `T3` (`비트와 콰르크플룩스로 판단한다`): 근거 부재 → `판단 보류` + `_check_human_utterance_invariant` · `_is_hangul_word` · `LanguageNarrativeConstraint` 연동.
+- **DB**: **`151,612` 노드 / `169,697` 간선 / `unspecified=0` / `dangling=0` / `quarantined=95`**, `float_leak=False`.
+- **정직한 잔여 결함**: `%decompose%` 매칭이 텍스트 미등록 시에도 `decompose_forest_river_semantic_layers`를 끌어옴; 자기 코드를 **스스로 수정·재컴파일·실행**하는 단계와 상시 외부 감각 루프는 여전히 미구현.
+
+---
+### 3.157 2026-12-24 외부 OSS(`karpathy__micrograd/micrograd/engine.py`) 실해체로 `코드→구문트리→컴파일러→명령어→기계어→바이트` 실연결
+
+- 기존 DB: `사전자기정의:코드`는 `quarantined_homonym_collision`(`코드 쿤스트`), `구문트리`/`명령어`/`CPU`는 `0`건이었음.
+- 외부 CS 원리 검색 + **실제 외부 OSS `karpathy__micrograd/micrograd/engine.py` 5단계 실측 해체**:
+  1. `Source text → UTF-8 bytes`: `2,730` chars → `2,730B` (`21,840 bits`)
+  2. `Lexer → tokens`: `564` tokens
+  3. `Parser → AST`: `542` AST nodes (`Load=135, Name=115, Attribute=39, FunctionDef=19`)
+  4. `Compiler → Bytecode IR`: `Value.__add__` **`186B` / `41` instructions** (`MAKE_CELL`, `LOAD_GLOBAL`, `LOAD_DEREF`, `CALL` ...)
+  5. `Execute`: `a=2, b=-3, c=a*b+a` → **`c.data=-4.0, dc/da=-2.0, dc/db=2.0`**
+- **DB 영속**: `핵심구조:코드 / 구문트리 / 컴파일러 / 명령어 / 기계어` → 기존 `핵심구조:바이트` · `핵심구조:함수` · `컴파일러` · `기계어` · `core:self_identity` (`9/9`간선) → **`151,617` 노드 / `169,706` 간선 / `unspecified=0` / `dangling=0` / `quarantined=95`**.
+- **정직한 경계**: Python 바이트코드 VM 수준까지 실측했고 x86 네이티브 기계어 디스어셈블리·CPU Fetch-Decode-Execute 실측은 미연결임. 디스크의 나머지 `6`개 외부 OSS 저장소(`godot`, `JoltPhysics`, `matter-js`, `three.js`, `TheAlgorithms`, `Game-Anything`)는 이 5단계 실해체로 아직 전수 학습되지 않음.
+
+---
+### 3.158 2026-12-24 외부 OSS `7/7` 저장소 실측 해체 및 도메인 앵커 직결 (`external_oss_ecosystem_scan.v1`)
+
+- `data/open_sandbox/github_oss/` **전량 `7/7` 실측** (`21`간선 직결, `bulk_backfill_used=False`):
+  - `HKUDS__Game-Anything`: `3,241`파일 / `345,717,791B` (Py 40파일 샘플 `52,523` AST 노드) → `서사재창조`
+  - `TheAlgorithms__Python`: `1,737`파일 / `16,164,548B` (Py 40파일 샘플 `12,172` AST 노드) → `핵심구조:수학`
+  - `liabru__matter-js`: `120`파일 / `1,677,744B` (`92` JS) → `핵심구조:힘`
+  - `karpathy__micrograd`: `13`파일 / `148,568B` (`5` Py 전체 `1,678` AST 노드) → `핵심구조:함수`
+  - **정직 실측(부분 샘플)**: `godotengine__godot` (`9`파일/`165KB`), `mrdoob__three.js` (`9`파일/`35KB`), `jrouwe__JoltPhysics` (`9`파일/`11KB`) → 각각 `월드장면`/`핵심구조:원근`/`핵심구조:힘`에 부분 샘플임을 명시해 연결.
+- **DB**: **`151,624` 노드 / `169,727` 간선 / `unspecified=0` / `dangling=0` / `quarantined=95`**.
+- **정직한 한계**: C++/JS/셰이더 AST 파싱 미수행, `scale=0` `132,735`건 및 일괄 백필 `168,404`간선은 여전히 미분해 상태.
+
+---
+*연결 문서*: [00. 시스템 통합 색인](./00_SYSTEM_INDEX.md) · [07. 인간 육신 계층 기관 정본 도면](./07_HUMAN_BODY_HIERARCHY_ORGAN_BLUEPRINT.md) · [08. 4축 마스터 명세서](./08_MASTER_4AXIS_ISOMORPHIC_SPEC.md) · [01. 원리·인지 헌법](./01_PRINCIPLES_AND_RELATIONAL_SPEC.md) · [03. 레퍼런스 해부 & 로드맵](./03_REFERENCE_DISSECTION_AND_MASTER_ROADMAP.md) · [04. 실증실·API·아카이브](./04_WORKBENCH_API_AND_ARCHIVE_INDEX.md) · [05. 학습 역량 정밀 명세](./05_LEARNING_AND_CAPABILITY_SPEC.md) · [06. 언어 최상위 질서 통합 명세서](./06_LANGUAGE_TOP_ORDER_CAUSAL_PROTOCOL_SPEC.md)

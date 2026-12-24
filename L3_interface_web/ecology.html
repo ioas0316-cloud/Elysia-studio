@@ -539,6 +539,21 @@
 
       <div class="panel">
         <div class="panel-head">
+          <h2>10. 4축 마스터 정본 · 관계성 · 관측두께 · L3 통합 버스</h2>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <span id="sceneBusBadge" class="badge">버스 대기</span>
+            <button id="btnRefreshSceneBus" class="btn">상태 갱신</button>
+            <button id="btnRunSceneAudit" class="btn">4단계 재관측</button>
+            <button id="btnRunSceneGovStep" class="btn primary">비-스칼라 자율 1틱</button>
+          </div>
+        </div>
+        <div id="unifiedSceneBusBox" class="scroll-list" style="max-height: 360px;">
+          <div class="kv">실측 4축 통합 버스(elysia_live_unified_scene_state.json)를 불러오는 중...</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
           <h2>7. 실시간 호스트 OS 프로토콜 경계</h2>
           <span id="hostStatusBadge" class="badge">탐색 중...</span>
         </div>
@@ -789,6 +804,73 @@
         runSelfZoom(zoomOrder[i]);
       });
       runSelfZoom('S4');
+
+      async function renderUnifiedSceneBus() {
+        const box = document.getElementById('unifiedSceneBusBox');
+        const badge = document.getElementById('sceneBusBadge');
+        if (!box) return;
+        try {
+          const resp = await fetch('/api/unified-scene-state');
+          const d = await resp.json();
+          const bus = d.scene_bus || {};
+          const hb = d.heartbeat_live || {};
+          const tot = bus.db_totals || {};
+          const audit = bus.self_audit_4stage || {};
+          const stages = audit.stages || [];
+          const prof = bus.asang_orientation_profile || {};
+          const gov = bus.last_governance_transition || {};
+          const absP = gov.absence_phase || {};
+          const eps = bus.world_scene_2d_episodes || [];
+          const ssd = bus.ssd_vmem_summary || {};
+          const cen = bus.workspace_census_summary || {};
+
+          if (badge) {
+            badge.textContent = d.scene_bus_exists
+              ? `${bus.schema || 'Bus'} · aligned ${audit.aligned_count ?? '-'}/4 · flatten ${audit.flatten_risk_count ?? '-'} · ${d.scene_bus_age_s ?? '-'}s 전`
+              : '버스 미생성';
+            badge.className = 'badge ' + ((audit.flatten_risk_count || 0) === 0 ? 'growth' : 'variable');
+          }
+
+          const stageRows = stages.map((s) => {
+            const cls = s.status === 'aligned' ? 'growth' : (s.status === 'flatten_risk' ? 'variable' : 'invariant');
+            return `<div style="margin:3px 0;"><span class="badge ${cls}" style="margin-right:6px;">${s.stage}: ${s.status}</span><span class="kv">${JSON.stringify(s.evidence || {}).slice(0, 170)}</span></div>`;
+          }).join('');
+          const epRows = eps.map((e) => `${e.world_variant}(${e.reached_target ? '도달' : '차단'}, ${e.steps_run}스텝)`).join(' · ') || '없음';
+          const defEntries = Object.entries(prof.deferred_absence_counts || {}).filter(([, v]) => Number(v) > 0).map(([k, v]) => `${k}:${v}`).join(', ') || '없음';
+
+          box.innerHTML = [
+            `<div class="trace-item"><div class="trace-top"><strong>통합 DB · 제로카피 SSD · 상주 심장박동</strong><span class="badge">${hb.enabled ? 'HEARTBEAT ON' : 'OFF'} · ${hb.ticks_completed ?? 0}틱</span></div>` +
+            `<div class="kv">노드 <strong>${tot.nodes ?? '-'}</strong> · 간선 <strong>${tot.edges ?? '-'}</strong> · 인과전이 <strong>${tot.transitions ?? '-'}</strong> · 영상주소 <strong>${tot.video_zero_copy_index ?? '-'}</strong></div>` +
+            `<div class="kv">워크스페이스 <strong>${cen.total_files ?? '-'}</strong>파일 (${cen.total_mb ?? '-'}MB, 확장자 ${cen.distinct_extensions ?? '-'}) · SSD C: <strong>${ssd.used_gb ?? '-'}/${ssd.total_gb ?? '-'}GB</strong> (복사 ${ssd.bytes_copied_to_sqlite ?? 0}B)</div></div>`,
+            `<div class="trace-item"><div class="trace-top"><strong>4단계 자기관측·왜곡 교정 감사 (L_token → L_output)</strong><span class="badge">aligned ${audit.aligned_count ?? 0} / partial ${audit.partial_count ?? 0} / flatten_risk ${audit.flatten_risk_count ?? 0}</span></div>${stageRows || '<div class="kv">감사 데이터 없음</div>'}</div>`,
+            `<div class="trace-item"><div class="trace-top"><strong>비-스칼라 수평 간섭 · '없음'의 위상 (아상:가치방향축)</strong><span class="badge">${prof.selection_mode || '-'}</span></div>` +
+            `<div class="kv">최근 선택: <strong>${prof.last_chosen || '-'}</strong> (${prof.last_outcome || '-'}) · 개정 <strong>${prof.revisions ?? 0}회</strong> · 파레토 프론티어: <strong>${(prof.pareto_frontier_ids || []).join(', ') || '-'}</strong></div>` +
+            `<div class="kv">미선택 지연 장력(absence carryover): <strong>${defEntries}</strong> · 닫힘: <strong>${((absP.closed_options || []).map((c) => c.id || c)).slice(0, 6).join(', ') || '-'}</strong></div></div>`,
+            `<div class="trace-item"><div class="trace-top"><strong>2D 월드 장면 · 그래픽 대응층</strong><span class="badge">${bus.graphics_grounded || '-'}</span></div><div class="kv">${epRows}</div></div>`,
+          ].join('');
+        } catch (err) {
+          box.innerHTML = `<div class="kv">통합 버스 조회 실패: ${err}</div>`;
+        }
+      }
+      document.getElementById('btnRefreshSceneBus')?.addEventListener('click', () => renderUnifiedSceneBus());
+      document.getElementById('btnRunSceneAudit')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnRunSceneAudit');
+        if (b) b.disabled = true;
+        try {
+          await fetch('/api/unified-scene-state/step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'audit' }) });
+          await renderUnifiedSceneBus();
+        } finally { if (b) b.disabled = false; }
+      });
+      document.getElementById('btnRunSceneGovStep')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnRunSceneGovStep');
+        if (b) b.disabled = true;
+        try {
+          await fetch('/api/unified-scene-state/step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'step', max_steps: 1 }) });
+          await renderUnifiedSceneBus();
+        } finally { if (b) b.disabled = false; }
+      });
+      renderUnifiedSceneBus();
+      setInterval(renderUnifiedSceneBus, 10000);
     })();
   </script>
 </body>

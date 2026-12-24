@@ -6539,6 +6539,41 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (method === 'GET' && pathname === '/api/unified-scene-state') {
+      const busPath = path.join(ROOT_DIR, 'data', 'open_sandbox', 'binary_neural_fabric', 'elysia_live_unified_scene_state.json');
+      let busData = null;
+      let busAgeS = null;
+      try {
+        if (fs.existsSync(busPath)) {
+          const st = fs.statSync(busPath);
+          busAgeS = Math.round(((Date.now() - st.mtimeMs) / 1000) * 100) / 100;
+          busData = JSON.parse(fs.readFileSync(busPath, 'utf8'));
+        }
+      } catch (e) {
+        busData = { parse_error: String(e) };
+      }
+      return sendJson(res, 200, {
+        status: 'ok',
+        scene_bus_exists: Boolean(busData && !busData.parse_error),
+        scene_bus_age_s: busAgeS,
+        heartbeat_live: { ...heartbeatState },
+        scene_bus: busData,
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/unified-scene-state/step') {
+      try {
+        const body = await parseJsonBody(req);
+        const mode = (body && body.mode) || 'step';
+        const out = mode === 'audit'
+          ? await warmSensory.call('emit_unified_scene_bus', { extra_state: { triggered_by: 'l3_ecology_ui' } }, 25000)
+          : await warmSensory.call('self_govern_step', { max_steps: Number((body && body.max_steps) || 1), allow_external_wiki_fetch: Boolean(body && body.allow_external_wiki_fetch) }, 45000);
+        return sendJson(res, 200, { status: 'ok', mode, result: out });
+      } catch (usErr) {
+        return sendJson(res, 502, { status: 'error', message: usErr instanceof Error ? usErr.message : 'unified-scene-state 실행 실패' });
+      }
+    }
+
     if (method === 'GET' && pathname === '/api/ecology/scale-rotor-world') {
       const unifiedPath = path.join(ROOT_DIR, 'data', 'open_sandbox', 'cognitive_world', 'scale_rotor_unified_world.json');
       const nervousPath = path.join(ROOT_DIR, 'data', 'open_sandbox', 'cognitive_world', 'three_layer_nervous_state.json');
