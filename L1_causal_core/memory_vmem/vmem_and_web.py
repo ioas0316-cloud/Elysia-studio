@@ -6273,6 +6273,58 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                     conn.execute(f"ALTER TABLE synapse_edges ADD COLUMN {col} {spec}")
                     added_cols.append(f"synapse_edges.{col}")
 
+            # Structural DB boundary guard: no inserted synapse_edge may remain 'unspecified'
+            # when an older writer omits relational columns (checks real reverse edge in DB).
+            conn.execute("""
+                CREATE TRIGGER IF NOT EXISTS trg_synapse_edges_relation_guard
+                AFTER INSERT ON synapse_edges
+                WHEN NEW.reversibility = 'unspecified'
+                  OR NEW.dependency_kind = 'unspecified'
+                  OR NEW.basis_protocol_json = '{}'
+                  OR NEW.basis_protocol_json = ''
+                BEGIN
+                    UPDATE synapse_edges
+                    SET
+                        reversibility = CASE
+                            WHEN NEW.reversibility != 'unspecified' THEN NEW.reversibility
+                            WHEN EXISTS (
+                                SELECT 1 FROM synapse_edges r
+                                WHERE r.src_id = NEW.dst_id AND r.dst_id = NEW.src_id
+                            ) THEN 'asymmetric_bidirectional'
+                            ELSE 'asymmetric_one_way'
+                        END,
+                        dependency_kind = CASE
+                            WHEN NEW.dependency_kind != 'unspecified' THEN NEW.dependency_kind
+                            WHEN NEW.rel IN (
+                                'is_a_hypernym','has_part_meronym','oss_defines_symbol','defined_in_code',
+                                'defines_class','defines_def','contains_oss_unit','defined_in_unit',
+                                'wiki_def_references','defined_by_morpheme'
+                            ) THEN 'origin_existence'
+                            WHEN NEW.rel = 'TEMPORAL' OR NEW.channel_type IN (
+                                'causal_obstacle_feedback','epistemic_boundary_feedback',
+                                'bounded_reconfiguration','contrastive_boundary'
+                            ) THEN 'constraint_boundary'
+                            ELSE 'tension_coupling'
+                        END,
+                        preserved_invariant_json = CASE
+                            WHEN NEW.preserved_invariant_json IN ('', '{}')
+                            THEN json_object('relation_kind', NEW.rel, 'channel', NEW.channel_type, 'cross_compartment', (NEW.src_compartment != NEW.dst_compartment))
+                            ELSE NEW.preserved_invariant_json
+                        END,
+                        residual_left_json = CASE
+                            WHEN NEW.residual_left_json IN ('', '{}')
+                            THEN json_object('specific_causal_law_unparsed', 1, 'guarded_at_db_boundary', 1)
+                            ELSE NEW.residual_left_json
+                        END,
+                        basis_protocol_json = CASE
+                            WHEN NEW.basis_protocol_json IN ('', '{}')
+                            THEN json_object('method', 'sqlite_relation_guard.v1', 'source_db', NEW.source_db, 'topology_checked', 1)
+                            ELSE NEW.basis_protocol_json
+                        END
+                    WHERE src_id = NEW.src_id AND dst_id = NEW.dst_id;
+                END
+            """)
+
             # §15.5 & §6.2 unified append-only change/transition ledger (never overwrites history)
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS causal_transitions (
@@ -6513,10 +6565,11 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                         sc_c = self.COMP_SENSORY if "vis" in src_cid or "aud" in src_cid else self.COMP_CORTEX
                         dc_c = self.COMP_SENSORY if "vis" in dst_cid or "aud" in dst_cid else self.COMP_CORTEX
                         ch_t, ts_b, pol, xbbb = self.classify_edge_channel(str(rel_t), sc_c, dc_c)
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,?,?,1,?,?,?,?,?,?,?,?,?)",
-                            (src_cid, dst_cid, str(rel_t), float(wt or 1.0), now, ch_t, ts_b, dt_ms, pol, sc_c, dc_c, xbbb, src_tag),
+                        self.upsert_typed_synapse_edge(
+                            conn, src_cid, dst_cid, str(rel_t), float(wt or 1.0),
+                            last_fired_at=now, channel_type=ch_t, timescale_band=ts_b,
+                            delta_t_ms=dt_ms, polarity=pol, src_compartment=sc_c, dst_compartment=dc_c,
+                            crosses_bbb=xbbb, source_db=src_tag, basis_method="migrate_compartments.v1", increment_fire=False,
                         )
                         absorbed_addr_edges += 1
                 finally:
@@ -6595,10 +6648,12 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                     "VALUES (?,2,'organ_receptor',?,?, 'M1_Sensory_Organ',2,?,?,0,2,?,0.0)",
                     (dst_org, json.dumps({"organ_id": org_id, "channel": rec_ch}, ensure_ascii=False), now, o_comp, self.BARRIER_BBB_PERMITTED | self.BARRIER_IS_RECEPTOR | self.BARRIER_DECAY_EXEMPT, now),
                 )
-                conn.execute(
-                    "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                    "VALUES (?,?,'humoral_receptor_link',0.75,1,?,'humoral_broadcast','T2_min',500.0,3,?,?,?, 'circulatory_bus')",
-                    (src_bus, dst_org, now, self.COMP_VASCULAR_BUS, o_comp, 1 if o_comp in (self.COMP_CORTEX, self.COMP_LONG_TERM_INV) else 0),
+                self.upsert_typed_synapse_edge(
+                    conn, src_bus, dst_org, "humoral_receptor_link", 0.75,
+                    last_fired_at=now, channel_type="humoral_broadcast", timescale_band="T2_min",
+                    delta_t_ms=500.0, polarity=3, src_compartment=self.COMP_VASCULAR_BUS, dst_compartment=o_comp,
+                    crosses_bbb=1 if o_comp in (self.COMP_CORTEX, self.COMP_LONG_TERM_INV) else 0,
+                    source_db="circulatory_bus", basis_method="circulatory_bus.v1", increment_fire=False,
                 )
 
             conn.commit()
@@ -8054,10 +8109,11 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                 for lvl in ("S0", "S1", "S2", "S3", "S4"):
                     ca = f"decomp:{da['target_id']}:{lvl}"
                     cb = f"decomp:{db['target_id']}:{lvl}"
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,'scale_role_isomorphism',0.85,1,?,'structural_coupling','T3_long',0.0,1,?,?,0,'universal_decomp')",
-                        (ca, cb, now, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                    self.upsert_typed_synapse_edge(
+                        conn, ca, cb, "scale_role_isomorphism", 0.85,
+                        last_fired_at=now, channel_type="structural_coupling", timescale_band="T3_long",
+                        src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_LONG_TERM_INV,
+                        crosses_bbb=0, source_db="universal_decomp", basis_method="universal_decomp.v1", increment_fire=False,
                     )
                 conn.commit()
             finally:
@@ -8340,10 +8396,14 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                 def _ge(s: str, d: str, rel: str, sc: int, dc: int) -> None:
                     nonlocal grounded_edges
                     xbbb = 1 if (sc != dc and (sc == self.COMP_CORTEX or dc == self.COMP_CORTEX)) else 0
+                    rv_v, dp_v, inv_v, res_v, bas_v = self._classify_edge_relation_meta(
+                        rel, "structural_coupling", False, False, sc, dc,
+                        basis_method="trace_vertical_system_structure.v1",
+                    )
                     conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,?,0.9,1,?,'structural_coupling','T3_long',0.0,1,?,?,?,'vertical_dataflow')",
-                        (s, d, rel, now, sc, dc, xbbb),
+                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                        "VALUES (?,?,?,0.9,1,?,'structural_coupling','T3_long',0.0,1,?,?,?,'vertical_dataflow',?,?,?,?,?)",
+                        (s, d, rel, now, sc, dc, xbbb, rv_v, dp_v, inv_v, res_v, bas_v),
                     )
                     grounded_edges += 1
 
@@ -8421,6 +8481,303 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
             "cuda": {"structs": cu_structs, "kernels": cu_kernels},
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }
+
+    def sense_internal_system_scale_topology(
+        self,
+        trace_live_probe: bool = True,
+        persist_to_db: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        Unified live self-map linking ALL 6 containment scales inside Elysia herself:
+          L0 Hardware/Bytes (CPU, RAM, GPU VRAM, SSD DB bytes)
+          L1 OS/Runtime (Python version, live threads, loaded modules)
+          L2 Code AST Mutation & Dependency Coupling (imports, shared SQLite table writers/readers,
+             schema-inconsistent synapse_edges writers caught automatically)
+          L3 Live Execution Trace (real sys.setprofile call graph + elapsed_ms + DB/VRAM delta)
+          L4 Concept-to-Code Grounding Audit (real imported/used mechanisms vs DB missing/empty/TOC/quarantined)
+        NO fake prose essays, NO developer-seeded definitions — pure self-measurement.
+        """
+        import ast as _ast
+        import os as _os
+        import re as _re
+        import sqlite3 as _sql
+        import sys as _sys
+        import threading as _th
+
+        t0 = time.perf_counter()
+        now = time.time()
+
+        # --- L0: Hardware / VRAM / Disk Bytes ---
+        hw_scanner = HostSystemScaleRotorScanner()
+        hw = hw_scanner.sample_live_hardware_dataflow()
+        db_bytes = int(Path(self.db_path).stat().st_size) if Path(self.db_path).exists() else 0
+        vram_free_mb, vram_total_mb = None, None
+        try:
+            import torch as _torch
+            if _torch.cuda.is_available():
+                fb, tb = _torch.cuda.mem_get_info()
+                vram_free_mb = round(fb / (1024 ** 2), 1)
+                vram_total_mb = round(tb / (1024 ** 2), 1)
+        except Exception:
+            pass
+        l0_hw = {
+            "cpu_count": int(_os.cpu_count() or 0),
+            "db_file_bytes": db_bytes,
+            "vram_free_mb": vram_free_mb,
+            "vram_total_mb": vram_total_mb,
+            "ram": hw.get("ram"),
+            "ssd": hw.get("ssd"),
+        }
+
+        # --- L1: OS / Runtime / Live Threads ---
+        live_threads = [t.name for t in _th.enumerate() if t.is_alive()]
+        elysia_mods = sorted([m for m in _sys.modules.keys() if m.startswith(("L1_causal", "core."))])
+        l1_runtime = {
+            "python_version": _sys.version.split()[0],
+            "pid": int(_os.getpid()),
+            "live_thread_count": len(live_threads),
+            "live_threads": live_threads[:24],
+            "loaded_elysia_modules_count": len(elysia_mods),
+        }
+
+        # --- L2: Live AST Coupling (imports, SQL read/write, schema-inconsistent edge writers) ---
+        core_files = [
+            "L1_causal_core/memory_vmem/vmem_and_web.py",
+            "L1_causal_core/memory_vmem/organ_nervous_system.py",
+            "L1_causal_core/memory_vmem/epistemic_boundary_mixin.py",
+            "L1_causal_field/core/embodiment/warm_sensory_worker.py",
+            "L1_causal_field/core/physics/predictive_processing.py",
+        ]
+        imports_seen: Dict[str, int] = {}
+        sql_table_writers: Dict[str, List[str]] = {}
+        sql_table_readers: Dict[str, List[str]] = {}
+        untyped_synapse_writers: List[Dict[str, Any]] = []
+        file_stats: List[Dict[str, Any]] = []
+
+        # Load REAL live SQLite table names so prose/docstring English words NEVER appear as tables!
+        _conn_tbls = _sql.connect(self.db_path, timeout=10.0)
+        try:
+            _real_tables = {
+                str(r[0]).lower()
+                for r in _conn_tbls.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            }
+        finally:
+            _conn_tbls.close()
+
+        _sql_w_re = _re.compile(r"\b(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|UPDATE|DELETE\s+FROM)\s+([a-zA-Z_][a-zA-Z0-9_]*)", _re.I)
+        _sql_r_re = _re.compile(r"\bFROM\s+([a-zA-Z_][a-zA-Z0-9_]*)", _re.I)
+
+        for rel_p in core_files:
+            fp = self.ws_root / rel_p
+            if not fp.exists():
+                continue
+            src = fp.read_text(encoding="utf-8", errors="ignore")
+            file_stats.append({"file": rel_p, "bytes": len(src.encode("utf-8")), "lines": src.count("\n") + 1})
+            try:
+                tree = _ast.parse(src)
+            except SyntaxError:
+                continue
+            for node in _ast.walk(tree):
+                if isinstance(node, _ast.Import):
+                    for a in node.names:
+                        top = a.name.split(".")[0]
+                        imports_seen[top] = imports_seen.get(top, 0) + 1
+                elif isinstance(node, _ast.ImportFrom) and node.module:
+                    top = node.module.split(".")[0]
+                    imports_seen[top] = imports_seen.get(top, 0) + 1
+                elif isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+                    fn_label = f"{fp.name}:{node.name}"
+                    # Inspect SQL string literals ONLY (skip docstrings & comments!)
+                    first_stmt = node.body[0] if node.body else None
+                    doc_node = (
+                        first_stmt.value
+                        if (isinstance(first_stmt, _ast.Expr) and isinstance(first_stmt.value, _ast.Constant) and isinstance(first_stmt.value.value, str))
+                        else None
+                    )
+                    for sub in _ast.walk(node):
+                        if sub is doc_node:
+                            continue
+                        if isinstance(sub, _ast.Constant) and isinstance(sub.value, str):
+                            sval = sub.value
+                            if len(sval) < 12:
+                                continue
+                            s_up = sval.lstrip().upper()
+                            is_sql = any(s_up.startswith(k) for k in ("SELECT ", "INSERT ", "UPDATE ", "DELETE ")) or ("INTO SYNAPSE_EDGES" in sval.upper())
+                            if not is_sql:
+                                continue
+                            for m in _sql_w_re.finditer(sval):
+                                tn = m.group(1).lower()
+                                if tn in _real_tables:
+                                    sql_table_writers.setdefault(tn, []).append(fn_label)
+                            for m in _sql_r_re.finditer(sval):
+                                tn = m.group(1).lower()
+                                if tn in _real_tables:
+                                    sql_table_readers.setdefault(tn, []).append(fn_label)
+            # Detect real SQL string literals inserting into synapse_edges without relational columns
+            # (handles multi-line concatenated SQL strings inside Call arguments; skips comments!)
+            for node in _ast.walk(tree):
+                if isinstance(node, _ast.Call) and isinstance(node.func, _ast.Attribute) and node.func.attr in ("execute", "executemany"):
+                    if not node.args:
+                        continue
+                    sql_lit = None
+                    arg0 = node.args[0]
+                    if isinstance(arg0, _ast.Constant) and isinstance(arg0.value, str):
+                        sql_lit = arg0.value
+                    elif isinstance(arg0, _ast.JoinedStr):
+                        sql_lit = "".join(p.value for p in arg0.values if isinstance(p, _ast.Constant) and isinstance(p.value, str))
+                    elif isinstance(arg0, _ast.BinOp) and isinstance(arg0.op, _ast.Add):
+                        parts = []
+                        stack = [arg0]
+                        while stack:
+                            cur = stack.pop()
+                            if isinstance(cur, _ast.BinOp) and isinstance(cur.op, _ast.Add):
+                                stack.append(cur.right)
+                                stack.append(cur.left)
+                            elif isinstance(cur, _ast.Constant) and isinstance(cur.value, str):
+                                parts.append(cur.value)
+                        sql_lit = "".join(parts)
+                    if sql_lit and "INTO synapse_edges" in sql_lit and "reversibility" not in sql_lit:
+                        untyped_synapse_writers.append({"file": fp.name, "line": int(getattr(node, "lineno", 0))})
+
+        shared_tables_rw = {}
+        all_tbls = sorted(set(sql_table_writers.keys()) | set(sql_table_readers.keys()))
+        for tn in all_tbls:
+            ws = sorted(set(sql_table_writers.get(tn, [])))
+            rs = sorted(set(sql_table_readers.get(tn, [])))
+            if len(ws) >= 2 or (ws and not rs):
+                shared_tables_rw[tn] = {
+                    "writers_count": len(ws),
+                    "readers_count": len(rs),
+                    "write_only_risk": bool(ws and not rs),
+                    "sample_writers": ws[:4],
+                }
+
+        # --- L3: Real Live Execution Trace (sys.setprofile on sample_live_hardware_dataflow) ---
+        live_trace: Dict[str, Any] = {"ran": False}
+        if trace_live_probe:
+            fired_funcs: List[str] = []
+            seen_f: set = set()
+            t_tr = time.perf_counter()
+
+            def _prof(frame, event, arg):
+                if event == "call" and len(fired_funcs) < 40:
+                    fn_file = frame.f_code.co_filename.replace("\\", "/")
+                    if "Elysia-studio" in fn_file:
+                        tag = f"{Path(fn_file).name}:{frame.f_code.co_name}"
+                        if tag not in seen_f:
+                            seen_f.add(tag)
+                            fired_funcs.append(tag)
+
+            prev_prof = _sys.getprofile()
+            try:
+                _sys.setprofile(_prof)
+                _ = hw_scanner.sample_live_hardware_dataflow()
+            finally:
+                _sys.setprofile(prev_prof)
+            live_trace = {
+                "ran": True,
+                "probe": "sample_live_hardware_dataflow",
+                "elapsed_ms": round((time.perf_counter() - t_tr) * 1000.0, 2),
+                "unique_elysia_calls_fired": len(fired_funcs),
+                "call_sequence": fired_funcs[:24],
+            }
+
+        # --- L4: Concept-to-Code Grounding Audit (real imported/core concepts checked in DB) ---
+        core_concepts = [
+            "코드", "프로그램", "함수", "변수", "클래스", "메모리", "컴파일",
+            "런타임", "운영체제", "프로토콜", "알고리즘", "CPU", "GPU", "커널",
+            "인터프리터", "의도", "목적",
+        ]
+        concept_gaps: Dict[str, Any] = {"missing": [], "empty_def": [], "disambig_toc": [], "quarantined": [], "isolated_zero_edge": [], "grounded_ok": []}
+        conn = _sql.connect(self.db_path, timeout=20.0)
+        try:
+            for term in core_concepts:
+                r = conn.execute("SELECT kind, payload_json FROM concept_rotors WHERE concept_id=?", (term,)).fetchone()
+                if not r:
+                    concept_gaps["missing"].append(term)
+                    continue
+                knd = str(r[0] or "")
+                ec = int(conn.execute("SELECT COUNT(*) FROM synapse_edges WHERE src_id=? OR dst_id=?", (term, term)).fetchone()[0])
+                def_s = ""
+                if r[1]:
+                    try:
+                        pj = json.loads(r[1])
+                        def_s = str(((pj.get("components") or {}).get("정의_요약")) or pj.get("definition") or "").strip()
+                    except Exception:
+                        def_s = ""
+                if knd.startswith("quarantined_"):
+                    concept_gaps["quarantined"].append(term)
+                elif "다음" in def_s[:40] and "가리킨다" in def_s[:60] or "뜻을 가지고 있다" in def_s[:60]:
+                    concept_gaps["disambig_toc"].append(term)
+                elif not def_s:
+                    concept_gaps["empty_def"].append(term)
+                elif ec == 0:
+                    concept_gaps["isolated_zero_edge"].append(term)
+                else:
+                    concept_gaps["grounded_ok"].append(term)
+
+            topo_doc = {
+                "schema": "InternalSystemScaleTopology.v1",
+                "measured_at": now,
+                "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                "L0_hardware_bytes": l0_hw,
+                "L1_os_runtime": l1_runtime,
+                "L2_code_coupling": {
+                    "core_files_parsed": file_stats,
+                    "top_imports": sorted(imports_seen.items(), key=lambda kv: (-kv[1], kv[0]))[:20],
+                    "shared_or_write_only_sql_tables": shared_tables_rw,
+                    "untyped_synapse_writers_count": len(untyped_synapse_writers),
+                    "untyped_synapse_writers_sample": untyped_synapse_writers[:15],
+                },
+                "L3_live_execution_trace": live_trace,
+                "L4_code_concept_grounding_audit": concept_gaps,
+                "self_observed_gaps_summary": {
+                    "untyped_edge_writers": len(untyped_synapse_writers),
+                    "write_only_sql_tables": [k for k, v in shared_tables_rw.items() if v["write_only_risk"]],
+                    "missing_code_concepts": concept_gaps["missing"],
+                    "broken_or_empty_code_concepts": concept_gaps["empty_def"] + concept_gaps["disambig_toc"] + concept_gaps["quarantined"] + concept_gaps["isolated_zero_edge"],
+                },
+            }
+
+            if persist_to_db:
+                tid = "system_self_topology:live"
+                conn.execute(
+                    "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale, compartment_id, barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score) "
+                    "VALUES (?,5,'live_system_scale_topology',?,?,'M3_Executable_Law',5,5,19,0,2,?,0.0) "
+                    "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at, last_accessed_at=excluded.last_accessed_at",
+                    (tid, json.dumps(topo_doc, ensure_ascii=False), now, now),
+                )
+                for dst_id, rel in (
+                    ("아상:시스템관측자아", "self_topology_grounds_observer"),
+                    ("runtime_witness:enforced_7axioms", "self_topology_links_runtime_witness"),
+                ):
+                    if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (dst_id,)).fetchone():
+                        rv_t, dp_t, inv_t, res_t, bas_t = self._classify_edge_relation_meta(
+                            rel, "structural_coupling", False, False, 5, 5,
+                            basis_method="sense_internal_system_scale_topology.v1",
+                        )
+                        conn.execute(
+                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                            "VALUES (?,?,?,0.95,1,?,'structural_coupling','T2_mid',0.0,1,5,5,0,'self_topology',?,?,?,?,?)",
+                            (tid, dst_id, rel, now, rv_t, dp_t, inv_t, res_t, bas_t),
+                        )
+                conn.execute(
+                    "INSERT INTO causal_transitions (subject_id, transition_kind, timescale_band, before_state_json, changed_elements_json, relation_delta_json, convergence_path_json, after_state_json, basis_protocol_json, absence_phase_json, created_at) "
+                    "VALUES (?,'internal_system_scale_sensed','T2_mid','{}',?,?, '[]',?,?,?,?)",
+                    (
+                        tid,
+                        json.dumps(topo_doc["self_observed_gaps_summary"], ensure_ascii=False),
+                        json.dumps({"live_calls_fired": live_trace.get("unique_elysia_calls_fired", 0), "untyped_writers": len(untyped_synapse_writers)}, ensure_ascii=False),
+                        json.dumps({"l0_db_bytes": db_bytes, "l1_threads": len(live_threads), "l2_files": len(file_stats)}, ensure_ascii=False),
+                        json.dumps({"method": "sense_internal_system_scale_topology.v1", "essay_seeding_used": False}, ensure_ascii=False),
+                        json.dumps(concept_gaps, ensure_ascii=False),
+                        now,
+                    ),
+                )
+                conn.commit()
+        finally:
+            conn.close()
+        return topo_doc
 
     def observe_own_moving_body(self, window: int = 6) -> Dict[str, Any]:
         """2nd-order Meta-Observer ('움직이는 몸을 지켜보는 나') sitting in compartment 6
@@ -8661,26 +9018,42 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                 (obs_id, json.dumps(obs_rec, ensure_ascii=False), now, self.COMP_VASCULAR_BUS, self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED | self.BARRIER_IS_RECEPTOR | self.BARRIER_DECAY_EXEMPT, now),
             )
             for pcid in promoted_criteria:
-                conn.execute(
-                    "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                    "VALUES (?,?,'observer_promotes_criterion',0.95,1,?,'structural_coupling','T3_long',0.0,1,?,?,1,'auto_promotion')",
-                    (obs_id, pcid, now, self.COMP_VASCULAR_BUS, self.COMP_LONG_TERM_INV),
+                rv_o, dp_o, inv_o, res_o, bas_o = self._classify_edge_relation_meta(
+                    "observer_promotes_criterion", "structural_coupling", False, False,
+                    self.COMP_VASCULAR_BUS, self.COMP_LONG_TERM_INV, basis_method="observe_own_moving_body.v1",
                 )
-            conn.execute(
-                "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                "VALUES ('bus:attention_state',?,'observer_attention_feed',0.95,1,?,'humoral_broadcast','T2_min',0.0,3,?,?,0,'meta_observer')",
-                (obs_id, now, self.COMP_VASCULAR_BUS, self.COMP_VASCULAR_BUS),
+                conn.execute(
+                    "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                    "VALUES (?,?,'observer_promotes_criterion',0.95,1,?,'structural_coupling','T3_long',0.0,1,?,?,1,'auto_promotion',?,?,?,?,?)",
+                    (obs_id, pcid, now, self.COMP_VASCULAR_BUS, self.COMP_LONG_TERM_INV, rv_o, dp_o, inv_o, res_o, bas_o),
+                )
+            rv_a, dp_a, inv_a, res_a, bas_a = self._classify_edge_relation_meta(
+                "observer_attention_feed", "humoral_broadcast", False, False,
+                self.COMP_VASCULAR_BUS, self.COMP_VASCULAR_BUS, basis_method="observe_own_moving_body.v1",
             )
             conn.execute(
-                "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                "VALUES (?,'bus:humoral_gain','observer_modulates_gain',0.9,1,?,'humoral_broadcast','T2_min',0.0,3,?,?,0,'meta_observer')",
-                (obs_id, now, self.COMP_VASCULAR_BUS, self.COMP_VASCULAR_BUS),
+                "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                "VALUES ('bus:attention_state',?,'observer_attention_feed',0.95,1,?,'humoral_broadcast','T2_min',0.0,3,?,?,0,'meta_observer',?,?,?,?,?)",
+                (obs_id, now, self.COMP_VASCULAR_BUS, self.COMP_VASCULAR_BUS, rv_a, dp_a, inv_a, res_a, bas_a),
+            )
+            rv_g, dp_g, inv_g, res_g, bas_g = self._classify_edge_relation_meta(
+                "observer_modulates_gain", "humoral_broadcast", False, False,
+                self.COMP_VASCULAR_BUS, self.COMP_VASCULAR_BUS, basis_method="observe_own_moving_body.v1",
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                "VALUES (?,'bus:humoral_gain','observer_modulates_gain',0.9,1,?,'humoral_broadcast','T2_min',0.0,3,?,?,0,'meta_observer',?,?,?,?,?)",
+                (obs_id, now, self.COMP_VASCULAR_BUS, self.COMP_VASCULAR_BUS, rv_g, dp_g, inv_g, res_g, bas_g),
             )
             for f in frames[-3:]:
+                rv_f, dp_f, inv_f, res_f, bas_f = self._classify_edge_relation_meta(
+                    "observes_body_frame", "structural_coupling", False, False,
+                    self.COMP_VASCULAR_BUS, self.COMP_CORTEX, basis_method="observe_own_moving_body.v1",
+                )
                 conn.execute(
-                    "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                    "VALUES (?,?,'observes_body_frame',0.85,1,?,'structural_coupling','T2_min',?,1,?,?,1,'meta_observer')",
-                    (obs_id, f["id"], now, float((f.get("spatiotemporal") or {}).get("dt_since_prev_self_ms") or 0.0), self.COMP_VASCULAR_BUS, self.COMP_CORTEX),
+                    "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                    "VALUES (?,?,'observes_body_frame',0.85,1,?,'structural_coupling','T2_min',?,1,?,?,1,'meta_observer',?,?,?,?,?)",
+                    (obs_id, f["id"], now, float((f.get("spatiotemporal") or {}).get("dt_since_prev_self_ms") or 0.0), self.COMP_VASCULAR_BUS, self.COMP_CORTEX, rv_f, dp_f, inv_f, res_f, bas_f),
                 )
             conn.commit()
         finally:
@@ -8770,20 +9143,28 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                 (sid, p_json, now, self.COMP_CORTEX, self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED, now),
             )
             if prev_sid:
+                rv_st, dp_st, inv_st, res_st, bas_st = self._classify_edge_relation_meta(
+                    "self_trajectory_next", "fast_wired", False, False,
+                    self.COMP_CORTEX, self.COMP_CORTEX, basis_method="crystallize_self_state_frame.v1",
+                )
                 conn.execute(
-                    "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                    "VALUES (?,?,'self_trajectory_next',0.95,1,?,'fast_wired','T1_s',?,1,?,?,0,'self_trajectory')",
-                    (prev_sid, sid, now, dt_prev_ms, self.COMP_CORTEX, self.COMP_CORTEX),
+                    "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                    "VALUES (?,?,'self_trajectory_next',0.95,1,?,'fast_wired','T1_s',?,1,?,?,0,'self_trajectory',?,?,?,?,?)",
+                    (prev_sid, sid, now, dt_prev_ms, self.COMP_CORTEX, self.COMP_CORTEX, rv_st, dp_st, inv_st, res_st, bas_st),
                 )
             for gc in ignited[:2]:
                 tr = conn.execute("SELECT compartment_id FROM concept_rotors WHERE concept_id=?", (str(gc),)).fetchone()
                 if tr:
                     dc = int(tr[0])
                     xbbb = 1 if (dc != self.COMP_CORTEX) else 0
+                    rv_sg, dp_sg, inv_sg, res_sg, bas_sg = self._classify_edge_relation_meta(
+                        "self_grounds_concept", "structural_coupling", False, False,
+                        self.COMP_CORTEX, dc, basis_method="crystallize_self_state_frame.v1",
+                    )
                     conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,'self_grounds_concept',0.8,1,?,'structural_coupling','T1_s',0.0,1,?,?,?,'self_trajectory')",
-                        (sid, str(gc), now, self.COMP_CORTEX, dc, xbbb),
+                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                        "VALUES (?,?,'self_grounds_concept',0.8,1,?,'structural_coupling','T1_s',0.0,1,?,?,?,'self_trajectory',?,?,?,?,?)",
+                        (sid, str(gc), now, self.COMP_CORTEX, dc, xbbb, rv_sg, dp_sg, inv_sg, res_sg, bas_sg),
                     )
             conn.commit()
         finally:
@@ -9901,10 +10282,11 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                         "ON CONFLICT(concept_id) DO UPDATE SET updated_at=excluded.updated_at",
                         (role_hub, json.dumps({"role_class": rc, "dim_vector": ent["dim_vector"], "criterion_ko": ent["criterion_ko"]}, ensure_ascii=False), now, self.COMP_CORTEX, self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED | self.BARRIER_DECAY_EXEMPT, now),
                     )
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,'nervous_transduces_to_role',0.92,1,?,'fast_wired','T1_s',0.0,1,?,?,1,'sensory_judgment_lattice')",
-                        (eid, role_hub, now, self.COMP_SENSORY, self.COMP_CORTEX),
+                    self.upsert_typed_synapse_edge(
+                        conn, eid, role_hub, "nervous_transduces_to_role", 0.92,
+                        last_fired_at=now, channel_type="fast_wired", timescale_band="T1_s",
+                        src_compartment=self.COMP_SENSORY, dst_compartment=self.COMP_CORTEX,
+                        crosses_bbb=1, source_db="sensory_judgment_lattice", basis_method="sensory_judgment_lattice.v1", increment_fire=False,
                     )
                 conn.commit()
             finally:
@@ -10150,10 +10532,11 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                         "UPDATE local_residual_buffer SET status='resolved_by_synthesized_organ', last_seen_at=? WHERE residual_id=?",
                         (now, str(trigger_residual_id)),
                     )
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,'residual_synthesized_organ',0.95,1,?,'structural_coupling','T3_long',0.0,1,?,?,1,'inverse_synthesis')",
-                        (str(trigger_residual_id), organ_id, now, self.COMP_QUARANTINE, self.COMP_MOTOR_ORGAN),
+                    self.upsert_typed_synapse_edge(
+                        conn, str(trigger_residual_id), organ_id, "residual_synthesized_organ", 0.95,
+                        last_fired_at=now, channel_type="structural_coupling", timescale_band="T3_long",
+                        src_compartment=self.COMP_QUARANTINE, dst_compartment=self.COMP_MOTOR_ORGAN,
+                        crosses_bbb=1, source_db="inverse_synthesis", basis_method="inverse_synthesis.v1", increment_fire=False,
                     )
                 conn.commit()
             finally:
@@ -11011,10 +11394,13 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
 
             def _edge(src: str, dst: str, rel: str, sc: int, dc: int, dt_ms: float = 0.0, wt: float = 0.8) -> None:
                 ch_t, ts_b, pol, xbbb = self.classify_edge_channel(rel, sc, dc)
+                rv_s, dp_s, inv_s, res_s, bas_s = self._classify_edge_relation_meta(
+                    rel, ch_t, False, False, sc, dc, basis_method="sensorimotor_sync.v1",
+                )
                 conn.execute(
-                    "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                    "VALUES (?,?,?,?,COALESCE((SELECT fire_count+1 FROM synapse_edges WHERE src_id=? AND dst_id=?),1),?,?,?,?,?,?,?,?, 'sensorimotor_sync')",
-                    (src, dst, rel, wt, src, dst, now, ch_t, ts_b, float(dt_ms), pol, sc, dc, xbbb),
+                    "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                    "VALUES (?,?,?,?,COALESCE((SELECT fire_count+1 FROM synapse_edges WHERE src_id=? AND dst_id=?),1),?,?,?,?,?,?,?,?, 'sensorimotor_sync',?,?,?,?,?)",
+                    (src, dst, rel, wt, src, dst, now, ch_t, ts_b, float(dt_ms), pol, sc, dc, xbbb, rv_s, dp_s, inv_s, res_s, bas_s),
                 )
                 counts["edges"] += 1
 
@@ -11179,10 +11565,14 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
             else:
                 sc = int(sc_row[0])
             ch_t, ts_b, pol, xbbb = self.classify_edge_channel("efference_reobservation", sc, self.COMP_MOTOR_ORGAN)
+            rv_e, dp_e, inv_e, res_e, bas_e = self._classify_edge_relation_meta(
+                "efference_reobservation", ch_t, False, False, sc, self.COMP_MOTOR_ORGAN,
+                basis_method="record_closed_loop_episode.v1",
+            )
             conn.execute(
-                "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                "VALUES (?,?,'efference_reobservation',0.9,1,?,?,?,?,?,?,?,?, 'live_closed_loop')",
-                (src_rec, ep_id, now, ch_t, ts_b, float(delta_t_ms), pol, sc, self.COMP_MOTOR_ORGAN, xbbb),
+                "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                "VALUES (?,?,'efference_reobservation',0.9,1,?,?,?,?,?,?,?,?, 'live_closed_loop',?,?,?,?,?)",
+                (src_rec, ep_id, now, ch_t, ts_b, float(delta_t_ms), pol, sc, self.COMP_MOTOR_ORGAN, xbbb, rv_e, dp_e, inv_e, res_e, bas_e),
             )
             if ignited_top:
                 tgt = str(ignited_top[0])
@@ -11190,10 +11580,14 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                 if tr:
                     dc = int(tr[0])
                     ch2, ts2, pol2, xb2 = self.classify_edge_channel("reafference_feedback", self.COMP_MOTOR_ORGAN, dc)
+                    rv_r, dp_r, inv_r, res_r, bas_r = self._classify_edge_relation_meta(
+                        "reafference_feedback", ch2, False, False, self.COMP_MOTOR_ORGAN, dc,
+                        basis_method="record_closed_loop_episode.v1",
+                    )
                     conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,'reafference_feedback',0.82,1,?,?,?,?,?,?,?,?, 'live_closed_loop')",
-                        (ep_id, tgt, now, ch2, ts2, float(delta_t_ms), pol2, self.COMP_MOTOR_ORGAN, dc, xb2),
+                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                        "VALUES (?,?,'reafference_feedback',0.82,1,?,?,?,?,?,?,?,?, 'live_closed_loop',?,?,?,?,?)",
+                        (ep_id, tgt, now, ch2, ts2, float(delta_t_ms), pol2, self.COMP_MOTOR_ORGAN, dc, xb2, rv_r, dp_r, inv_r, res_r, bas_r),
                     )
             conn.commit()
         finally:
@@ -11902,11 +12296,11 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                 sub_id = closest["substrate"]
                 sr = conn.execute("SELECT compartment_id FROM concept_rotors WHERE concept_id=?", (sub_id,)).fetchone()
                 if sr:
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges "
-                        "(src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, basis_protocol_json) "
-                        "VALUES (?, ?, 'shares_scale_profile_with', 0.72, 1, ?, 'structural_coupling', 'T1_s', 1, 4, ?, 0, 'elysia_concept_rotors', ?)",
-                        (nid, sub_id, now, int(sr[0]), json.dumps({"contrast": closest, "so6_closest": closest_so6}, ensure_ascii=False)),
+                    self.upsert_typed_synapse_edge(
+                        conn, nid, sub_id, "shares_scale_profile_with", 0.72,
+                        last_fired_at=now, channel_type="structural_coupling", timescale_band="T1_s",
+                        src_compartment=4, dst_compartment=int(sr[0]), crosses_bbb=0,
+                        source_db="elysia_concept_rotors", basis_method="shares_scale_profile.v1", increment_fire=False,
                     )
                 conn.commit()
                 persisted_node_id = nid
@@ -12545,10 +12939,11 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                     ("환경전수지도:whole_workspace", "anchors_workspace_in_drive_scale"),
                 ):
                     if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (tgt,)).fetchone():
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,?,0.94,1,?,'structural_coupling','T3_long',0.0,1,5,5,0,'ssd_vmem_scale_map')",
-                            (nid, tgt, rel_n, now),
+                        self.upsert_typed_synapse_edge(
+                            conn, nid, tgt, rel_n, 0.94,
+                            last_fired_at=now, channel_type="structural_coupling", timescale_band="T3_long",
+                            src_compartment=5, dst_compartment=5, crosses_bbb=0,
+                            source_db="ssd_vmem_scale_map", basis_method="ssd_vmem_scale_map.v1", increment_fire=False,
                         )
                 conn.commit()
             finally:
@@ -12743,9 +13138,12 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                         )
                         return True
                     return False
-                conn.execute(
-                    "INSERT INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, basis_protocol_json) VALUES (?,?,?,0.84,1,?,?,?,1,?,?,?,'elysia_concept_rotors',?)",
-                    (s, d, rel, now, ch, ts, sc, dc, xb, json.dumps(basis, ensure_ascii=False)),
+                self.upsert_typed_synapse_edge(
+                    conn, s, d, rel, 0.84,
+                    last_fired_at=now, channel_type=ch, timescale_band=ts,
+                    src_compartment=sc, dst_compartment=dc, crosses_bbb=xb,
+                    source_db="elysia_concept_rotors", basis_method="gap_inquiry_wire.v1",
+                    mode="INSERT", increment_fire=False,
                 )
                 return True
 
@@ -13294,11 +13692,11 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                             return
                         sc, dc = int(sr[0]), int(dr[0])
                         xb = 1 if (sc != dc and (sc in (2, 5) or dc in (2, 5))) else 0
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges "
-                            "(src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, basis_protocol_json) "
-                            "VALUES (?, ?, ?, 0.88, 1, ?, ?, ?, ?, 1, ?, ?, ?, 'elysia_concept_rotors', ?)",
-                            (s_id, d_id, rel_s, now, ch_s, ts_s, dt_ms, sc, dc, xb, json.dumps(basis, ensure_ascii=False)),
+                        self.upsert_typed_synapse_edge(
+                            conn, s_id, d_id, rel_s, 0.88,
+                            last_fired_at=now, channel_type=ch_s, timescale_band=ts_s,
+                            delta_t_ms=dt_ms, src_compartment=sc, dst_compartment=dc, crosses_bbb=xb,
+                            source_db="elysia_concept_rotors", basis_method="causal_basis_edge.v1", increment_fire=False,
                         )
                         edges_written += 1
 
@@ -13493,11 +13891,11 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                             continue
                         dc = int(tr[0])
                         xb = 1 if dc != 5 else 0
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges "
-                            "(src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, basis_protocol_json) "
-                            "VALUES (?, ?, 'verifies_structural_criterion', 0.96, 1, ?, 'structural_coupling', 'T3_long', 1, 5, ?, ?, 'elysia_concept_rotors', ?)",
-                            (nid, tgt, now, dc, xb, pay[:400]),
+                        self.upsert_typed_synapse_edge(
+                            conn, nid, tgt, "verifies_structural_criterion", 0.96,
+                            last_fired_at=now, channel_type="structural_coupling", timescale_band="T3_long",
+                            src_compartment=5, dst_compartment=dc, crosses_bbb=xb,
+                            source_db="elysia_concept_rotors", basis_method="verify_structural_criterion.v1", increment_fire=False,
                         )
                         written_edges += 1
                 conn.commit()
@@ -13794,27 +14192,30 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                         "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
                         (vid, json.dumps(vpay, ensure_ascii=False), now, now),
                     )
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,'differentiated_and_reintegrated',0.93,1,?,'structural_coupling','T2_mid',0.0,1,4,4,0,'embodied_intervention')",
-                        (model_id, vid, now),
+                    self.upsert_typed_synapse_edge(
+                        conn, model_id, vid, "differentiated_and_reintegrated", 0.93,
+                        last_fired_at=now, channel_type="structural_coupling", timescale_band="T2_mid",
+                        src_compartment=4, dst_compartment=4, crosses_bbb=0,
+                        source_db="embodied_intervention", basis_method="embodied_intervention.v1", increment_fire=False,
                     )
                     edges_written += 1
                     for anc in anchors:
                         ar = conn.execute("SELECT compartment_id FROM concept_rotors WHERE concept_id=?", (anc,)).fetchone()
                         if ar:
                             dc = int(ar[0])
-                            conn.execute(
-                                "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                                "VALUES (?,?,'grounds_physical_variable',0.86,1,?,'structural_coupling','T2_mid',0.0,1,4,?,?, 'embodied_intervention')",
-                                (vid, anc, now, dc, 1 if dc != 4 else 0),
+                            self.upsert_typed_synapse_edge(
+                                conn, vid, anc, "grounds_physical_variable", 0.86,
+                                last_fired_at=now, channel_type="structural_coupling", timescale_band="T2_mid",
+                                src_compartment=4, dst_compartment=dc, crosses_bbb=1 if dc != 4 else 0,
+                                source_db="embodied_intervention", basis_method="embodied_intervention.v1", increment_fire=False,
                             )
                             edges_written += 1
                 if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id='아상:시스템관측자아'").fetchone():
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES ('아상:시스템관측자아',?,'revises_embodied_world_model',0.92,1,?,'structural_coupling','T2_mid',0.0,1,5,4,1,'embodied_intervention')",
-                        (model_id, now),
+                    self.upsert_typed_synapse_edge(
+                        conn, "아상:시스템관측자아", model_id, "revises_embodied_world_model", 0.92,
+                        last_fired_at=now, channel_type="structural_coupling", timescale_band="T2_mid",
+                        src_compartment=5, dst_compartment=4, crosses_bbb=1,
+                        source_db="embodied_intervention", basis_method="embodied_intervention.v1", increment_fire=False,
                     )
                     edges_written += 1
                 conn.execute(
@@ -14514,10 +14915,12 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                         (wn_id, term, "bilingual_gloss_of_wn", int(wn_row[1]), max(0, comp_val)),
                     ):
                         if not conn.execute("SELECT 1 FROM synapse_edges WHERE src_id=? AND dst_id=?", (s_id, d_id)).fetchone():
-                            conn.execute(
-                                "INSERT INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                                "VALUES (?,?,?,0.88,1,?,'semantic_bridge','T2_mid',0.0,1,?,?,?,'human_learning_wiki_grounding')",
-                                (s_id, d_id, rel_name, now, sc, dc, xb),
+                            self.upsert_typed_synapse_edge(
+                                conn, s_id, d_id, rel_name, 0.88,
+                                last_fired_at=now, channel_type="semantic_bridge", timescale_band="T2_mid",
+                                src_compartment=sc, dst_compartment=dc, crosses_bbb=xb,
+                                source_db="human_learning_wiki_grounding", basis_method="human_learning_wiki_grounding.v1",
+                                mode="INSERT", increment_fire=False,
                             )
                             edges_written += 1
 
@@ -14569,10 +14972,12 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                         dc = int(tgt[1])
                         xb = 1 if sc != dc else 0
                         if not conn.execute("SELECT 1 FROM synapse_edges WHERE src_id=? AND dst_id=?", (term, w)).fetchone():
-                            conn.execute(
-                                "INSERT INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                                "VALUES (?,?,'wiki_def_references',0.76,1,?,'structural_coupling','T2_mid',0.0,1,?,?,?,'human_learning_wiki_grounding')",
-                                (term, w, now, sc, dc, xb),
+                            self.upsert_typed_synapse_edge(
+                                conn, term, w, "wiki_def_references", 0.76,
+                                last_fired_at=now, channel_type="structural_coupling", timescale_band="T2_mid",
+                                src_compartment=sc, dst_compartment=dc, crosses_bbb=xb,
+                                source_db="human_learning_wiki_grounding", basis_method="human_learning_wiki_grounding.v1",
+                                mode="INSERT", increment_fire=False,
                             )
                             edges_written += 1
                             linked_here += 1
@@ -15146,10 +15551,12 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                             continue
                         sc, dc = max(0, int(st["comp"])), int(tr[0])
                         if not conn.execute("SELECT 1 FROM synapse_edges WHERE src_id=? AND dst_id=?", (term, w)).fetchone():
-                            conn.execute(
-                                "INSERT INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                                "VALUES (?,?,'wiki_def_references',0.76,1,?,'structural_coupling','T2_mid',0.0,1,?,?,?,'graphics_world_grounding')",
-                                (term, w, now, sc, dc, 1 if sc != dc else 0),
+                            self.upsert_typed_synapse_edge(
+                                conn, term, w, "wiki_def_references", 0.76,
+                                last_fired_at=now, channel_type="structural_coupling", timescale_band="T2_mid",
+                                src_compartment=sc, dst_compartment=dc, crosses_bbb=1 if sc != dc else 0,
+                                source_db="graphics_world_grounding", basis_method="graphics_world_grounding.v1",
+                                mode="INSERT", increment_fire=False,
                             )
                             edges_written += 1
                             linked += 1
@@ -15169,10 +15576,11 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                         (aid, json.dumps({"path": rel_p, "is_dir": fp.is_dir(), "bytes": sz, "concept": term}, ensure_ascii=False), now, now),
                     )
                     tc = max(0, int(term_status[term]["comp"]))
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,'implemented_by_real_asset',0.91,1,?,'structural_coupling','T2_mid',0.0,1,?,?,?,'graphics_world_grounding')",
-                        (term, aid, now, tc, 4, 1 if tc != 4 else 0),
+                    self.upsert_typed_synapse_edge(
+                        conn, term, aid, "implemented_by_real_asset", 0.91,
+                        last_fired_at=now, channel_type="structural_coupling", timescale_band="T2_mid",
+                        src_compartment=tc, dst_compartment=4, crosses_bbb=1 if tc != 4 else 0,
+                        source_db="graphics_world_grounding", basis_method="graphics_world_grounding.v1", increment_fire=False,
                     )
                     edges_written += 1
 
@@ -15246,17 +15654,19 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                 for term, st in clean_status.items():
                     if st["has_def"]:
                         dc = max(0, int(st["comp"]))
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,'grounds_graphics_hierarchy',0.88,1,?,'structural_coupling','T3_long',0.0,1,5,?,?,'graphics_world_grounding')",
-                            (nid, term, now, dc, 1 if dc != 5 else 0),
+                        self.upsert_typed_synapse_edge(
+                            conn, nid, term, "grounds_graphics_hierarchy", 0.88,
+                            last_fired_at=now, channel_type="structural_coupling", timescale_band="T3_long",
+                            src_compartment=5, dst_compartment=dc, crosses_bbb=1 if dc != 5 else 0,
+                            source_db="graphics_world_grounding", basis_method="graphics_world_grounding.v1", increment_fire=False,
                         )
                         edges_written += 1
                 if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id='아상:시스템관측자아'").fetchone():
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES ('아상:시스템관측자아',?,'observes_graphics_real_virtual_map',0.90,1,?,'structural_coupling','T3_long',0.0,1,5,5,0,'graphics_world_grounding')",
-                        (nid, now),
+                    self.upsert_typed_synapse_edge(
+                        conn, "아상:시스템관측자아", nid, "observes_graphics_real_virtual_map", 0.90,
+                        last_fired_at=now, channel_type="structural_coupling", timescale_band="T3_long",
+                        src_compartment=5, dst_compartment=5, crosses_bbb=0,
+                        source_db="graphics_world_grounding", basis_method="graphics_world_grounding.v1", increment_fire=False,
                     )
                     edges_written += 1
                 conn.commit()
@@ -15386,10 +15796,12 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                             continue
                         sc, dc = max(0, int(comp_val)), int(tr[0])
                         if not conn.execute("SELECT 1 FROM synapse_edges WHERE src_id=? AND dst_id=?", (term, w)).fetchone():
-                            conn.execute(
-                                "INSERT INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                                "VALUES (?,?,'wiki_def_references',0.76,1,?,'structural_coupling','T2_mid',0.0,1,?,?,?,'open_domain_expansion')",
-                                (term, w, now, sc, dc, 1 if sc != dc else 0),
+                            self.upsert_typed_synapse_edge(
+                                conn, term, w, "wiki_def_references", 0.76,
+                                last_fired_at=now, channel_type="structural_coupling", timescale_band="T2_mid",
+                                src_compartment=sc, dst_compartment=dc, crosses_bbb=1 if sc != dc else 0,
+                                source_db="open_domain_expansion", basis_method="open_domain_expansion.v1",
+                                mode="INSERT", increment_fire=False,
                             )
                             edges_written += 1
                         linked_list.append(w)
@@ -15672,10 +16084,11 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                 for rt, st in entity_grounding.items():
                     if st["exists"]:
                         dc = max(0, int(st["comp"]))
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,'grounds_world_scene_role',0.89,1,?,'structural_coupling','T2_mid',0.0,1,4,?,?,'world_scene_ecology')",
-                            (scene_id, rt, now, dc, 1 if dc != 4 else 0),
+                        self.upsert_typed_synapse_edge(
+                            conn, scene_id, rt, "grounds_world_scene_role", 0.89,
+                            last_fired_at=now, channel_type="structural_coupling", timescale_band="T2_mid",
+                            src_compartment=4, dst_compartment=dc, crosses_bbb=1 if dc != 4 else 0,
+                            source_db="world_scene_ecology", basis_method="world_scene_ecology.v1", increment_fire=False,
                         )
                         edges_written += 1
                 for hub_id, rel_nm, dc in (
@@ -15683,10 +16096,11 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                     ("그래픽계층:real_vs_virtual_correspondence", "instantiates_virtual_world_scene", 5),
                 ):
                     if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (hub_id,)).fetchone():
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,?,0.91,1,?,'structural_coupling','T2_mid',0.0,1,4,?,1,'world_scene_ecology')",
-                            (scene_id, hub_id, rel_nm, now, dc),
+                        self.upsert_typed_synapse_edge(
+                            conn, scene_id, hub_id, rel_nm, 0.91,
+                            last_fired_at=now, channel_type="structural_coupling", timescale_band="T2_mid",
+                            src_compartment=4, dst_compartment=dc, crosses_bbb=1,
+                            source_db="world_scene_ecology", basis_method="world_scene_ecology.v1", increment_fire=False,
                         )
                         edges_written += 1
                 conn.execute(
@@ -16093,10 +16507,11 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                     tr = conn.execute("SELECT compartment_id FROM concept_rotors WHERE concept_id=?", (tgt,)).fetchone()
                     if tr:
                         dc = int(tr[0])
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,'aligns_human_inquiry_process',0.90,1,?,'structural_coupling','T3_long',0.0,1,5,?,?,'human_inquiry_alignment')",
-                            (nid, tgt, now, dc, 1 if dc != 5 else 0),
+                        self.upsert_typed_synapse_edge(
+                            conn, nid, tgt, "aligns_human_inquiry_process", 0.90,
+                            last_fired_at=now, channel_type="structural_coupling", timescale_band="T3_long",
+                            src_compartment=5, dst_compartment=dc, crosses_bbb=1 if dc != 5 else 0,
+                            source_db="human_inquiry_alignment", basis_method="human_inquiry_alignment.v1", increment_fire=False,
                         )
                         edges_written += 1
                 conn.execute(
@@ -16673,10 +17088,11 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                 ):
                     if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (tgt,)).fetchone():
                         dc = 5 if tgt != "월드장면:숲_열매_인물_경계" else 4
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,?,0.92,1,?,'structural_coupling','T3_long',0.0,1,5,?,?,'whole_workspace_atlas')",
-                            (nid, tgt, rel_n, now, dc, 1 if dc != 5 else 0),
+                        self.upsert_typed_synapse_edge(
+                            conn, nid, tgt, rel_n, 0.92,
+                            last_fired_at=now, channel_type="structural_coupling", timescale_band="T3_long",
+                            src_compartment=5, dst_compartment=dc, crosses_bbb=1 if dc != 5 else 0,
+                            source_db="whole_workspace_atlas", basis_method="whole_workspace_atlas.v1", increment_fire=False,
                         )
                 conn.commit()
             finally:
@@ -16857,10 +17273,11 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                     tr = conn.execute("SELECT compartment_id FROM concept_rotors WHERE concept_id=?", (tgt,)).fetchone()
                     if tr:
                         dc = int(tr[0])
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,'verified_sandbox_patch_commit',0.95,1,?,'structural_coupling','T3_long',0.0,1,5,?,?, 'sandbox_ast_patch')",
-                            (nid, tgt, now, dc, 1 if dc != 5 else 0),
+                        self.upsert_typed_synapse_edge(
+                            conn, nid, tgt, "verified_sandbox_patch_commit", 0.95,
+                            last_fired_at=now, channel_type="structural_coupling", timescale_band="T3_long",
+                            src_compartment=5, dst_compartment=dc, crosses_bbb=1 if dc != 5 else 0,
+                            source_db="sandbox_ast_patch", basis_method="sandbox_ast_patch.v1", increment_fire=False,
                         )
                 conn.execute(
                     "INSERT INTO causal_transitions (subject_id, transition_kind, timescale_band, before_state_json, changed_elements_json, relation_delta_json, convergence_path_json, after_state_json, basis_protocol_json, absence_phase_json, created_at) "
@@ -16988,10 +17405,11 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                                 tr = conn.execute("SELECT compartment_id FROM concept_rotors WHERE concept_id=?", (tgt,)).fetchone()
                                 if tr:
                                     dc = int(tr[0])
-                                    conn.execute(
-                                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                                        "VALUES (?,?,'verifies_external_function_boundary',0.94,1,?,'structural_coupling','T3_long',0.0,1,5,?,?, 'self_transcendence')",
-                                        (nid, tgt, now, dc, 1 if dc != 5 else 0),
+                                    self.upsert_typed_synapse_edge(
+                                        conn, nid, tgt, "verifies_external_function_boundary", 0.94,
+                                        last_fired_at=now, channel_type="structural_coupling", timescale_band="T3_long",
+                                        src_compartment=5, dst_compartment=dc, crosses_bbb=1 if dc != 5 else 0,
+                                        source_db="self_transcendence", basis_method="self_transcendence.v1", increment_fire=False,
                                     )
                                     edges_written += 1
                             conn.commit()
@@ -17095,10 +17513,11 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                         (did, json.dumps(dg, ensure_ascii=False), now, now),
                     )
                     if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id='아상:시스템관측자아'").fetchone():
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES ('아상:시스템관측자아',?,'investigates_unsolved_bridge',0.90,1,?,'structural_coupling','T3_long',0.0,1,5,5,0,'self_transcendence')",
-                            (did, now),
+                        self.upsert_typed_synapse_edge(
+                            conn, "아상:시스템관측자아", did, "investigates_unsolved_bridge", 0.90,
+                            last_fired_at=now, channel_type="structural_coupling", timescale_band="T3_long",
+                            src_compartment=5, dst_compartment=5, crosses_bbb=0,
+                            source_db="self_transcendence", basis_method="self_transcendence.v1", increment_fire=False,
                         )
                         edges_written += 1
                 conn.commit()
@@ -17156,6 +17575,63 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
             "unsolved_bridge_diagnoses": unsolved_diagnoses,
             "still_hard_limits": still_hard_limits,
         }
+
+    def upsert_typed_synapse_edge(
+        self,
+        conn: Any,
+        src_id: str,
+        dst_id: str,
+        rel: str,
+        weight: float = 0.85,
+        last_fired_at: Optional[float] = None,
+        channel_type: str = "structural_coupling",
+        timescale_band: str = "T2_mid",
+        delta_t_ms: float = 0.0,
+        polarity: int = 1,
+        src_compartment: int = 0,
+        dst_compartment: int = 0,
+        crosses_bbb: Optional[int] = None,
+        source_db: str = "elysia_concept_rotors",
+        basis_method: str = "upsert_typed_synapse_edge.v1",
+        mode: str = "REPLACE",
+        increment_fire: bool = True,
+    ) -> bool:
+        """
+        Single canonical write gate for `synapse_edges` across the entire core:
+        checks real reverse edge topology in DB and ALWAYS populates all 5 relational columns
+        (reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json).
+        """
+        s = str(src_id or "").strip()
+        d = str(dst_id or "").strip()
+        if not s or not d:
+            return False
+        now_t = float(last_fired_at if last_fired_at is not None else time.time())
+        sc = int(src_compartment or 0)
+        dc = int(dst_compartment or 0)
+        xb = int(crosses_bbb) if crosses_bbb is not None else (1 if sc != dc else 0)
+        rev_row = conn.execute("SELECT weight FROM synapse_edges WHERE src_id=? AND dst_id=?", (d, s)).fetchone()
+        has_rev = rev_row is not None
+        w_sym = bool(has_rev and abs(float(weight) - float(rev_row[0] or 0.0)) <= 1e-4)
+        rv, dp, inv_j, res_j, bas_j = self._classify_edge_relation_meta(
+            str(rel), str(channel_type), has_rev, w_sym, sc, dc, basis_method=basis_method,
+        )
+        m_up = str(mode or "REPLACE").upper()
+        verb = "INSERT OR IGNORE" if m_up == "IGNORE" else ("INSERT" if m_up == "INSERT" else "INSERT OR REPLACE")
+        fc_expr = "COALESCE((SELECT fire_count+1 FROM synapse_edges WHERE src_id=? AND dst_id=?),1)" if increment_fire else "1"
+        params = [s, d, str(rel), float(weight)]
+        if increment_fire:
+            params.extend([s, d])
+        params.extend([now_t, str(channel_type), str(timescale_band), float(delta_t_ms), int(polarity), sc, dc, xb, str(source_db), rv, dp, inv_j, res_j, bas_j])
+        conn.execute(
+            f"{verb} INTO synapse_edges ("
+            "src_id, dst_id, rel, weight, fire_count, last_fired_at, "
+            "channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, "
+            "crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, "
+            "residual_left_json, basis_protocol_json"
+            f") VALUES (?,?,?,?,{fc_expr},?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            tuple(params),
+        )
+        return True
 
     @staticmethod
     def _classify_edge_relation_meta(
@@ -17580,7 +18056,17 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                 ).fetchone()[0])
                 last_rep_r = conn.execute("SELECT MAX(created_at) FROM causal_transitions WHERE transition_kind='offline_replay_consolidation'").fetchone()
                 last_rep_ts = float(last_rep_r[0] or 0.0) if last_rep_r else 0.0
-                new_tr_since_rep = int(conn.execute("SELECT COUNT(*) FROM causal_transitions WHERE created_at > ?", (last_rep_ts,)).fetchone()[0])
+                # Count only substantive new experience transitions (exclude self-bookkeeping churn!)
+                new_tr_since_rep = int(conn.execute(
+                    "SELECT COUNT(*) FROM causal_transitions WHERE created_at > ? "
+                    "AND transition_kind NOT IN ("
+                    "'live_core_edit:self','live_core_edit:other','live_core_edit:goal',"
+                    "'live_core_reflection_realign','unified_human_causal_cycle',"
+                    "'edge_relation_grammar_backfilled','asang_orientation_updated',"
+                    "'neuromod_gate_applied','offline_replay_consolidation'"
+                    ")",
+                    (last_rep_ts,),
+                ).fetchone()[0])
 
                 wr = conn.execute("SELECT payload_json FROM concept_rotors WHERE concept_id='월드장면:숲_열매_인물_경계'").fetchone()
                 world_unreached = 1
@@ -17623,6 +18109,48 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                             ungrounded_dlg_refs.append(str(rf))
                 latest_tr_ts = float(conn.execute("SELECT MAX(created_at) FROM causal_transitions").fetchone()[0] or 0.0)
 
+                # Live self-diagnosis boundary gaps (Elysia's OWN existing diagnostic engine!)
+                _diag_live = self.diagnose_own_defects_and_gaps()
+                _active_rep_cands = [
+                    c for c in (_diag_live.get("self_repairable") or [])
+                    if not c.get("suppressed_unchanged_failure")
+                ]
+                _rep_def_types = [str(c.get("defect_type") or "") for c in _active_rep_cands]
+                _top_def_sig = str((_active_rep_cands[0] if _active_rep_cands else {}).get("defect_type") or "none")
+                # Live continuous spatio-temporal field state (CUDAContinuousFieldPrism -> DB)
+                cs_rows = conn.execute(
+                    "SELECT concept_id, payload_json, updated_at FROM concept_rotors WHERE concept_id LIKE '감각연속학습:%' ORDER BY updated_at DESC LIMIT 4"
+                ).fetchall()
+                cs_div_channels = 0
+                cs_latest_ts = 0.0
+                cs_best_target: Optional[Dict[str, Any]] = None
+                for _cid, _pj, _ut in cs_rows:
+                    cs_latest_ts = max(cs_latest_ts, float(_ut or 0.0))
+                    try:
+                        _pobj = json.loads(_pj) if _pj else {}
+                        _comp = _pobj.get("components") if isinstance(_pobj.get("components"), dict) else _pobj
+                        _cstates = (((_comp.get("online_predictive_learning") or {}).get("channel_states_by_scale")) or {})
+                        _s_div = 0
+                        for _sc_d in _cstates.values():
+                            if isinstance(_sc_d, dict):
+                                _s_div += sum(1 for _v in _sc_d.values() if _v == "diverged_tension")
+                        cs_div_channels += _s_div
+                        _vp = str(_comp.get("video_path") or "")
+                        _ss = float(_comp.get("start_sec") or 0.0)
+                        if _vp and (cs_best_target is None or _s_div > int(cs_best_target["div_channels"])):
+                            cs_best_target = {"concept_id": str(_cid), "video_path": _vp, "prev_start_sec": _ss, "div_channels": _s_div}
+                    except Exception:
+                        pass
+                cs_anchor = cs_best_target["concept_id"] if cs_best_target else (cs_rows[0][0] if cs_rows else "감각연속학습:couple_dance_clip")
+
+                # Live structural hierarchy branch state (common-denominator nodes vs unbranched objects)
+                hb_cnt = int(conn.execute("SELECT COUNT(*) FROM concept_rotors WHERE concept_id LIKE 'hierarchy_branch:%'").fetchone()[0])
+                vis_obj_total = int(conn.execute("SELECT COUNT(*) FROM concept_rotors WHERE kind='emergent_sensory_object'").fetchone()[0])
+                vis_unbranched = int(conn.execute(
+                    "SELECT COUNT(*) FROM concept_rotors r WHERE r.kind='emergent_sensory_object' "
+                    "AND NOT EXISTS (SELECT 1 FROM synapse_edges e WHERE e.src_id=r.concept_id AND e.dst_id LIKE 'hierarchy_branch:%')"
+                ).fetchone()[0])
+
                 # Measure real observation thickness (distinct source compartments) per key anchor node
                 def _span(anchor: str) -> int:
                     rows_c = conn.execute(
@@ -17643,6 +18171,9 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                     "crt": _span("아상:시스템관측자아"),
                     "cmp": _span("자기대조:인간학습비교"),
                     "rel": 5 if unspec_edges_cnt > 0 else 0,
+                    "cst": _span(cs_anchor),
+                    "hbr": 3 if hb_cnt > 0 else 0,
+                    "srb": 4 if _active_rep_cands else 0,
                 }
                 tr_hist = {
                     "emb": _tr_count("physical_intervention_motor_feedback"),
@@ -17653,6 +18184,9 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                     "crt": _tr_count("perturbation_criterion_verified"),
                     "cmp": _tr_count("self_human_comparison_observed"),
                     "rel": _tr_count("edge_relation_grammar_backfilled"),
+                    "cst": _tr_count("continuous_sensory_stream_absorbed"),
+                    "hbr": _tr_count("common_denominator_hierarchy_crystallized"),
+                    "srb": _tr_count("autonomous_self_revision_committed"),
                 }
             finally:
                 conn.close()
@@ -17664,6 +18198,9 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
             fp_exp = _hl.sha1(f"exp|{sorted(ungrounded_dlg_refs)}".encode("utf-8")).hexdigest()[:12]
             fp_crt = _hl.sha1(f"crt|{crit_cnt}".encode("utf-8")).hexdigest()[:12]
             fp_rel = _hl.sha1(f"rel|{unspec_edges_cnt}".encode("utf-8")).hexdigest()[:12]
+            fp_cst = _hl.sha1(f"cst|{len(cs_rows)}|{cs_div_channels}".encode("utf-8")).hexdigest()[:12]
+            fp_hbr = _hl.sha1(f"hbr|{hb_cnt}|{vis_unbranched}".encode("utf-8")).hexdigest()[:12]
+            fp_srb = _hl.sha1(f"srb|{_rep_def_types}|{open_res_cnt}|{rev_cnt}".encode("utf-8")).hexdigest()[:12]
 
             d_emb = self.check_or_lock_dial("gov:embodied_intervention", fp_emb)
             d_wld = self.check_or_lock_dial("gov:world_scene_ecology", fp_wld)
@@ -17671,6 +18208,9 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
             d_exp = self.check_or_lock_dial("gov:open_domain_web", fp_exp)
             d_crt = self.check_or_lock_dial("gov:verify_criteria", fp_crt)
             d_rel = self.check_or_lock_dial("gov:backfill_edge_relations", fp_rel)
+            d_cst = self.check_or_lock_dial("gov:continuous_sensory_stream", fp_cst)
+            d_hbr = self.check_or_lock_dial("gov:hierarchy_branches", fp_hbr)
+            d_srb = self.check_or_lock_dial("gov:self_repair_boundary", fp_srb)
 
             def _abs_t(opt_id: str) -> float:
                 return float(deferred_counts.get(opt_id, 0) + (1 if opt_id in prev_unselected else 0))
@@ -17678,8 +18218,8 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
             options = [
                 {
                     "id": "backfill_edge_relations",
-                    "is_open": bool(unspec_edges_cnt > 0 and d_rel["should_run"]),
-                    "why": f"unspecified_synapse_edges={unspec_edges_cnt}" if unspec_edges_cnt > 0 else "LOCKED_ORDER(all_edges_relation_typed)",
+                    "is_open": bool(unspec_edges_cnt >= 20 and d_rel["should_run"]),
+                    "why": f"unspecified_synapse_edges={unspec_edges_cnt}" if unspec_edges_cnt >= 20 else f"LOCKED_ORDER(minor_unspecified={unspec_edges_cnt}<20)",
                     "interference_strata": {
                         "unresolved_mismatch": float(unspec_edges_cnt),
                         "absence_tension": _abs_t("backfill_edge_relations"),
@@ -17772,6 +18312,42 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                         "cross_compartment_span": float(spans["cmp"]),
                     },
                 },
+                {
+                    "id": "absorb_continuous_sensory_stream",
+                    "is_open": bool((len(cs_rows) == 0 or cs_div_channels > 0) and d_cst["should_run"]),
+                    "why": f"continuous_field_diverged_channels={cs_div_channels}(streams={len(cs_rows)})" if (len(cs_rows) == 0 or cs_div_channels > 0) else "LOCKED_ORDER(all_scale_channels_converged)",
+                    "interference_strata": {
+                        "unresolved_mismatch": float(cs_div_channels if len(cs_rows) > 0 else 3.0),
+                        "absence_tension": _abs_t("absorb_continuous_sensory_stream"),
+                        "evidence_pressure": float(cs_div_channels + (1 if len(cs_rows) == 0 else 0)),
+                        "observation_thickness": float((1 if cs_rows else 0) + (1 if tr_hist["cst"] > 0 else 0) + (1 if spans["cst"] > 0 else 0)),
+                        "cross_compartment_span": float(spans["cst"]),
+                    },
+                },
+                {
+                    "id": "self_repair_and_expand_boundary",
+                    "is_open": bool(len(_active_rep_cands) > 0 and d_srb["should_run"]),
+                    "why": f"active_boundary_defects={_rep_def_types}(open_residuals={open_res_cnt})" if _active_rep_cands else "LOCKED_ORDER(no_active_self_repairable_defects)",
+                    "interference_strata": {
+                        "unresolved_mismatch": float(len(_active_rep_cands) + open_res_cnt),
+                        "absence_tension": _abs_t("self_repair_and_expand_boundary"),
+                        "evidence_pressure": float(len(_active_rep_cands) * 2 + open_res_cnt),
+                        "observation_thickness": float(1 + (1 if tr_hist["srb"] > 0 else 0) + (1 if spans["srb"] > 0 else 0)),
+                        "cross_compartment_span": float(spans["srb"]),
+                    },
+                },
+                {
+                    "id": "crystallize_hierarchy_branches",
+                    "is_open": bool((hb_cnt == 0 or vis_unbranched > 0) and d_hbr["should_run"]),
+                    "why": f"unbranched_visual_objects={vis_unbranched}/{vis_obj_total}(branches={hb_cnt})" if (hb_cnt == 0 or vis_unbranched > 0) else "LOCKED_ORDER(all_objects_branched)",
+                    "interference_strata": {
+                        "unresolved_mismatch": float(vis_unbranched + (3 if hb_cnt == 0 else 0)),
+                        "absence_tension": _abs_t("crystallize_hierarchy_branches"),
+                        "evidence_pressure": float(vis_unbranched + (1 if hb_cnt == 0 else 0)),
+                        "observation_thickness": float((1 if hb_cnt > 0 else 0) + (1 if tr_hist["hbr"] > 0 else 0) + (1 if spans["hbr"] > 0 else 0)),
+                        "cross_compartment_span": float(spans["hbr"]),
+                    },
+                },
             ]
 
             # 3) Non-scalar horizontal interference selection (zero weighted dot-product!)
@@ -17837,6 +18413,80 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                 exec_summary = {"grounded": f"{cm.get('human_terms_grounded_count')}/{cm.get('human_terms_total')}", "absent": cm.get("axes_absent"), "raw_float_leak_count": asang.get("raw_float_leak_count")}
                 outcome_kind = "self_compared_and_refreshed"
                 measured_delta = {"missing_before": len(human_missing), "missing_after": len(cm.get("human_terms_missing") or []), "raw_float_leak_count": asang.get("raw_float_leak_count")}
+            elif chosen_id == "absorb_continuous_sensory_stream":
+                # Self-select the DB stream with HIGHEST diverged_tension & advance to an UNSEEN window!
+                _target_vp = (cs_best_target or {}).get("video_path") or "data/open_sandbox/youtube_multimodal/dance_fullbody/couple_dance_clip.mp4"
+                _prev_sec = float((cs_best_target or {}).get("prev_start_sec") or 0.0)
+                _target_div_before = int((cs_best_target or {}).get("div_channels") or 0)
+                _next_sec = round(_prev_sec + 3.5, 2)
+                out = self.absorb_continuous_sensory_stream(
+                    video_path=_target_vp,
+                    max_frames=20,
+                    sample_fps=6.0,
+                    start_sec=_next_sec,
+                    persist_to_db=persist_to_db,
+                )
+                # Wrap cleanly back if window exceeded video end
+                if out.get("status") != "ok":
+                    _next_sec = 0.5
+                    out = self.absorb_continuous_sensory_stream(
+                        video_path=_target_vp,
+                        max_frames=20,
+                        sample_fps=6.0,
+                        start_sec=_next_sec,
+                        persist_to_db=persist_to_db,
+                    )
+                div_after = 0
+                cstates_after = (((out.get("online_predictive_learning") or {}).get("channel_states_by_scale")) or {})
+                for _sd in cstates_after.values():
+                    if isinstance(_sd, dict):
+                        div_after += sum(1 for _v in _sd.values() if _v == "diverged_tension")
+                exec_summary = {
+                    "chosen_video": _target_vp,
+                    "start_sec_window": f"{_prev_sec:.2f}s -> {_next_sec:.2f}s",
+                    "target_div_before": _target_div_before,
+                    "target_div_after": div_after,
+                    "emergent_objects": out.get("emergent_objects_count"),
+                    "cross_scale_divergences": len(out.get("cross_scale_divergences") or []),
+                    "av_bindings": len(out.get("audio_visual_bindings") or []),
+                    "device": out.get("device"),
+                }
+                self.check_or_lock_dial("gov:continuous_sensory_stream", fp_cst, new_status=("LOCKED_ORDER" if div_after == 0 else "OPEN_CHAOS"), summary=exec_summary)
+                outcome_kind = "continuous_field_converged" if div_after == 0 else "continuous_field_tension_persists"
+                measured_delta = {"target_video": _target_vp, "prev_start_sec": _prev_sec, "next_start_sec": _next_sec, "target_div_before": _target_div_before, "target_div_after": div_after, "emergent_objects": int(out.get("emergent_objects_count") or 0)}
+            elif chosen_id == "self_repair_and_expand_boundary":
+                out = self.autonomous_self_repair_step(persist_to_db=persist_to_db)
+                _dec = str(out.get("decision") or out.get("status") or "unknown")
+                exec_summary = {
+                    "defect_type": out.get("defect_type") or _top_def_sig,
+                    "decision": _dec,
+                    "before": out.get("before"),
+                    "after": out.get("after"),
+                }
+                _next_st = "OPEN_CHAOS" if _dec == "committed_verified" else "LOCKED_EXTERNAL_BOUNDARY"
+                self.check_or_lock_dial("gov:self_repair_boundary", fp_srb, new_status=_next_st, summary=exec_summary)
+                outcome_kind = f"self_revision_{_dec}"
+                measured_delta = {
+                    "defect_type": out.get("defect_type") or _top_def_sig,
+                    "decision": _dec,
+                    "before": out.get("before"),
+                    "after": out.get("after"),
+                }
+            elif chosen_id == "crystallize_hierarchy_branches":
+                import sys as _sys_hb
+                _wsw_dir = str(self.ws_root / "L1_causal_field" / "core" / "embodiment")
+                if _wsw_dir not in _sys_hb.path:
+                    _sys_hb.path.insert(0, _wsw_dir)
+                import warm_sensory_worker as _wsw
+                out = _wsw._persist_common_denominator_branches({})
+                exec_summary = {
+                    "branches_written": out.get("branches_written"),
+                    "members_linked": out.get("members_linked"),
+                    "edges_written": out.get("edges_written"),
+                }
+                self.check_or_lock_dial("gov:hierarchy_branches", fp_hbr, new_status="LOCKED_ORDER", summary=exec_summary)
+                outcome_kind = "hierarchy_branches_crystallized"
+                measured_delta = {"unbranched_before": vis_unbranched, "branches_written": int(out.get("branches_written") or 0), "members_linked": int(out.get("members_linked") or 0)}
 
             # 5) Update persistent growth-ring orientation profile STRICTLY from real observed deltas & deferred absence!
             if chosen_id is not None:
@@ -24386,11 +25036,15 @@ class BinaryScaleNeuralFabric(OrganNervousSystemMixin):
                 (topo_id, topo_json, now_ts),
             )
             for nb in ("상위환경:OS_하드웨어_물리_감각장", "보편원리체계:구조_섭동_불변량_인과역전", "단어:system"):
+                rv_h, dp_h, inv_h, res_h, bas_h = self._classify_edge_relation_meta(
+                    "real_host_protocol_backbone", "structural_coupling", False, False, 0, 0,
+                    basis_method="real_host_protocol_backbone.v1",
+                )
                 conn.execute(
-                    "INSERT INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at) "
-                    "VALUES (?, ?, 'real_host_protocol_backbone', 1.5, 1, ?) "
+                    "INSERT INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                    "VALUES (?, ?, 'real_host_protocol_backbone', 1.5, 1, ?, ?, ?, ?, ?, ?) "
                     "ON CONFLICT(src_id, dst_id) DO UPDATE SET fire_count=fire_count+1, last_fired_at=excluded.last_fired_at",
-                    (topo_id, nb, now_ts),
+                    (topo_id, nb, now_ts, rv_h, dp_h, inv_h, res_h, bas_h),
                 )
             conn.commit()
         finally:

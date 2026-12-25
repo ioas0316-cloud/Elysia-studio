@@ -75,6 +75,80 @@ _VASC_INTERVAL_MS = 1200
 _LATEST_AUDITORY_VASCULAR: Optional[Dict[str, Any]] = None
 
 
+# === INTERSECTING RING FABRIC (zero-copy coupled visual / auditory / attention orbits) ===
+_SENSORY_RING_FABRIC = None
+
+
+def _get_sensory_ring_fabric():
+    global _SENSORY_RING_FABRIC
+    if _SENSORY_RING_FABRIC is None:
+        from core.physics.predictive_processing import IntersectingRingFabric
+        fab_r = IntersectingRingFabric(pool_capacity=48, max_op_stack=256)
+        fab_r.create_ring("visual", length=12)
+        fab_r.create_ring("auditory", length=12)
+        fab_r.create_ring("attention", length=12)
+        # Shared intersection handles (no payload copy across rings):
+        fab_r.bind_junction("visual", 0, "auditory", 0)     # AV sync moment
+        fab_r.bind_junction("visual", 3, "attention", 0)    # visual gaze focus
+        fab_r.bind_junction("auditory", 3, "attention", 3)  # auditory wake-up
+        _SENSORY_RING_FABRIC = fab_r
+    return _SENSORY_RING_FABRIC
+
+
+def _read_sensory_ring_summary() -> Dict[str, Any]:
+    """Read-side observer for the live coupled visual/auditory/attention ring fabric."""
+    rf = _get_sensory_ring_fabric()
+    inv = rf.verify_invariants()
+    v_junc = rf.slot_id_at("visual", 0)
+    a_junc = rf.slot_id_at("auditory", 0)
+    v_head = rf.read_at("visual", 1)
+    a_head = rf.read_at("auditory", 1)
+    v_ts = float(v_head.get("timestamp") or 0.0) if isinstance(v_head, dict) else 0.0
+    a_ts = float(a_head.get("timestamp") or 0.0) if isinstance(a_head, dict) else 0.0
+    av_sync_dt_ms = round(abs(v_ts - a_ts) * 1000.0, 2) if (v_ts > 0.0 and a_ts > 0.0) else None
+    v_stem = None
+    v_manifold = None
+    if isinstance(v_head, dict):
+        asc_v = v_head.get("ascending_signals") or {}
+        v_stem = (asc_v.get("ocular_organ") or {}).get("source_stem")
+        v_manifold = asc_v.get("sensory_manifold")
+    # Compare structural containment & attention continuity across adjacent ring slots (ZERO scalar max_delta!)
+    v_prev = rf.read_at("visual", 2)
+    structural_continuity: Dict[str, Any] = {
+        "scale_containment_chain": [],
+        "layout_partition": None,
+        "selected_attention_mode": None,
+        "unfocused_peripheral_remaining": [],
+        "cross_entity_and_sense_relations": {},
+        "temporal_ring_relation": "awaiting_adjacent_slot",
+    }
+    if isinstance(v_manifold, dict):
+        structural_continuity["scale_containment_chain"] = v_manifold.get("scale_containment_chain") or []
+        structural_continuity["layout_partition"] = (v_manifold.get("static_layout_partition") or {}).get("partition_kind")
+        att = v_manifold.get("attention_selection") or {}
+        structural_continuity["selected_attention_mode"] = att.get("selected_mode")
+        structural_continuity["unfocused_peripheral_remaining"] = att.get("unfocused_peripheral_remaining") or []
+        structural_continuity["cross_entity_and_sense_relations"] = v_manifold.get("cross_entity_and_sense_relations") or {}
+        structural_continuity["foveal_discernment"] = v_manifold.get("foveal_discernment") or {}
+        if isinstance(v_prev, dict):
+            prev_man = ((v_prev.get("ascending_signals") or {}).get("sensory_manifold")) or {}
+            prev_part = (prev_man.get("static_layout_partition") or {}).get("partition_kind")
+            prev_att = (prev_man.get("attention_selection") or {}).get("selected_mode")
+            if prev_part == structural_continuity["layout_partition"] and prev_att == structural_continuity["selected_attention_mode"]:
+                structural_continuity["temporal_ring_relation"] = "invariant_layout_continuous_foveal_tracking(기준틀_불변_연속추적)"
+            elif prev_part == structural_continuity["layout_partition"]:
+                structural_continuity["temporal_ring_relation"] = f"saccadic_attention_shift_within_same_layout({prev_att}->{structural_continuity['selected_attention_mode']})"
+            else:
+                structural_continuity["temporal_ring_relation"] = f"macro_scene_boundary_transition({prev_part}->{structural_continuity['layout_partition']})"
+    return {
+        "av_junction_coupled": bool(v_junc == a_junc),
+        "visual_head_stem": v_stem,
+        "structural_perception": structural_continuity,
+        "invariants_ok": bool(inv.get("ok")),
+        "ref_balanced": bool(inv.get("ref_balanced")),
+    }
+
+
 def _run_auditory_vascular_loop() -> None:
     global _VASC_TICK_COUNT, _LATEST_AUDITORY_VASCULAR
     default_vp = str(_WS_ROOT / "data/open_sandbox/youtube_multimodal/nature_env/forest_river_clip.mp4")
@@ -89,6 +163,10 @@ def _run_auditory_vascular_loop() -> None:
                 _VASC_TICK_COUNT += 1
                 vpkt["vascular_tick_count"] = _VASC_TICK_COUNT
                 _LATEST_AUDITORY_VASCULAR = vpkt
+            # Publish directly into shared zero-copy auditory ring (handle shift only)
+            rf = _get_sensory_ring_fabric()
+            rf.write_at("auditory", 0, vpkt)
+            rf.rotate("auditory", stride=1)
         except Exception as _exc:
             with _VASC_LOCK:
                 _LATEST_AUDITORY_VASCULAR = {"schema": "AuditoryVascularPacket.v1", "status": "error", "error": str(_exc), "timestamp": time.time()}
@@ -118,7 +196,7 @@ def _stop_auditory_vascular_loop() -> Dict[str, Any]:
 
 
 def _run_fast_organ_loop() -> None:
-    global _FAST_TICK_COUNT, _LATEST_NERVE_PACKET
+    global _FAST_TICK_COUNT, _LATEST_NERVE_PACKET, _LIVE_LAST_ORGAN_URGENCY
     default_vp = str(_WS_ROOT / "data/open_sandbox/youtube_multimodal/nature_env/forest_river_clip.mp4")
     while not _FAST_STOP_EVENT.is_set():
         t_start = time.perf_counter()
@@ -138,6 +216,11 @@ def _run_fast_organ_loop() -> None:
                 _FAST_TICK_COUNT += 1
                 pkt["fast_tick_count"] = _FAST_TICK_COUNT
                 _LATEST_NERVE_PACKET = pkt
+            # Publish into shared zero-copy visual ring & keep attention junction coupled
+            rf = _get_sensory_ring_fabric()
+            rf.write_at("visual", 0, pkt)
+            rf.write_at("attention", 0, eff)
+            rf.rotate("visual", stride=1)
             # Edge-triggered body -> live core upward wake-up (docs/07 + Open-LLM-VTuber event bus)
             _sref = (pkt.get("ascending_signals") or {}).get("spinal_reflex") or {}
             _urg = str(_sref.get("urgency") or "basal")
@@ -2229,18 +2312,31 @@ def _live_core_pulse(
         with _NERVE_LOCK:
             organ_packet = dict(_LATEST_NERVE_PACKET) if isinstance(_LATEST_NERVE_PACKET, dict) else None
     nerve_summary = _live_digest_nerve_summary(organ_packet)
+    ring_summary = _read_sensory_ring_summary()
+    nerve_summary["ring_fabric"] = ring_summary
     with _NERVE_LOCK:
         prev_eff_copy = dict(_EFFERENT_DIRECTIVE.get("efference_copy") or {})
     obs_stem = nerve_summary.get("ocular_source_stem")
     cmd_stem = prev_eff_copy.get("commanded_video_stem")
+    exp_oc = prev_eff_copy.get("expected_ocular")
+    exp_mot = prev_eff_copy.get("expected_motion")
+    obs_oc = nerve_summary.get("ocular")
+    obs_mot = nerve_summary.get("ocular_motion")
+    pred_mismatch_axes = []
+    if exp_oc and obs_oc and exp_oc != obs_oc:
+        pred_mismatch_axes.append(f"ocular:{exp_oc}->{obs_oc}")
+    if exp_mot and obs_mot and exp_mot != obs_mot:
+        pred_mismatch_axes.append(f"motion:{exp_mot}->{obs_mot}")
     if not obs_stem:
-        agency_attr = {"classification": "no_visual_input", "observed_stem": None, "commanded_stem": cmd_stem}
+        agency_attr = {"classification": "no_visual_input", "observed_stem": None, "commanded_stem": cmd_stem, "prediction_mismatch_axes": []}
     elif not cmd_stem:
-        agency_attr = {"classification": "untracked_baseline", "observed_stem": obs_stem, "commanded_stem": None}
-    elif obs_stem == cmd_stem:
-        agency_attr = {"classification": "reafference_self_caused", "observed_stem": obs_stem, "commanded_stem": cmd_stem}
+        agency_attr = {"classification": "untracked_baseline", "observed_stem": obs_stem, "commanded_stem": None, "prediction_mismatch_axes": []}
+    elif obs_stem != cmd_stem:
+        agency_attr = {"classification": "exafference_external_world", "observed_stem": obs_stem, "commanded_stem": cmd_stem, "prediction_mismatch_axes": ["source_stem_shifted"] + pred_mismatch_axes}
+    elif pred_mismatch_axes:
+        agency_attr = {"classification": "exafference_unpredicted_delta", "observed_stem": obs_stem, "commanded_stem": cmd_stem, "prediction_mismatch_axes": pred_mismatch_axes}
     else:
-        agency_attr = {"classification": "exafference_external_world", "observed_stem": obs_stem, "commanded_stem": cmd_stem}
+        agency_attr = {"classification": "reafference_predicted_match", "observed_stem": obs_stem, "commanded_stem": cmd_stem, "prediction_mismatch_axes": []}
     tokens = _live_extract_candidate_tokens(signal_text)
     resolved_vp = _live_resolve_video_hint(video_hint, signal_text)
     with _LIVE_DB_LOCK:
@@ -2384,6 +2480,14 @@ def _live_core_pulse(
                     "coherence": nerve_summary["coherence"],
                     "spinal_urgency": nerve_summary["spinal_urgency"],
                 }
+                b_self["active_ring_sync"] = {
+                    "total_rotations": ring_summary["total_rotations"],
+                    "av_junction_coupled": ring_summary["av_junction_coupled"],
+                    "av_sync_dt_ms": ring_summary["av_sync_dt_ms"],
+                    "invariants_ok": ring_summary["invariants_ok"],
+                    "payload_copies_during_rotate": ring_summary["payload_copies_during_rotate"],
+                }
+                b_self["last_forward_model_residual"] = dict(agency_attr)
                 b_self["recurring_focus_clusters"] = top_concepts[:6]
                 _live_save_core_block(
                     conn, "self", b_self, now_ts,
@@ -2392,32 +2496,59 @@ def _live_core_pulse(
                     absence_phase={"blocked_quarantined": assoc_res["blocked_quarantined"], "hub_stopped": assoc_res["hub_stopped"]},
                 )
 
-                # Update OTHER block (Letta Human/counterpart self-edit)
-                _live_push_prior_rev(b_other)
-                b_other["last_source"] = source
-                b_other["last_signal_excerpt"] = (signal_text or "")[:140]
-                b_other["recurring_concepts"] = top_concepts[:6]
-                if is_conflict:
-                    oc_list = list(b_other.get("open_conflicts_from_other") or [])
-                    oc_list.append({"epoch": my_epoch, "excerpt": (signal_text or "")[:120], "ts": now_ts})
-                    b_other["open_conflicts_from_other"] = oc_list[-8:]
-                if resolved_vp:
-                    od = list(b_other.get("observed_directives") or [])
-                    od.append({"epoch": my_epoch, "video_path": resolved_vp, "ts": now_ts})
-                    b_other["observed_directives"] = od[-6:]
-                _live_save_core_block(
-                    conn, "other", b_other, now_ts,
-                    record_transition=True, before_state=prev_other,
-                    reason=f"reflection_epoch_{my_epoch}",
-                    absence_phase={"unmatched_tokens": match_res["unmatched_tokens"]},
-                )
+                # Update OTHER block ONLY on real external/partner signals (never hijack with internal organ_shock!)
+                if source not in ("organ_shock", "reflection", "internal_habituation"):
+                    _live_push_prior_rev(b_other)
+                    b_other["last_source"] = source
+                    b_other["last_signal_excerpt"] = (signal_text or "")[:140]
+                    b_other["recurring_concepts"] = top_concepts[:6]
+                    if is_conflict:
+                        oc_list = list(b_other.get("open_conflicts_from_other") or [])
+                        oc_list.append({"epoch": my_epoch, "excerpt": (signal_text or "")[:120], "ts": now_ts})
+                        b_other["open_conflicts_from_other"] = oc_list[-8:]
+                    if resolved_vp:
+                        od = list(b_other.get("observed_directives") or [])
+                        od.append({"epoch": my_epoch, "video_path": resolved_vp, "ts": now_ts})
+                        b_other["observed_directives"] = od[-6:]
+                    _live_save_core_block(
+                        conn, "other", b_other, now_ts,
+                        record_transition=True, before_state=prev_other,
+                        reason=f"reflection_epoch_{my_epoch}",
+                        absence_phase={"unmatched_tokens": match_res["unmatched_tokens"]},
+                    )
 
-                # Update ACTIVE GOAL block (CoALA / Generative Agents dynamic goal re-alignment)
+                # Update ACTIVE GOAL block (CoALA / Generative Agents dynamic goal re-alignment + habituation!)
                 _live_push_prior_rev(b_goal)
                 old_focus = b_goal.get("current_focus")
                 new_vp = resolved_vp or b_goal.get("active_video_path")
-                if salience["organ_interrupt"]:
-                    new_focus = f"orient_to_organ_shock:{Path(new_vp).name}"
+                _open_res_row = conn.execute(
+                    "SELECT COUNT(*) FROM local_residual_buffer WHERE status='attributed_open'"
+                ).fetchone()
+                _open_res_cnt = int(_open_res_row[0] or 0) if _open_res_row else 0
+                _shock_label = f"orient_to_organ_shock:{Path(new_vp).name}"
+                _already_on_same_shock = bool(
+                    old_focus == _shock_label
+                    or str(old_focus or "").startswith("habituated_shock_shift_to_open_residuals:")
+                    or str(old_focus or "") == f"advance_unseen_window:{Path(new_vp).name}"
+                )
+                _habituated_same_shock = bool(
+                    salience["organ_interrupt"]
+                    and _already_on_same_shock
+                    and prev_goal.get("active_video_path") == new_vp
+                    and len(assoc_res["recalled"]) == 0
+                )
+                if not ring_summary["invariants_ok"]:
+                    new_focus = "repair_ring_fabric_invariant_violation"
+                    next_act = "verify_ring_junctions_and_rollback"
+                elif _habituated_same_shock:
+                    if _open_res_cnt > 0:
+                        new_focus = f"habituated_shock_shift_to_open_residuals:{_open_res_cnt}"
+                        next_act = "inspect_attributed_open_residuals_or_advance_media_window"
+                    else:
+                        new_focus = f"advance_unseen_window:{Path(new_vp).name}"
+                        next_act = "absorb_next_unseen_video_window"
+                elif salience["organ_interrupt"]:
+                    new_focus = _shock_label
                     next_act = "reobserve_shocked_media_and_verify_cause"
                 elif is_conflict:
                     new_focus = f"resolve_conflict:{','.join(seed_ids[:2]) or 'ungrounded_claim'}"
@@ -2428,23 +2559,48 @@ def _live_core_pulse(
                 else:
                     new_focus = f"epistemic_unknown:{','.join(match_res['unmatched_tokens'][:3]) or 'empty_signal'}"
                     next_act = "preserve_absence_phase_and_request_grounding"
-                pending_q = list(b_goal.get("pending_questions") or [])
-                for ut in match_res["unmatched_tokens"][:4]:
-                    if ut not in pending_q:
-                        pending_q.append(ut)
+
+                _STATUS_NOISE_TOKS = {
+                    "ocular", "shock", "illum_modulated", "calm", "scene_shifted",
+                    "elevated", "aligned", "semantic", "interrupt", "basal",
+                }
+                def _is_noise_q(tok: str) -> bool:
+                    ts = str(tok or "").strip().lower()
+                    return (
+                        not ts
+                        or ts in _STATUS_NOISE_TOKS
+                        or ts.startswith("spinal_reflex_interrupt")
+                        or ts.startswith("video=")
+                    )
+                pending_q = [q for q in (b_goal.get("pending_questions") or []) if not _is_noise_q(q)]
+                if source != "organ_shock":
+                    for ut in match_res["unmatched_tokens"][:4]:
+                        if not _is_noise_q(ut) and ut not in pending_q:
+                            pending_q.append(ut)
                 b_goal["current_focus"] = new_focus
                 b_goal["active_video_path"] = new_vp
                 b_goal["target_concepts"] = top_concepts[:6]
                 b_goal["pending_questions"] = pending_q[-12:]
                 b_goal["unfolded_salient_events"] = 0
+                b_goal["open_residuals_seen"] = _open_res_cnt
+                b_goal["habituated_same_shock"] = _habituated_same_shock
                 b_goal["next_internal_action"] = next_act
                 b_goal["last_reflection_summary"] = {
                     "epoch": my_epoch,
-                    "trigger": "organ_interrupt" if salience["organ_interrupt"] else ("conflict" if is_conflict else ("interrupt" if is_interrupt else ("video_shift" if resolved_vp else "threshold_reached"))),
+                    "trigger": (
+                        "ring_invariant_violation" if not ring_summary["invariants_ok"]
+                        else ("habituated_shock_shift" if _habituated_same_shock
+                              else ("organ_interrupt" if salience["organ_interrupt"]
+                                    else ("conflict" if is_conflict
+                                          else ("interrupt" if is_interrupt
+                                                else ("video_shift" if resolved_vp else "threshold_reached")))))
+                    ),
                     "prev_focus": old_focus,
                     "new_focus": new_focus,
                     "recalled_count": len(assoc_res["recalled"]),
                     "retrieved_memory_count": len(retrieval_res["selected"]),
+                    "open_residuals_seen": _open_res_cnt,
+                    "ring_invariants_ok": ring_summary["invariants_ok"],
                 }
                 _live_save_core_block(
                     conn, "goal", b_goal, now_ts,
@@ -2530,8 +2686,24 @@ def _live_core_pulse(
         _LIVE_STATE = "acting"
         _LIVE_ACTIVE_TRACE = {"epoch": my_epoch, "stage": "acting", "source": source, "committed_up_to": list(committed)}
     efferent_updated = False
+    _hab_self_action: Dict[str, Any] = {}
     if should_reflect:
         cmd_vp = reflection_out["active_video_path"]
+        # When habituated on the SAME clip, actually ACT outward (shift to next unseen video from Elysia's own diagnosis!)
+        if reflection_out.get("trigger") == "habituated_shock_shift":
+            try:
+                _fab_h = _get_warm_fabric()
+                _diag_h = _fab_h.diagnose_own_defects_and_gaps()
+                for _cand_h in (_diag_h.get("self_repairable") or []):
+                    if _cand_h.get("defect_type") == "UNSEEN_REAL_VIDEOS":
+                        _tc = _cand_h.get("top_candidate") or {}
+                        _next_vp = str(_tc.get("path") or "")
+                        if _next_vp and Path(_next_vp).exists() and _next_vp != cmd_vp:
+                            cmd_vp = _next_vp
+                            _hab_self_action = {"action": "shifted_gaze_to_unseen_video", "new_video_path": cmd_vp}
+                            break
+            except Exception as _eh:
+                _hab_self_action = {"action": "habituated_shift_error", "error": str(_eh)[:160]}
         with _NERVE_LOCK:
             _EFFERENT_DIRECTIVE["attention_video_path"] = cmd_vp
             _EFFERENT_DIRECTIVE["requested_focus"] = reflection_out["new_focus"]
@@ -2539,6 +2711,9 @@ def _live_core_pulse(
             _EFFERENT_DIRECTIVE["efference_copy"] = {
                 "commanded_video_stem": Path(cmd_vp).stem if cmd_vp else None,
                 "commanded_focus": reflection_out["new_focus"],
+                "expected_ocular": nerve_summary.get("ocular"),
+                "expected_motion": nerve_summary.get("ocular_motion"),
+                "habituated_action": _hab_self_action or None,
                 "epoch": my_epoch,
                 "ts": time.time(),
             }
@@ -2810,7 +2985,2094 @@ def _dispatch_routed_organs(
     return {"executed_organs": executed, "selection_basis": selection_basis, "fabric_stale": fabric_stale}
 
 
+def _probe_l0_vram_snapshot() -> Dict[str, Any]:
+    """Read real GTX 1060 VRAM boundary from nvidia-smi (no fabricated numbers)."""
+    import subprocess
+    try:
+        out = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=name,memory.total,memory.free,memory.used", "--format=csv,noheader,nounits"],
+            timeout=3,
+            text=True,
+        ).strip()
+        parts = [p.strip() for p in out.split(",")]
+        if len(parts) >= 4:
+            return {
+                "gpu": parts[0],
+                "total_mib": int(parts[1]),
+                "free_mib": int(parts[2]),
+                "used_mib": int(parts[3]),
+                "source": "nvidia-smi",
+            }
+    except Exception as exc:
+        return {"gpu": "unknown", "error": str(exc), "source": "unavailable"}
+    return {"gpu": "unknown", "source": "empty"}
+
+
+def _load_containment_db_state(agents: list) -> Dict[str, Any]:
+    """
+    Loads Elysia's persisted self-revised criteria (self_criteria:scale_containment_baseline)
+    and per-agent rotor/precision states (agent_rotor:*) directly from elysia_concept_rotors.db.
+    Replaces hardcoded cold-start resets with continuous accumulated experience.
+    """
+    out: Dict[str, Any] = {"criteria": None, "agent_states": {}, "db_loaded": False}
+    try:
+        conn = _live_open_db()
+        try:
+            row = conn.execute(
+                "SELECT payload_json FROM concept_rotors WHERE concept_id=?",
+                ("self_criteria:scale_containment_baseline",),
+            ).fetchone()
+            if row and row[0]:
+                out["criteria"] = json.loads(row[0])
+            for ag in agents:
+                cid = f"agent_rotor:{ag.id}"
+                arow = conn.execute(
+                    "SELECT payload_json FROM concept_rotors WHERE concept_id=?",
+                    (cid,),
+                ).fetchone()
+                if arow and arow[0]:
+                    out["agent_states"][ag.id] = json.loads(arow[0])
+            out["db_loaded"] = True
+        finally:
+            conn.close()
+    except Exception as exc:
+        out["load_error"] = str(exc)
+    return out
+
+
+def _commit_containment_to_db(
+    source_id: str,
+    mode: str,
+    criteria_before: Optional[Dict[str, Any]],
+    criteria_after: Dict[str, Any],
+    agents: list,
+    last_event: Dict[str, Any],
+    l0_hw: Dict[str, Any],
+    elapsed_ms: float,
+    frames_or_ticks: int,
+    shadow_events: int,
+    resync_events: int,
+    contract_ok: bool,
+) -> Dict[str, Any]:
+    """
+    Commits scale-containment observations, self-revised criteria, and agent precision updates
+    DIRECTLY into elysia_concept_rotors.db (concept_rotors + synapse_edges + causal_transitions).
+    Zero sidecar JSONL silo, zero 0-edge orphan rows.
+    """
+    now_ts = time.time()
+    edges_written = 0
+    try:
+        conn = _live_open_db()
+        try:
+            # 1) Persist self-revised criteria node connected to 아상:시스템관측자아
+            crit_id = "self_criteria:scale_containment_baseline"
+            conn.execute(
+                """
+                INSERT INTO concept_rotors (
+                    concept_id, scale, kind, payload_json, updated_at,
+                    canonical_modality, canonical_scale, compartment_id,
+                    barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score
+                ) VALUES (?, 3, 'criteria_self_revision', ?, ?, 'M0_Language_KB', 3, 5, 19, 0, 2, ?, 0.0)
+                ON CONFLICT(concept_id) DO UPDATE SET
+                    payload_json = excluded.payload_json,
+                    updated_at = excluded.updated_at,
+                    last_accessed_at = excluded.last_accessed_at
+                """,
+                (crit_id, json.dumps(criteria_after, ensure_ascii=False), now_ts, now_ts),
+            )
+            if _live_ensure_edge(
+                conn, "아상:시스템관측자아", crit_id, "observer_revises_scale_criteria",
+                "tension_coupling", "asymmetric_bidirectional", "docs09_containment.v1", now_ts,
+                residual_note={"last_residual": last_event.get("observed_residual"), "contract_ok": contract_ok},
+            ):
+                edges_written += 1
+
+            # 2) Persist real experience node for this source (video or MuJoCo S0 world)
+            obs_id = f"scale_obs:{mode}:{source_id}"
+            obs_payload = {
+                "mode": mode,
+                "source_id": source_id,
+                "elapsed_ms": round(elapsed_ms, 2),
+                "frames_or_ticks": int(frames_or_ticks),
+                "shadow_events": int(shadow_events),
+                "resync_events": int(resync_events),
+                "boundary_type": last_event.get("boundary_type"),
+                "breath_phase": (last_event.get("rotor_state") or {}).get("breath_phase"),
+                "scale_unit_ratio": ((last_event.get("scale_contract") or {}).get("scale_unit_ratio")),
+                "adaptive_thresholds": last_event.get("adaptive_thresholds"),
+                "l0_vram_free_mib": l0_hw.get("free_mib"),
+                "color_hierarchy": last_event.get("color_hierarchy"),
+                "contract_ok": bool(contract_ok),
+            }
+            conn.execute(
+                """
+                INSERT INTO concept_rotors (
+                    concept_id, scale, kind, payload_json, updated_at,
+                    canonical_modality, canonical_scale, compartment_id,
+                    barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score
+                ) VALUES (?, 2, 'scale_containment_observation', ?, ?, 'M1_Visual_Physical', 2, 2, 7, 0, 1, ?, 0.0)
+                ON CONFLICT(concept_id) DO UPDATE SET
+                    payload_json = excluded.payload_json,
+                    updated_at = excluded.updated_at,
+                    last_accessed_at = excluded.last_accessed_at
+                """,
+                (obs_id, json.dumps(obs_payload, ensure_ascii=False), now_ts, now_ts),
+            )
+            if _live_ensure_edge(
+                conn, obs_id, crit_id, "observation_revises_criteria",
+                "constraint_boundary", "asymmetric_one_way", "docs09_containment.v1", now_ts,
+                residual_note={"shadow_events": shadow_events, "resync_events": resync_events},
+            ):
+                edges_written += 1
+
+            # 3) Persist evolved L3 agent rotor/precision states linked to both obs & criteria
+            for ag in agents:
+                ag_cid = f"agent_rotor:{ag.id}"
+                ag_state = ag.export_agent_state()
+                conn.execute(
+                    """
+                    INSERT INTO concept_rotors (
+                        concept_id, scale, kind, payload_json, updated_at,
+                        canonical_modality, canonical_scale, compartment_id,
+                        barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score
+                    ) VALUES (?, 3, 'agent_scale_rotor', ?, ?, 'M1_Visual_Physical', 3, 3, 7, 0, 2, ?, 0.0)
+                    ON CONFLICT(concept_id) DO UPDATE SET
+                        payload_json = excluded.payload_json,
+                        updated_at = excluded.updated_at,
+                        last_accessed_at = excluded.last_accessed_at
+                    """,
+                    (ag_cid, json.dumps(ag_state, ensure_ascii=False), now_ts, now_ts),
+                )
+                if _live_ensure_edge(
+                    conn, obs_id, ag_cid, "l2_folds_into_l3_agent",
+                    "tension_coupling", "asymmetric_one_way", "docs09_containment.v1", now_ts,
+                    residual_note={"penetration_mode": ag.last_l2_fold.get("penetration_mode")},
+                ):
+                    edges_written += 1
+                if _live_ensure_edge(
+                    conn, ag_cid, crit_id, "agent_state_coupled_to_criteria",
+                    "tension_coupling", "asymmetric_bidirectional", "docs09_containment.v1", now_ts,
+                ):
+                    edges_written += 1
+
+            # 4) Record causal transition directly in causal_transitions (no JSONL sidecar silo)
+            _live_record_transition(
+                conn=conn,
+                subject_id=crit_id,
+                transition_kind=f"scale_containment_revision:{mode}",
+                before_state=(criteria_before or {}).get("active_thresholds", {"cold_start": True}),
+                changed_elements={
+                    "source_id": source_id,
+                    "frames_or_ticks": int(frames_or_ticks),
+                    "shadow_events": int(shadow_events),
+                    "resync_events": int(resync_events),
+                    "revisions": criteria_after.get("revisions"),
+                },
+                relation_delta={"edges_written": edges_written, "agent_count": len(agents)},
+                convergence_path=[obs_id, crit_id, f"rev={criteria_after.get('revisions')}"],
+                after_state=criteria_after.get("active_thresholds", {}),
+                basis_protocol={"method": "online_median_mad_precision_loop.v1", "sidecar_jsonl_used": False, "contract_ok": contract_ok},
+                absence_phase={"boundary_type": last_event.get("boundary_type"), "unobserved_phase_kept": last_event.get("unobserved_phase_kept", True)},
+                now_ts=now_ts,
+                timescale_band="T1_sec",
+            )
+            conn.commit()
+            return {"committed": True, "db_path": str(_DEFAULT_DB_PATH), "edges_written": edges_written, "criteria_id": crit_id, "obs_id": obs_id}
+        finally:
+            conn.close()
+    except Exception as exc:
+        return {"committed": False, "error": str(exc)}
+
+
+def _decompose_visual_color_hierarchy(bgr_small: np.ndarray) -> Dict[str, Any]:
+    """
+    Replaces flat HSV / `gray < 0.14` shortcuts with the repository's ACTUAL
+    physical-biological color & illumination hierarchy (docs/09, AGENTS.md §10):
+      L0: uint8 BGR monitor bytes -> sRGB [0,1]
+      L1: Multi-Scale Retinex (LogScaleRetinexAndUniversalUnitEngine):
+          log(I) = log(Albedo) + log(Illumination) + round-trip reconstruction RMSE
+      L2: Hunt-Pointer-Estevez retinal cones (L=565nm, M=535nm, S=445nm)
+      L3: Hering Opponent-Process 3D rotor (L*, a*=R-G, b*=Y-B) -> C*, hue angle
+    Separates cast shadow (low illumination, intact albedo) from intrinsically dark
+    material (low albedo) — true color constancy instead of gray-thresholding!
+    """
+    from L1_causal_core.math_substrate.rotor_math import (
+        LogScaleRetinexAndUniversalUnitEngine,
+        OpponentChromaticSpectrumManifold,
+    )
+    rgb = np.clip(bgr_small[:, :, ::-1].astype(np.float32) / 255.0, 0.0, 1.0)
+    # L1: Retinex intrinsic reflectance (albedo) vs illumination field
+    albedo_vis, illum_vis = LogScaleRetinexAndUniversalUnitEngine.decompose_retinex_albedo_and_light(rgb)
+    recomb = LogScaleRetinexAndUniversalUnitEngine.recombine_albedo_and_light(albedo_vis, illum_vis)
+    retinex_rmse = float(np.sqrt(np.mean((rgb - recomb) ** 2)))
+
+    # L2 -> L3: sRGB -> linear -> cone LMS -> Stevens cube-root -> Hering opponent (L*, a*, b*)
+    opp_obs = OpponentChromaticSpectrumManifold.srgb_to_opponent_rotor(rgb)
+    opp_alb = OpponentChromaticSpectrumManifold.srgb_to_opponent_rotor(albedo_vis)
+    opp_ill = OpponentChromaticSpectrumManifold.srgb_to_opponent_rotor(illum_vis)
+
+    # Physical separation using Retinex illumination vs albedo:
+    # cast shadow = low illumination field while intrinsic albedo remains present
+    ill_L = opp_ill["L"]
+    alb_L = opp_alb["L"]
+    obs_L = opp_obs["L"]
+    ill_med = float(np.median(ill_L))
+    ill_mad = float(np.median(np.abs(ill_L - ill_med)))
+    low_ill_mask = ill_L < max(0.05, ill_med - 1.5 * 1.4826 * ill_mad)
+    dark_alb_mask = alb_L < 0.35
+    cast_shadow_ratio = float(np.mean(low_ill_mask & (~dark_alb_mask)))
+    dark_material_ratio = float(np.mean(dark_alb_mask))
+    # True reflectance/echo-loss candidate = low illumination & low observed signal
+    echo_loss_ratio = float(np.mean(obs_L < max(0.08, float(np.percentile(obs_L, 20)))))
+
+    # Mean physical LMS cone excitation & opponent coordinates
+    lms_mean = opp_obs["lms"].reshape(-1, 3).mean(axis=0)
+    a_mean = float(np.mean(opp_obs["a"]))
+    b_mean = float(np.mean(opp_obs["b"]))
+    c_mean = float(np.mean(opp_obs["chroma"]))
+    hue_mean_deg = float((np.degrees(np.arctan2(b_mean, a_mean)) + 360.0) % 360.0)
+
+    # Albedo-normalized perceptual vector (color-constant representation!)
+    alb_vec = np.array([
+        float(np.mean(opp_alb["L"])),
+        float(np.mean(opp_alb["a"])),
+        float(np.mean(opp_alb["b"])),
+    ], dtype=np.float32)
+
+    return {
+        "hierarchy": "bytes->sRGB->linear->Retinex(Albedo*Illum)->LMS(565/535/445nm)->Hering(L*,a*,b*)",
+        "raw_bytes": int(bgr_small.nbytes),
+        "retinex_roundtrip_rmse": round(retinex_rmse, 5),
+        "cone_lms_mean": [round(float(x), 5) for x in lms_mean.tolist()],
+        "opponent_lab_mean": [round(float(np.mean(obs_L)), 5), round(a_mean, 5), round(b_mean, 5)],
+        "albedo_lab_mean": [round(float(x), 5) for x in alb_vec.tolist()],
+        "illum_L_mean": round(float(np.mean(ill_L)), 5),
+        "chroma_mean": round(c_mean, 5),
+        "hue_rotor_deg": round(hue_mean_deg, 2),
+        "cast_shadow_ratio": round(cast_shadow_ratio, 5),
+        "dark_material_ratio": round(dark_material_ratio, 5),
+        "echo_loss_ratio": round(echo_loss_ratio, 5),
+        "_obs_L": obs_L,
+        "_alb_vec": alb_vec,
+    }
+
+
+def _decompose_text_bit_hierarchy(text: str) -> Dict[str, Any]:
+    """
+    Explains why a character IS that character through its real encoding & structural hierarchy:
+      bits -> UTF-8 bytes -> Unicode codepoint -> Hangul (cho, jung, jong) -> 64D Kronecker phase.
+    Uses existing HangulKroneckerTokenizer (zero reimplementation).
+    """
+    from core.elysia_hangul_kronecker_tokenizer import HangulKroneckerTokenizer
+    tok = HangulKroneckerTokenizer(target_dim=64)
+    sample = str(text or "")[:16]
+    char_nodes: list[Dict[str, Any]] = []
+    for ch in sample:
+        raw_b = ch.encode("utf-8")
+        cp = ord(ch)
+        entry: Dict[str, Any] = {
+            "char": ch,
+            "utf8_hex": raw_b.hex(),
+            "bits": " ".join(f"{b:08b}" for b in raw_b),
+            "codepoint": f"U+{cp:04X}",
+        }
+        jamo = tok._char_to_jamo_indices(ch)
+        if jamo is not None:
+            entry["script_structure"] = "hangul_syllable_3axis"
+            entry["jamo_indices_cho_jung_jong"] = list(jamo)
+            entry["kronecker_dim"] = 64
+        elif cp < 128:
+            entry["script_structure"] = "ascii_digit" if ch.isdigit() else ("ascii_alpha" if ch.isalpha() else "ascii_control_or_punct")
+        else:
+            entry["script_structure"] = "unicode_other"
+        char_nodes.append(entry)
+    return {
+        "hierarchy": "bits->UTF8_bytes->Unicode_codepoint->Jamo(cho,jung,jong)->Kronecker_64D",
+        "sample_text": sample,
+        "char_count": len(char_nodes),
+        "characters": char_nodes[:8],
+    }
+
+
+def _run_scale_containment_cycle(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Executes docs/09 L0->L5 containment & synchronization cycle on REAL workspace media:
+      - L0: real GTX 1060 VRAM snapshot
+      - L1: tick timing + delta-only JSONL ring logger (SSD endurance protection)
+      - L2: real .mp4 frame motion/chroma/dark-shadow echo loss + .wav RMS acoustic energy
+      - L3/L4: Exp F (Guard/Wave-Stalker/Chroma-Sentinel) & Exp I (Jian/Harin/Doyun/Seoa)
+      - Chain: CoherenceSyncChain.v1 factual witness (no prose templates or toy scores)
+    """
+    import wave
+    from core.physics.predictive_processing import DeltaEventLogger, PredictiveProcessingEngine
+    from core.physics.causal_mmorpg_sandbox import (
+        BranchlessResonanceScheduler,
+        ContinuousWorldManifold,
+        build_coherence_sync_chain,
+        build_exp_f_agents,
+        build_persona_plaza_agents,
+        propagate_social_parallax_event,
+    )
+
+    t0 = time.perf_counter()
+    ws_root = THIS_DIR.parents[2]
+    video_path = Path(payload.get("video_path") or (ws_root / "data/open_sandbox/youtube_multimodal/64dZGBCELBc/64dZGBCELBc_clip_60s.mp4"))
+    wav_path = Path(payload.get("wav_path") or (ws_root / "data/open_sandbox/youtube_multimodal/64dZGBCELBc/64dZGBCELBc.wav"))
+    max_frames = max(6, min(180, int(payload.get("max_frames") or 48)))
+
+    if not video_path.exists():
+        return {"status": "error", "message": f"real video missing: {video_path}"}
+
+    cap = cv2.VideoCapture(str(video_path))
+    if not cap.isOpened():
+        return {"status": "error", "message": f"cv2 failed to open: {video_path}"}
+
+    fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
+    dt_s = 1.0 / max(fps, 1.0)
+    audio_chunks: list[float] = []
+    if wav_path.exists():
+        try:
+            with wave.open(str(wav_path), "rb") as wf:
+                sr = wf.getframerate()
+                n_ch = wf.getnchannels()
+                samples_per_frame = max(1, int(sr * dt_s))
+                for _ in range(max_frames):
+                    raw = wf.readframes(samples_per_frame)
+                    if not raw:
+                        audio_chunks.append(0.0)
+                        continue
+                    arr = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+                    if n_ch > 1 and arr.size >= n_ch:
+                        arr = arr.reshape(-1, n_ch).mean(axis=1)
+                    audio_chunks.append(float(np.sqrt(np.mean(arr * arr) + 1e-12)))
+        except Exception:
+            audio_chunks = [0.0] * max_frames
+    else:
+        audio_chunks = [0.0] * max_frames
+
+    # In-memory delta ring gated by self-revising median/MAD threshold (NO sidecar JSONL silo)
+    res_ovr = float(payload["residual_threshold"]) if payload.get("residual_threshold") is not None else None
+    logger = DeltaEventLogger(log_path=None, residual_threshold=res_ovr)
+    engine = PredictiveProcessingEngine(dimensions=3, logger=logger)
+    manifold = ContinuousWorldManifold(size=40.0, sigma=10.0)
+    manifold.inject_potential(np.array([0.0, 0.0, 0.0], dtype=np.float32), intensity=1.5, node_type="plaza_center")
+    scheduler = BranchlessResonanceScheduler(manifold)
+    exp_f_agents = build_exp_f_agents()
+    plaza_agents = build_persona_plaza_agents()
+    all_agents = exp_f_agents + plaza_agents
+    for a in all_agents:
+        scheduler.add_agent(a)
+
+    # Restore previously learned criteria & agent states directly from elysia_concept_rotors.db
+    persisted = _load_containment_db_state(all_agents)
+    criteria_before = persisted.get("criteria")
+    if not bool(payload.get("reset_criteria", False)):
+        if isinstance(criteria_before, dict):
+            engine.load_learned_criteria(criteria_before)
+        for ag in all_agents:
+            if ag.id in persisted.get("agent_states", {}):
+                ag.load_agent_state(persisted["agent_states"][ag.id])
+
+    prev_gray: Optional[np.ndarray] = None
+    prev_alb_vec: Optional[np.ndarray] = None
+    last_color_hier: Dict[str, Any] = {}
+    last_event: Dict[str, Any] = {}
+    resync_events = 0
+    shadow_events = 0
+    breath_phases_seen: set[str] = set()
+    frames_processed = 0
+    last_parallax: Dict[str, Any] = {}
+    peak_audio_rms = max(audio_chunks) if audio_chunks else 0.0
+
+    for i in range(max_frames):
+        ok, frame = cap.read()
+        if not ok or frame is None:
+            break
+        frames_processed += 1
+        small = cv2.resize(frame, (160, 90), interpolation=cv2.INTER_AREA)
+        # REAL physical-biological color hierarchy:
+        # bytes -> sRGB -> linear -> Retinex(Albedo*Illum) -> cone LMS -> Hering (L*, a*, b*)
+        ch_hier = _decompose_visual_color_hierarchy(small)
+        gray = ch_hier.pop("_obs_L")
+        alb_vec = ch_hier.pop("_alb_vec")
+        last_color_hier = ch_hier
+
+        # Separate illumination change (cast shadow) vs intrinsic albedo chromatic shift!
+        echo_loss = float(ch_hier["echo_loss_ratio"])
+        cast_shadow = float(ch_hier["cast_shadow_ratio"])
+        if prev_gray is not None and prev_alb_vec is not None:
+            diff_luma = float(np.mean(np.abs(gray - prev_gray)))
+            chroma_delta = float(np.linalg.norm(alb_vec - prev_alb_vec))
+            yy, xx = np.mgrid[0:gray.shape[0], 0:gray.shape[1]]
+            w_diff = np.abs(gray - prev_gray)
+            w_sum = float(np.sum(w_diff)) + 1e-6
+            cx = (float(np.sum(xx * w_diff)) / w_sum) / gray.shape[1] - 0.5
+            cy = (float(np.sum(yy * w_diff)) / w_sum) / gray.shape[0] - 0.5
+        else:
+            diff_luma = 0.0
+            chroma_delta = 0.0
+            cx, cy = 0.0, 0.0
+
+        aud_raw = audio_chunks[i] if i < len(audio_chunks) else 0.0
+        aud_norm = float(aud_raw / max(peak_audio_rms, 1e-6)) if peak_audio_rms > 0 else 0.0
+        obs_vec = np.array([cx * 6.0, cy * 6.0, diff_luma * 8.0], dtype=np.float32)
+        shock = float(max(0.0, diff_luma - engine.chroma_gate_threshold) * 3.5)
+        occluded_flag = (cast_shadow >= engine.dynamic_echo_loss_gate() * 0.5) or (echo_loss >= engine.dynamic_echo_loss_gate())
+        b_type = "echo_shadow" if occluded_flag else None
+
+        ev = engine.step_observation(
+            observed_vector=obs_vec,
+            dt_s=dt_s,
+            boundary_type=b_type,
+            echo_loss_ratio=echo_loss,
+            shape_ambiguity=float(np.clip(chroma_delta * 3.0 + cast_shadow, 0.0, 1.0)),
+            shock_impulse=shock,
+            source_id=video_path.name,
+            affected_domain="acoustic" if aud_norm > engine.acoustic_gate_threshold else ("chroma" if chroma_delta > engine.chroma_gate_threshold else "physical"),
+            observer_scale="relational" if i > max_frames // 2 else "individual",
+            reference_frame="trust_parallax" if i > max_frames // 2 else "personality_hobby_value",
+            payload_bytes=int(frame.nbytes),
+        )
+        ev["color_hierarchy"] = ch_hier
+        last_event = ev
+        breath_phases_seen.add(ev["rotor_state"]["breath_phase"])
+        if ev["trajectories"]["resynced"]:
+            resync_events += 1
+        if occluded_flag:
+            shadow_events += 1
+
+        # Asymmetric L2 -> L3 folding + ONLINE PRECISION REVISION (no frozen gains!)
+        s_res = float(np.clip(diff_luma * 4.0, 0.0, 1.0))
+        c_res = float(np.clip(chroma_delta * 4.5, 0.0, 1.0))
+        a_res = float(np.clip(aud_norm, 0.0, 1.0))
+        for agent in all_agents:
+            agent.fold_l2_stimulus(
+                shape_residual=s_res,
+                chroma_residual=c_res,
+                acoustic_residual=a_res,
+                relative_angle_rad=0.2,
+                distance_m=5.0,
+                occluded=occluded_flag,
+                echo_loss_ratio=echo_loss,
+                stimulus_id=f"{video_path.name}#f{i}",
+            )
+            agent.revise_precision_from_error(s_res, c_res, a_res, lr=0.04)
+        # Event-based social parallax propagation (decoupled from steady ticks)
+        if ev["delta_logged"] and aud_norm > engine.acoustic_gate_threshold:
+            last_parallax = propagate_social_parallax_event(plaza_agents, "plaza_seoa", aud_norm)
+        prev_gray = gray
+        prev_alb_vec = alb_vec
+
+    cap.release()
+    # Decoy ring consolidation check (optional repeated-decoy trial count)
+    decoy_trials = max(0, int(payload.get("decoy_trials") or 0))
+    for d in range(decoy_trials):
+        for ag in exp_f_agents:
+            ag.imprint_growth_ring("acoustic_decoy", residual=0.65, was_decoy=True, cycle_index=d)
+
+    sched_out = scheduler.step(dt=dt_s)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    l0_hw = _probe_l0_vram_snapshot()
+    l1_rt = {
+        "elapsed_ms": round(elapsed_ms, 2),
+        "frames_processed": frames_processed,
+        "video_source": str(video_path.relative_to(ws_root)) if video_path.exists() else str(video_path),
+        "wav_source": str(wav_path.relative_to(ws_root)) if wav_path.exists() else None,
+        "delta_logger": logger.stats(),
+        "persistence": "elysia_concept_rotors.db",
+    }
+    sync_chain = build_coherence_sync_chain(
+        l0_hw=l0_hw,
+        l1_runtime=l1_rt,
+        l2_event=last_event,
+        agents=all_agents,
+        observer_note="warm_sensory_worker_api",
+    )
+    criteria_after = engine.export_learned_criteria()
+    db_commit = _commit_containment_to_db(
+        source_id=video_path.name,
+        mode="media_containment",
+        criteria_before=criteria_before,
+        criteria_after=criteria_after,
+        agents=all_agents,
+        last_event=last_event,
+        l0_hw=l0_hw,
+        elapsed_ms=elapsed_ms,
+        frames_or_ticks=frames_processed,
+        shadow_events=shadow_events,
+        resync_events=resync_events,
+        contract_ok=bool(sync_chain.get("contract_ok")),
+    )
+    text_hier = _decompose_text_bit_hierarchy(str(payload.get("label_text") or "색채계층"))
+    return {
+        "status": "ok",
+        "elapsed_ms": round(elapsed_ms, 2),
+        "frames_processed": frames_processed,
+        "resync_events": resync_events,
+        "shadow_events": shadow_events,
+        "breath_phases_seen": sorted(breath_phases_seen),
+        "color_hierarchy_mechanism": last_color_hier,
+        "text_bit_hierarchy_mechanism": text_hier,
+        "delta_logger": logger.stats(),
+        "criteria_before": (criteria_before or {}).get("active_thresholds"),
+        "criteria_after": criteria_after.get("active_thresholds"),
+        "criteria_revisions": criteria_after.get("revisions"),
+        "db_commit": db_commit,
+        "last_l2_event": last_event,
+        "last_social_parallax": last_parallax,
+        "scheduler_summary": {
+            "active_agents": sched_out.get("active_agents"),
+            "mean_resonance": sched_out.get("mean_resonance"),
+            "max_tension_gap": sched_out.get("max_tension_gap"),
+        },
+        "coherence_sync_chain": sync_chain,
+    }
+
+
+def _run_mujoco_s0_cycle(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    S0 Rigid-Body & Occlusion Boundary Core via REAL MuJoCo physics (docs/09, Exp A/B/C):
+      - Single coordinate bridge: MuJoCo metric right-handed (x, y, z meters) -> L2 (x, z, y) mapping fixed here.
+      - Exp A: real mj_ray occlusion against static_pillar (static_occlusion) & re-exposure residual.
+      - Exp B: real mj_ray hit against glass_partition (echo_shadow, echo_loss_ratio=0.96).
+      - Exp C: 200~1000 N lateral/longitudinal 0.1s impulse (data.xfrc_applied) capturing tilt,
+               ground reaction force (N), and precursor residual spike.
+      - Zero standalone demo files; feeds directly into PredictiveProcessingEngine + Exp F/I + CoherenceSyncChain.
+    """
+    import math
+    import mujoco
+    from core.physics.predictive_processing import DeltaEventLogger, PredictiveProcessingEngine
+    from core.physics.causal_mmorpg_sandbox import (
+        BranchlessResonanceScheduler,
+        ContinuousWorldManifold,
+        build_coherence_sync_chain,
+        build_exp_f_agents,
+        build_persona_plaza_agents,
+        propagate_social_parallax_event,
+    )
+
+    t0 = time.perf_counter()
+    ws_root = THIS_DIR.parents[2]
+    duration_s = max(1.0, min(6.0, float(payload.get("duration_s") or 3.2)))
+    force_n = float(np.clip(float(payload.get("force_n") or 480.0), 200.0, 1000.0))
+    impulse_start_s = float(payload.get("impulse_start_s") or 1.45)
+    impulse_dur_s = 0.10
+    hz = 60.0
+    dt_outer = 1.0 / hz
+    total_ticks = int(round(duration_s * hz))
+    # In-memory delta ring gated by self-revising median/MAD threshold (NO sidecar JSONL silo)
+    res_ovr = float(payload["residual_threshold"]) if payload.get("residual_threshold") is not None else None
+    logger = DeltaEventLogger(log_path=None, residual_threshold=res_ovr)
+    engine = PredictiveProcessingEngine(dimensions=3, logger=logger)
+    manifold = ContinuousWorldManifold(size=40.0, sigma=10.0)
+    manifold.inject_potential(np.array([0.0, 0.0, 0.0], dtype=np.float32), intensity=1.5, node_type="plaza_center")
+    scheduler = BranchlessResonanceScheduler(manifold)
+    exp_f_agents = build_exp_f_agents()
+    plaza_agents = build_persona_plaza_agents()
+    all_agents = exp_f_agents + plaza_agents
+    for a in all_agents:
+        scheduler.add_agent(a)
+
+    # Lightweight rigid-body + occlusion barrier + glass echo-shadow MJCF (no PBR textures)
+    mjcf = """
+    <mujoco model="elysia_s0_boundary">
+      <option timestep="0.002" gravity="0 0 -9.81" integrator="implicitfast"/>
+      <worldbody>
+        <geom name="ground" type="plane" size="20 20 0.1" friction="0.02 0.002 0.0005"/>
+        <geom name="static_pillar" type="box" pos="-0.45 1.15 0.9" size="0.45 0.22 0.9" contype="1" conaffinity="1"/>
+        <geom name="glass_partition" type="box" pos="1.45 1.15 0.9" size="0.55 0.06 0.9" contype="1" conaffinity="1"/>
+        <body name="subject_box" pos="-2.6 2.8 0.45">
+          <freejoint name="subject_free"/>
+          <geom name="subject_geom" type="box" size="0.42 0.42 0.45" mass="45.0" friction="0.02 0.002 0.0005"/>
+        </body>
+      </worldbody>
+    </mujoco>
+    """
+    model = mujoco.MjModel.from_xml_string(mjcf)
+    data = mujoco.MjData(model)
+    subj_body_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "subject_box")
+    pillar_geom_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "static_pillar")
+    glass_geom_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "glass_partition")
+    data.qvel[0] = 1.95
+    observer_pos = np.array([0.0, -2.5, 0.7], dtype=np.float64)
+    substeps = max(1, int(round(dt_outer / model.opt.timestep)))
+
+    persisted_mj = _load_containment_db_state(all_agents)
+    criteria_before_mj = persisted_mj.get("criteria")
+    if not bool(payload.get("reset_criteria", False)):
+        if isinstance(criteria_before_mj, dict):
+            engine.load_learned_criteria(criteria_before_mj)
+        for ag in all_agents:
+            if ag.id in persisted_mj.get("agent_states", {}):
+                ag.load_agent_state(persisted_mj["agent_states"][ag.id])
+
+    geomid_out = np.array([-1], dtype=np.int32)
+    static_occ_ticks = 0
+    glass_shadow_ticks = 0
+    reexposure_events: list[Dict[str, Any]] = []
+    precursor_spikes: list[Dict[str, Any]] = []
+    breath_phases_seen: set[str] = set()
+    resync_events = 0
+    max_tilt_deg = 0.0
+    max_grf_n = 0.0
+    last_event: Dict[str, Any] = {}
+    last_parallax: Dict[str, Any] = {}
+    samples: list[Dict[str, Any]] = []
+    prev_hit_kind = "clear"
+
+    for tick in range(total_ticks):
+        sim_t = tick * dt_outer
+        in_impulse = (impulse_start_s <= sim_t < impulse_start_s + impulse_dur_s)
+        data.xfrc_applied[subj_body_id, :] = 0.0
+        if in_impulse:
+            # Lateral + slight longitudinal shock applied above CoM to excite tilt & GRF
+            data.xfrc_applied[subj_body_id, 1] = -force_n
+            data.xfrc_applied[subj_body_id, 0] = force_n * 0.15
+            data.xfrc_applied[subj_body_id, 3] = force_n * 0.18  # torque about x (N*m)
+        else:
+            # Zero cruise force on low-friction glide track so real momentum carries it across both barriers
+            data.xfrc_applied[subj_body_id, :] = 0.0
+
+        for _ in range(substeps):
+            mujoco.mj_step(model, data)
+
+        # Single coordinate bridge: MuJoCo (x, y, z) -> fixed metric array
+        pos_mj = np.array(data.xpos[subj_body_id], dtype=np.float64)
+        vel_mj = np.array(data.qvel[:3], dtype=np.float64)
+        rot_mat = np.array(data.xmat[subj_body_id], dtype=np.float64).reshape(3, 3)
+        # Body up-axis dot world z -> tilt angle
+        cos_tilt = float(np.clip(rot_mat[2, 2], -1.0, 1.0))
+        tilt_deg = float(np.degrees(np.arccos(cos_tilt)))
+        max_tilt_deg = max(max_tilt_deg, tilt_deg)
+
+        # Real ground reaction force (normal contact forces in Newtons)
+        c_force = np.zeros(6, dtype=np.float64)
+        grf_n = 0.0
+        for ci in range(int(data.ncon)):
+            mujoco.mj_contactForce(model, data, ci, c_force)
+            grf_n += float(abs(c_force[0]))
+        max_grf_n = max(max_grf_n, grf_n)
+
+        # Real 3D line-of-sight raycast (Exp A pillar occlusion / Exp B glass echo shadow)
+        ray_vec = pos_mj - observer_pos
+        ray_norm = float(np.linalg.norm(ray_vec))
+        ray_dir = ray_vec / max(ray_norm, 1e-6)
+        geomid_out[0] = -1
+        dist_hit = float(mujoco.mj_ray(model, data, observer_pos, ray_dir, None, True, -1, geomid_out))
+        hit_id = int(geomid_out[0])
+        if 0.0 < dist_hit < ray_norm - 0.15 and hit_id == pillar_geom_id:
+            hit_kind = "static_occlusion"
+            echo_loss = 0.99
+            obs_vec = None
+            static_occ_ticks += 1
+        elif 0.0 < dist_hit < ray_norm - 0.15 and hit_id == glass_geom_id:
+            hit_kind = "echo_shadow"
+            echo_loss = 0.96
+            obs_vec = np.array([pos_mj[0], pos_mj[1], pos_mj[2]], dtype=np.float32)
+            glass_shadow_ticks += 1
+        else:
+            hit_kind = "clear"
+            echo_loss = 0.0
+            obs_vec = np.array([pos_mj[0], pos_mj[1], pos_mj[2]], dtype=np.float32)
+
+        # Exp C precursor residual combines impulse acceleration + tilt disturbance
+        shock_norm = float(np.clip((tilt_deg / 18.0) + ((force_n / 800.0) if in_impulse else 0.0), 0.0, 1.5))
+        ev = engine.step_observation(
+            observed_vector=obs_vec,
+            dt_s=dt_outer,
+            boundary_type=None if hit_kind == "clear" else hit_kind,
+            echo_loss_ratio=echo_loss,
+            shape_ambiguity=0.35 if hit_kind == "echo_shadow" else 0.0,
+            shock_impulse=shock_norm,
+            source_id="mujoco_s0_subject",
+            affected_domain="physical",
+            observer_scale="relational" if in_impulse else "individual",
+            reference_frame="trust_parallax" if in_impulse else "personality_hobby_value",
+            shift_meaning=f"hit={hit_kind},force_n={force_n if in_impulse else 0.0:.0f},tilt_deg={tilt_deg:.2f}",
+            payload_bytes=int(data.qpos.nbytes + data.qvel.nbytes + data.xmat.nbytes),
+            external_timestamp_s=sim_t,
+        )
+        last_event = ev
+        breath_phases_seen.add(ev["rotor_state"]["breath_phase"])
+        if ev["trajectories"]["resynced"]:
+            resync_events += 1
+        sb = ev.get("shadow_boundary")
+        if sb and sb.get("reexposed"):
+            reexposure_events.append({
+                "tick": tick,
+                "sim_t_s": round(sim_t, 3),
+                "from_boundary": sb.get("boundary_type"),
+                "reexposure_residual": sb.get("reexposure_residual"),
+            })
+        if in_impulse or (prev_hit_kind == "clear" and ev["observed_residual"] >= 0.45):
+            if len(precursor_spikes) < 12:
+                precursor_spikes.append({
+                    "tick": tick,
+                    "sim_t_s": round(sim_t, 3),
+                    "in_impulse": in_impulse,
+                    "tilt_deg": round(tilt_deg, 3),
+                    "grf_n": round(grf_n, 2),
+                    "residual": ev["observed_residual"],
+                })
+
+        occluded_bool = hit_kind in ("static_occlusion", "echo_shadow")
+        vel_mag = float(np.linalg.norm(vel_mj))
+        s_res_mj = float(np.clip(vel_mag * 0.35 + shock_norm * 0.5, 0.0, 1.0))
+        c_res_mj = 0.28 if hit_kind == "echo_shadow" else 0.08
+        a_res_mj = float(np.clip(shock_norm * 0.9 + (0.25 if occluded_bool else 0.05), 0.0, 1.0))
+        for ag in all_agents:
+            ag.fold_l2_stimulus(
+                shape_residual=s_res_mj,
+                chroma_residual=c_res_mj,
+                acoustic_residual=a_res_mj,
+                relative_angle_rad=0.15,
+                distance_m=max(1.0, ray_norm),
+                occluded=occluded_bool,
+                echo_loss_ratio=echo_loss,
+                stimulus_id=f"mujoco_s0#t{tick}",
+            )
+            ag.revise_precision_from_error(s_res_mj, c_res_mj, a_res_mj, lr=0.025)
+        if in_impulse:
+            last_parallax = propagate_social_parallax_event(plaza_agents, "plaza_harin", min(1.0, force_n / 800.0))
+
+        if tick % 4 == 0:
+            samples.append({
+                "t": round(sim_t, 3),
+                "x": round(float(pos_mj[0]), 3),
+                "y": round(float(pos_mj[1]), 3),
+                "z": round(float(pos_mj[2]), 3),
+                "tilt_deg": round(tilt_deg, 2),
+                "grf_n": round(grf_n, 1),
+                "hit": hit_kind,
+                "impulse": in_impulse,
+            })
+        prev_hit_kind = hit_kind
+
+    sched_out = scheduler.step(dt=dt_outer)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    l0_hw = _probe_l0_vram_snapshot()
+    l1_rt = {
+        "elapsed_ms": round(elapsed_ms, 2),
+        "ticks_simulated": total_ticks,
+        "sim_hz": hz,
+        "mujoco_version": str(mujoco.__version__),
+        "delta_logger": logger.stats(),
+        "persistence": "elysia_concept_rotors.db",
+    }
+    sync_chain = build_coherence_sync_chain(
+        l0_hw=l0_hw,
+        l1_runtime=l1_rt,
+        l2_event=last_event,
+        agents=all_agents,
+        observer_note="mujoco_s0_bridge",
+    )
+    criteria_after_mj = engine.export_learned_criteria()
+    db_commit_mj = _commit_containment_to_db(
+        source_id=f"mujoco_s0_{int(force_n)}N",
+        mode="mujoco_s0",
+        criteria_before=criteria_before_mj,
+        criteria_after=criteria_after_mj,
+        agents=all_agents,
+        last_event=last_event,
+        l0_hw=l0_hw,
+        elapsed_ms=elapsed_ms,
+        frames_or_ticks=total_ticks,
+        shadow_events=static_occ_ticks + glass_shadow_ticks,
+        resync_events=resync_events,
+        contract_ok=bool(sync_chain.get("contract_ok")),
+    )
+    return {
+        "status": "ok",
+        "mode": "mujoco_s0",
+        "mujoco_version": str(mujoco.__version__),
+        "elapsed_ms": round(elapsed_ms, 2),
+        "ticks_simulated": total_ticks,
+        "force_n": force_n,
+        "impulse_window_s": [impulse_start_s, round(impulse_start_s + impulse_dur_s, 3)],
+        "max_tilt_deg": round(max_tilt_deg, 3),
+        "max_grf_n": round(max_grf_n, 2),
+        "static_occ_ticks": static_occ_ticks,
+        "glass_shadow_ticks": glass_shadow_ticks,
+        "shadow_events": static_occ_ticks + glass_shadow_ticks,
+        "resync_events": resync_events,
+        "reexposure_events": reexposure_events,
+        "precursor_spikes": precursor_spikes,
+        "breath_phases_seen": sorted(breath_phases_seen),
+        "delta_logger": logger.stats(),
+        "criteria_before": (criteria_before_mj or {}).get("active_thresholds"),
+        "criteria_after": criteria_after_mj.get("active_thresholds"),
+        "criteria_revisions": criteria_after_mj.get("revisions"),
+        "db_commit": db_commit_mj,
+        "last_l2_event": last_event,
+        "last_social_parallax": last_parallax,
+        "scheduler_summary": {
+            "active_agents": sched_out.get("active_agents"),
+            "mean_resonance": sched_out.get("mean_resonance"),
+            "max_tension_gap": sched_out.get("max_tension_gap"),
+        },
+        "s0_mujoco": {
+            "coordinate_bridge": "mujoco_rh_meters(x,y,z)",
+            "observer_pos": observer_pos.tolist(),
+            "static_pillar": {"pos": [-0.35, 1.15, 0.9], "half": [0.55, 0.25, 0.9]},
+            "glass_partition": {"pos": [1.55, 1.15, 0.9], "half": [0.65, 0.06, 0.9]},
+            "samples": samples,
+        },
+        "coherence_sync_chain": sync_chain,
+    }
+
+
+def _run_discover_relations_cycle(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Replaces the prior self-confirming formula test (removed 1/r^2, r/343, [-2,-1,1])
+    with a TRUE active embodied perception -> intervention -> discovery loop in MuJoCo:
+      - ZERO peeking at hidden body coordinates (Elysia sees ONLY her own mj_ray fan).
+      - ZERO pre-fed labels saying which geom is fixed vs movable.
+      1. EYE  (gaze): sweeps a real 11-ray fan from her current observer pose.
+      2. FOOT (walk): detects the blocking discontinuity in her own rays, chooses the
+                      open side purely from ray depth differential, and walks step-by-step
+                      until previously occluded space becomes visible.
+      3. HAND (push): applies an identical real probe force (do(push)) to BOTH the
+                      blocker geom and the newly revealed geom, distinguishing
+                      'fixed boundary' vs 'movable body' strictly from measured delta_pos!
+      4. DB: commits the FULL step-by-step process (gaze -> step -> reveal -> probe ->
+             distinction) as connected nodes, synapse_edges, and causal_transitions in
+             elysia_concept_rotors.db.
+    """
+    import math
+    import mujoco
+
+    t0 = time.perf_counter()
+    mjcf = """
+    <mujoco model="elysia_active_embodiment">
+      <option timestep="0.002" gravity="0 0 -9.81" integrator="implicitfast"/>
+      <worldbody>
+        <geom name="ground" type="plane" size="25 25 0.1" friction="0.08 0.005 0.001"/>
+        <!-- Two anonymous structures: Elysia is NOT told which is fixed or movable! -->
+        <body name="entity_a" pos="0.0 1.2 0.85">
+          <geom name="geom_a" type="box" size="0.85 0.22 0.85" contype="1" conaffinity="1"/>
+        </body>
+        <body name="entity_b" pos="0.0 2.9 0.45">
+          <freejoint name="joint_b"/>
+          <geom name="geom_b" type="box" size="0.45 0.45 0.45" mass="38.0" friction="0.08 0.005 0.001"/>
+        </body>
+      </worldbody>
+    </mujoco>
+    """
+    model = mujoco.MjModel.from_xml_string(mjcf)
+    data = mujoco.MjData(m := model)
+    mujoco.mj_forward(m, data)
+
+    ground_id = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, "ground")
+    obs_pos = np.array([0.0, -2.2, 0.55], dtype=np.float64)
+    gaze_yaw = math.pi * 0.5  # looking along +Y initially
+    n_rays = 13
+    fov_rad = math.radians(72.0)
+    max_ray_m = 10.0
+
+    def _sweep_eye(origin: np.ndarray, yaw: float) -> Dict[str, Any]:
+        angles = np.linspace(yaw - 0.5 * fov_rad, yaw + 0.5 * fov_rad, n_rays)
+        gid_arr = np.array([-1], dtype=np.int32)
+        hits = []
+        for idx, ang in enumerate(angles):
+            rdir = np.array([math.cos(ang), math.sin(ang), 0.0], dtype=np.float64)
+            gid_arr[0] = -1
+            dist = float(mujoco.mj_ray(m, data, origin, rdir, None, True, -1, gid_arr))
+            hid = int(gid_arr[0])
+            if dist < 0.0 or dist > max_ray_m or hid == ground_id:
+                hits.append({"ray": idx, "angle_deg": round(math.degrees(ang), 1), "dist_m": round(max_ray_m, 3), "geom_id": -1, "geom_name": "open_space"})
+            else:
+                hits.append({"ray": idx, "angle_deg": round(math.degrees(ang), 1), "dist_m": round(dist, 3), "geom_id": hid, "geom_name": mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_GEOM, hid) or f"g{hid}"})
+        return {"origin": [round(float(x), 3) for x in origin.tolist()], "yaw_deg": round(math.degrees(yaw), 1), "rays": hits}
+
+    # --- Phase 1 & 2: EYE sweep -> detect occlusion -> FOOT chooses side & walks around ---
+    initial_eye = _sweep_eye(obs_pos, gaze_yaw)
+    seen_initial = {r["geom_id"]: r["geom_name"] for r in initial_eye["rays"] if r["geom_id"] >= 0}
+    process_log: list[Dict[str, Any]] = [{
+        "step": 0,
+        "phase": "initial_gaze",
+        "origin": initial_eye["origin"],
+        "visible_entities": sorted(seen_initial.values()),
+        "center_blocker": initial_eye["rays"][n_rays // 2]["geom_name"],
+        "center_dist_m": initial_eye["rays"][n_rays // 2]["dist_m"],
+    }]
+
+    # Choose walk direction STRICTLY from her own left vs right ray depth differential (no peeking!)
+    left_depth = float(np.mean([r["dist_m"] for r in initial_eye["rays"][n_rays // 2 + 1 :]]))
+    right_depth = float(np.mean([r["dist_m"] for r in initial_eye["rays"][: n_rays // 2]]))
+    # On slightly asymmetric drift break tie deterministically via ray variance
+    left_var = float(np.var([r["dist_m"] for r in initial_eye["rays"][n_rays // 2 + 1 :]]))
+    right_var = float(np.var([r["dist_m"] for r in initial_eye["rays"][: n_rays // 2]]))
+    step_sign = -1.0 if (left_depth > right_depth or (abs(left_depth - right_depth) < 1e-4 and left_var >= right_var)) else 1.0
+    chosen_dir = "step_left(-X)" if step_sign < 0 else "step_right(+X)"
+
+    revealed_entities: Dict[int, str] = {}
+    max_walk_steps = 12
+    for step in range(1, max_walk_steps + 1):
+        # FOOT moves laterally & turns gaze toward the blocked depth region behind the blocker
+        obs_pos = obs_pos + np.array([step_sign * 0.28, 0.0, 0.0], dtype=np.float64)
+        # Keep gazing roughly toward the forward region where the initial blocker stood
+        target_ahead = np.array([0.0, 2.2, 0.55], dtype=np.float64)
+        look_vec = target_ahead - obs_pos
+        gaze_yaw = math.atan2(float(look_vec[1]), float(look_vec[0]))
+        eye = _sweep_eye(obs_pos, gaze_yaw)
+        seen_now = {r["geom_id"]: r["geom_name"] for r in eye["rays"] if r["geom_id"] >= 0}
+        newly_seen = {gid: gname for gid, gname in seen_now.items() if gid not in seen_initial}
+        step_entry: Dict[str, Any] = {
+            "step": step,
+            "phase": "foot_walk_and_reobserve",
+            "chosen_action": chosen_dir,
+            "origin": [round(float(x), 3) for x in obs_pos.tolist()],
+            "yaw_deg": round(math.degrees(gaze_yaw), 1),
+            "visible_entities": sorted(seen_now.values()),
+            "newly_revealed": sorted(newly_seen.values()),
+        }
+        process_log.append(step_entry)
+        if newly_seen:
+            revealed_entities.update(newly_seen)
+            # One extra step past the reveal confirms depth stability, then stop walking
+            break
+
+    # --- Phase 3: HAND probes EVERY entity she actually saw (NO pre-fed labels!) ---
+    all_discovered_ids = {**seen_initial, **revealed_entities}
+    probe_force_n = float(payload.get("probe_force_n") or 360.0)
+    probe_dur_s = 0.20
+    probe_substeps = int(round(probe_dur_s / m.opt.timestep))
+    probe_results: list[Dict[str, Any]] = []
+
+    for gid_k, gname in sorted(all_discovered_ids.items(), key=lambda kv: kv[1]):
+        body_id = int(m.geom_bodyid[gid_k])
+        before_pos = np.array(data.xpos[body_id], dtype=np.float64).copy()
+        # Reset simulation velocities cleanly before identical hand push
+        data.qvel[:] = 0.0
+        data.xfrc_applied[:] = 0.0
+        # Apply identical do(push) vector along +X on the discovered body
+        data.xfrc_applied[body_id, 0] = probe_force_n
+        max_grf = 0.0
+        cf = np.zeros(6, dtype=np.float64)
+        for _ in range(probe_substeps):
+            mujoco.mj_step(m, data)
+            for ci in range(int(data.ncon)):
+                mujoco.mj_contactForce(m, data, ci, cf)
+                max_grf = max(max_grf, float(abs(cf[0])))
+        data.xfrc_applied[body_id, :] = 0.0
+        after_pos = np.array(data.xpos[body_id], dtype=np.float64).copy()
+        delta_pos = float(np.linalg.norm(after_pos - before_pos))
+        # Empirical distinction discovered strictly from intervention outcome
+        distinction = "movable_body" if delta_pos > 0.01 else "fixed_boundary"
+        est_effective_mass = (
+            round(float(probe_force_n * (0.5 * probe_dur_s * probe_dur_s) / max(delta_pos, 1e-6)), 2)
+            if delta_pos > 0.01 else None
+        )
+        probe_results.append({
+            "entity": gname,
+            "discovered_via": "initial_gaze" if gid_k in seen_initial else "revealed_by_foot_walk",
+            "probe_force_n": probe_force_n,
+            "probe_dur_s": probe_dur_s,
+            "before_pos": [round(float(x), 4) for x in before_pos.tolist()],
+            "after_pos": [round(float(x), 4) for x in after_pos.tolist()],
+            "measured_delta_pos_m": round(delta_pos, 5),
+            "peak_grf_n": round(max_grf, 2),
+            "discovered_kind": distinction,
+            "estimated_resistance_kg": est_effective_mass,
+        })
+
+    # --- Phase 4: Persist the FULL discovered process & distinctions into elysia_concept_rotors.db ---
+    now_ts = time.time()
+    edges_written = 0
+    conn = _live_open_db()
+    try:
+        sess_id = "active_embodiment:gaze_walk_probe"
+        sess_payload = {
+            "schema": "ActiveEmbodiedProcess.v1",
+            "zero_peeking": True,
+            "zero_prefed_labels": True,
+            "initial_visible": sorted(seen_initial.values()),
+            "revealed_after_walk": sorted(revealed_entities.values()),
+            "walk_steps_taken": len(process_log) - 1,
+            "chosen_walk_direction": chosen_dir,
+            "probe_results": probe_results,
+            "process_trace": process_log,
+        }
+        conn.execute(
+            """
+            INSERT INTO concept_rotors (
+                concept_id, scale, kind, payload_json, updated_at,
+                canonical_modality, canonical_scale, compartment_id,
+                barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score
+            ) VALUES (?, 3, 'active_embodiment_process', ?, ?, 'M1_Visual_Physical', 3, 3, 7, 0, 2, ?, 0.0)
+            ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at, last_accessed_at=excluded.last_accessed_at
+            """,
+            (sess_id, json.dumps(sess_payload, ensure_ascii=False), now_ts, now_ts),
+        )
+        if _live_ensure_edge(conn, "아상:시스템관측자아", sess_id, "observer_acts_and_discovers", "tension_coupling", "asymmetric_bidirectional", "active_embodiment.v1", now_ts):
+            edges_written += 1
+        for pr in probe_results:
+            ent_cid = f"discovered_entity:{pr['entity']}"
+            conn.execute(
+                """
+                INSERT INTO concept_rotors (
+                    concept_id, scale, kind, payload_json, updated_at,
+                    canonical_modality, canonical_scale, compartment_id,
+                    barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score
+                ) VALUES (?, 2, 'empirically_distinguished_entity', ?, ?, 'M1_Visual_Physical', 2, 2, 7, 0, 1, ?, 0.0)
+                ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at, last_accessed_at=excluded.last_accessed_at
+                """,
+                (ent_cid, json.dumps(pr, ensure_ascii=False), now_ts, now_ts),
+            )
+            if _live_ensure_edge(conn, sess_id, ent_cid, f"probe_distinguished_as_{pr['discovered_kind']}", "constraint_boundary", "asymmetric_bidirectional", "active_embodiment.v1", now_ts, residual_note={"delta_pos_m": pr["measured_delta_pos_m"]}):
+                edges_written += 1
+        _live_record_transition(
+            conn=conn,
+            subject_id=sess_id,
+            transition_kind="active_gaze_walk_probe_discovery",
+            before_state={"visible": sorted(seen_initial.values()), "labels_known": False},
+            changed_elements={"walk_steps": len(process_log) - 1, "chosen_dir": chosen_dir, "revealed": sorted(revealed_entities.values())},
+            relation_delta={"probed_entities": len(probe_results), "edges_written": edges_written},
+            convergence_path=["eye_sweep", chosen_dir, "hidden_revealed", "hand_do_push", "empirical_distinction"],
+            after_state={"entities": {p["entity"]: p["discovered_kind"] for p in probe_results}},
+            basis_protocol={"method": "active_embodied_gaze_foot_hand.v1", "peeking_used": False, "prefed_formula_used": False},
+            absence_phase={"initially_occluded": sorted(revealed_entities.values())},
+            now_ts=now_ts,
+            timescale_band="T1_sec",
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {
+        "status": "ok",
+        "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        "edges_written": edges_written,
+        "initial_visible": sorted(seen_initial.values()),
+        "revealed_after_walk": sorted(revealed_entities.values()),
+        "chosen_walk_direction": chosen_dir,
+        "walk_steps_taken": len(process_log) - 1,
+        "process_trace": process_log,
+        "probe_results": probe_results,
+    }
+
+
+def _persist_common_denominator_branches(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Crystallizes shared structural branches (common denominators + diverging axes)
+    across 7 REAL domains using the SINGLE universal `factor_common_denominator_hierarchy`,
+    then strips ALL domain labels to link isomorphic branching topologies across domains:
+      1. phonology        (shared vocal-tract basis, Hangul <-> unseen foreign consonants)
+      2. visual_objects   (ALL `감각객체:*` nodes currently in elysia_concept_rotors.db)
+      3. code             (REAL Python AST + JS/C++/CUDA structural functions in repo)
+      4. physics          (REAL mujoco-4.2.0 identical do(push) probes across body setups)
+      5. number_units     (REAL UNIT_DIM_REGISTRY SI (I,T,M,L) vectors from rotor_math.py)
+      6. audio_segments   (REAL speech WAV 60ms acoustic frame segments)
+      7. language_clauses (REAL kiwipiepy morpheme/clause parse of DB `정의_요약` nodes)
+    -> Cross-Domain Isomorphism (`cross_domain_isomorphism:*`, scale=5) links branches
+       from DIFFERENT domains sharing the same label-free topology & rigidity tier!
+    """
+    import ast
+    import hashlib
+    import re
+    import wave
+    import mujoco
+    from L1_causal_core.math_substrate.rotor_math import UNIT_DIM_REGISTRY
+    from core.elysia_hangul_kronecker_tokenizer import (
+        AXIS_NAMES_C,
+        align_foreign_phoneme_to_hangul_basis,
+    )
+    from core.physics.predictive_processing import factor_common_denominator_hierarchy
+
+    t0 = time.perf_counter()
+    now_ts = time.time()
+    ws_root = THIS_DIR.parents[2]
+
+    # 1) Phonology cohort
+    syms = ["p", "b", "f", "v", "θ", "ð", "t", "d", "z", "ʃ", "l", "r", "k", "g", "ŋ", "h"]
+    als = [align_foreign_phoneme_to_hangul_basis(s) for s in syms]
+    ph_recs = [
+        {
+            "id": f"{a['foreign_symbol']}:{a['nearest_hangul_anchor']}",
+            "anchor": a["nearest_hangul_anchor"],
+            "delta": [float(a["articulatory_delta_from_anchor"].get(ax, 0.0)) for ax in AXIS_NAMES_C],
+        }
+        for a in als
+    ]
+    ph_tree = factor_common_denominator_hierarchy(ph_recs, list(AXIS_NAMES_C))
+
+    # 2) REAL Code AST cohort (L1_causal_field/core/physics/*.py)
+    code_axes = ["args", "if_branches", "loops", "returns", "calls", "assigns"]
+    code_raw: list[Tuple[str, str, list[float]]] = []
+    phys_dir = ws_root / "L1_causal_field" / "core" / "physics"
+    for pyf in sorted(phys_dir.glob("*.py"))[:18]:
+        try:
+            tree_ast = ast.parse(pyf.read_text(encoding="utf-8", errors="ignore"))
+        except Exception:
+            continue
+        for node in ast.walk(tree_ast):
+            if isinstance(node, ast.FunctionDef):
+                n_args = len(node.args.args)
+                n_if = sum(1 for x in ast.walk(node) if isinstance(x, ast.If))
+                n_loop = sum(1 for x in ast.walk(node) if isinstance(x, (ast.For, ast.While, ast.ListComp)))
+                n_ret = sum(1 for x in ast.walk(node) if isinstance(x, ast.Return))
+                n_call = sum(1 for x in ast.walk(node) if isinstance(x, ast.Call))
+                n_asgn = sum(1 for x in ast.walk(node) if isinstance(x, ast.Assign))
+                code_raw.append((f"{pyf.stem}:{node.name}", pyf.stem, [float(n_args), float(n_if), float(n_loop), float(n_ret), float(n_call), float(n_asgn)]))
+                if len(code_raw) >= 40:
+                    break
+        if len(code_raw) >= 40:
+            break
+    # Real JS/C++/CUDA structural functions (multi-language repository coverage!)
+    js_fn_re = re.compile(r"(?:function\s+(\w+)\s*\(([^)]*)\)\s*\{)|(?:__global__\s+void\s+(\w+)\s*\(([^)]*)\)\s*\{)|(?:static\s+\w+\s+(\w+)\s*\(([^)]*)\)\s*\{)")
+    multi_sources = (
+        list((ws_root / "L3_interface_web").glob("*.js"))[:4]
+        + list((ws_root / "L0_substrate" / "src").glob("*.cu"))[:4]
+        + list((ws_root / "L0_substrate" / "src").glob("*.cpp"))[:4]
+    )
+    for sf in multi_sources:
+        try:
+            txt = sf.read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            continue
+        for mm in js_fn_re.finditer(txt):
+            fname = mm.group(1) or mm.group(3) or mm.group(5) or "anon"
+            args_s = mm.group(2) or mm.group(4) or mm.group(6) or ""
+            n_args = len([a for a in args_s.split(",") if a.strip()])
+            body = txt[mm.end() : mm.end() + 900]
+            n_if = len(re.findall(r"\bif\s*\(", body))
+            n_loop = len(re.findall(r"\b(?:for|while)\s*\(", body))
+            n_ret = len(re.findall(r"\breturn\b", body))
+            n_call = len(re.findall(r"\b[a-zA-Z_]\w*\s*\(", body))
+            n_asgn = len(re.findall(r"(?<![=!<>])=(?!=)", body))
+            code_raw.append((f"{sf.name}:{fname}", sf.suffix.lstrip("."), [float(n_args), float(n_if), float(n_loop), float(n_ret), float(n_call), float(n_asgn)]))
+            if len(code_raw) >= 72:
+                break
+        if len(code_raw) >= 72:
+            break
+    code_recs: list[Dict[str, Any]] = []
+    if len(code_raw) >= 4:
+        cmat = np.array([r[2] for r in code_raw], dtype=np.float64)
+        cmed = np.median(cmat, axis=0)
+        cstd = np.std(cmat, axis=0) + 1e-6
+        code_recs = [
+            {"id": code_raw[i][0], "anchor": code_raw[i][1], "delta": ((cmat[i] - cmed) / cstd).tolist()}
+            for i in range(len(code_raw))
+        ]
+    code_tree = factor_common_denominator_hierarchy(code_recs, code_axes, zero_tol=0.35) if code_recs else {"branches": [], "records_observed": 0}
+
+    # 3) REAL MuJoCo physics intervention cohort (identical 360N / 0.2s do(push) across body setups)
+    mj_configs = [
+        ("fixed_wall_a", False, 0.0, 0.5),
+        ("fixed_wall_b", False, 0.0, 0.2),
+        ("light_glide_a", True, 12.0, 0.04),
+        ("light_glide_b", True, 14.0, 0.05),
+        ("heavy_glide_a", True, 65.0, 0.04),
+        ("heavy_glide_b", True, 70.0, 0.05),
+        ("high_fric_a", True, 35.0, 0.85),
+        ("high_fric_b", True, 40.0, 0.90),
+    ]
+    phys_raw: list[Tuple[str, list[float]]] = []
+    for cname, is_free, mass, fric in mj_configs:
+        jnt_xml = '<freejoint/>' if is_free else ''
+        m_xml = f"""
+        <mujoco>
+          <option timestep="0.002" gravity="0 0 -9.81" integrator="implicitfast"/>
+          <worldbody>
+            <geom name="gnd" type="plane" size="20 20 0.1" friction="{fric} 0.01 0.001"/>
+            <body name="b0" pos="0 0 0.45">{jnt_xml}<geom type="box" size="0.42 0.42 0.45" mass="{max(mass, 1.0)}" friction="{fric} 0.01 0.001"/></body>
+          </worldbody>
+        </mujoco>
+        """
+        m_j = mujoco.MjModel.from_xml_string(m_xml)
+        d_j = mujoco.MjData(m_j)
+        bid_j = mujoco.mj_name2id(m_j, mujoco.mjtObj.mjOBJ_BODY, "b0")
+        mujoco.mj_forward(m_j, d_j)
+        p0 = np.array(d_j.xpos[bid_j], dtype=np.float64).copy()
+        d_j.xfrc_applied[bid_j, 0] = 360.0
+        peak_v = 0.0
+        peak_g = 0.0
+        max_tilt = 0.0
+        cf = np.zeros(6, dtype=np.float64)
+        for _ in range(100):
+            mujoco.mj_step(m_j, d_j)
+            if is_free:
+                peak_v = max(peak_v, float(np.linalg.norm(d_j.qvel[:3])))
+            rm = np.array(d_j.xmat[bid_j], dtype=np.float64).reshape(3, 3)
+            max_tilt = max(max_tilt, float(np.degrees(np.arccos(np.clip(rm[2, 2], -1.0, 1.0)))))
+            grf_s = 0.0
+            for ci in range(int(d_j.ncon)):
+                mujoco.mj_contactForce(m_j, d_j, ci, cf)
+                grf_s += float(abs(cf[0]))
+            peak_g = max(peak_g, grf_s)
+        dp = float(np.linalg.norm(np.array(d_j.xpos[bid_j], dtype=np.float64) - p0))
+        phys_raw.append((cname, [dp, peak_v, peak_g, max_tilt]))
+    pmat = np.array([r[1] for r in phys_raw], dtype=np.float64)
+    pmed = np.median(pmat, axis=0)
+    pstd = np.std(pmat, axis=0) + 1e-6
+    phys_recs = [
+        {"id": phys_raw[i][0], "anchor": "probe_360N_0.2s", "delta": ((pmat[i] - pmed) / pstd).tolist()}
+        for i in range(len(phys_raw))
+    ]
+    phys_tree = factor_common_denominator_hierarchy(phys_recs, ["delta_pos_m", "peak_vel_mps", "peak_grf_n", "tilt_deg"], zero_tol=0.25)
+
+    # 4) REAL Number/Unit SI Dimension cohort (UNIT_DIM_REGISTRY from rotor_math.py)
+    unit_recs = [
+        {"id": str(u_name), "anchor": "dimensionless_1", "delta": [float(e) for e in u_dim]}
+        for u_name, (u_dim, _u_scale) in sorted(UNIT_DIM_REGISTRY.items())
+        if len(u_dim) == 4
+    ]
+    unit_tree = factor_common_denominator_hierarchy(unit_recs, ["dim_I", "dim_T", "dim_M", "dim_L"], zero_tol=0.1)
+
+    # 5) REAL Audio Segmental Hierarchy (60ms windowed real speech WAV segments)
+    aud_axes = ["rms", "zcr", "centroid_khz", "voicing_low", "vowel_mid", "fricative_hi"]
+    aud_raw: list[Tuple[str, str, list[float]]] = []
+    wav_cands = [
+        ws_root / "data/open_sandbox/youtube_multimodal/azeria/playable/voice_kaio_raw.wav",
+        ws_root / "data/open_sandbox/youtube_multimodal/azeria/playable/voice_viela_raw.wav",
+    ]
+    for wp in wav_cands:
+        if not wp.exists():
+            continue
+        try:
+            with wave.open(str(wp), "rb") as wf:
+                sr = int(wf.getframerate())
+                ch = int(wf.getnchannels())
+                win_n = max(128, int(sr * 0.06))
+                for seg_i in range(20):
+                    raw_b = wf.readframes(win_n)
+                    if not raw_b or len(raw_b) < 64:
+                        break
+                    sig = np.frombuffer(raw_b, dtype=np.int16).astype(np.float64) / 32768.0
+                    if ch > 1 and sig.size >= ch:
+                        sig = sig.reshape(-1, ch).mean(axis=1)
+                    if sig.size < 32:
+                        continue
+                    rms = float(np.sqrt(np.mean(sig * sig) + 1e-12))
+                    zcr = float(np.mean(np.abs(np.diff(np.signbit(sig)))))
+                    mag = np.abs(np.fft.rfft(sig * np.hanning(sig.size)))
+                    fq = np.fft.rfftfreq(sig.size, d=1.0 / max(sr, 1))
+                    pw = mag * mag
+                    tp = float(np.sum(pw)) + 1e-12
+                    cent = float(np.sum(fq * pw) / tp) / 1000.0
+                    lo_r = float(np.sum(pw[(fq >= 80) & (fq < 400)]) / tp)
+                    md_r = float(np.sum(pw[(fq >= 400) & (fq < 2500)]) / tp)
+                    hi_r = float(np.sum(pw[(fq >= 2500) & (fq <= min(7000, sr * 0.48))]) / tp)
+                    aud_raw.append((f"{wp.stem}:seg{seg_i:02d}", wp.stem, [rms, zcr, cent, lo_r, md_r, hi_r]))
+        except Exception:
+            continue
+    aud_recs: list[Dict[str, Any]] = []
+    if len(aud_raw) >= 4:
+        amat = np.array([r[2] for r in aud_raw], dtype=np.float64)
+        amed = np.median(amat, axis=0)
+        astd = np.std(amat, axis=0) + 1e-6
+        aud_recs = [
+            {"id": aud_raw[i][0], "anchor": aud_raw[i][1], "delta": ((amat[i] - amed) / astd).tolist()}
+            for i in range(len(aud_raw))
+        ]
+    aud_tree = factor_common_denominator_hierarchy(aud_recs, aud_axes, zero_tol=0.35) if aud_recs else {"branches": [], "records_observed": 0}
+
+    conn = _live_open_db()
+    edges_written = 0
+    branches_written = 0
+    members_linked = 0
+    iso_nodes_written = 0
+    topo_groups: Dict[Tuple[int, int, int, bool, str], list[Tuple[str, str, str]]] = {}
+    domain_summaries: Dict[str, Any] = {}
+    try:
+        # 6) REAL Korean Clause/Syntax Hierarchy (kiwipiepy over real DB `정의_요약` nodes)
+        lang_axes = ["tokens", "content_nouns", "particles", "predicates", "negation_or_conn", "char_len_norm"]
+        lang_raw: list[Tuple[str, str, list[float]]] = []
+        try:
+            from kiwipiepy import Kiwi  # type: ignore
+            kiwi = Kiwi()
+            drows = conn.execute(
+                "SELECT concept_id, payload_json FROM concept_rotors WHERE payload_json LIKE ? LIMIT 48",
+                ("%정의_요약%",),
+            ).fetchall()
+            for cid, pj in drows:
+                try:
+                    def_txt = str(((json.loads(pj).get("components") or {}).get("정의_요약")) or "").strip()
+                except Exception:
+                    continue
+                if len(def_txt) < 6:
+                    continue
+                toks = kiwi.tokenize(def_txt[:160])
+                n_tok = float(len(toks))
+                n_n = float(sum(1 for tk in toks if tk.tag.startswith("NN")))
+                n_j = float(sum(1 for tk in toks if tk.tag.startswith("J")))
+                n_v = float(sum(1 for tk in toks if tk.tag.startswith(("VV", "VA", "VX", "VCP"))))
+                n_ec = float(sum(1 for tk in toks if tk.tag in ("EC", "MAG", "VX") and tk.form in ("안", "못", "아니", "않", "지만", "그러나", "때문에", "면")))
+                lang_raw.append((str(cid)[:32], "ko_definition", [n_tok, n_n, n_j, n_v, n_ec, float(len(def_txt)) / 20.0]))
+        except Exception:
+            lang_raw = []
+        lang_recs: list[Dict[str, Any]] = []
+        if len(lang_raw) >= 4:
+            lmat = np.array([r[2] for r in lang_raw], dtype=np.float64)
+            lmed = np.median(lmat, axis=0)
+            lstd = np.std(lmat, axis=0) + 1e-6
+            lang_recs = [
+                {"id": lang_raw[i][0], "anchor": lang_raw[i][1], "delta": ((lmat[i] - lmed) / lstd).tolist()}
+                for i in range(len(lang_raw))
+            ]
+        lang_tree = factor_common_denominator_hierarchy(lang_recs, lang_axes, zero_tol=0.35) if lang_recs else {"branches": [], "records_observed": 0}
+
+        # 7) REAL DB Visual Object cohort (ALL `감각객체:*` nodes currently in DB)
+        vrows = conn.execute(
+            "SELECT concept_id, payload_json FROM concept_rotors WHERE kind='emergent_sensory_object'"
+        ).fetchall()
+        vis_recs: list[Dict[str, Any]] = []
+        if len(vrows) >= 2:
+            comps = [json.loads(pj).get("components") or {} for _, pj in vrows]
+            ids = [str(cid) for cid, _ in vrows]
+            vals = np.array([
+                [
+                    float((c.get("mean_lab") or [0, 0, 0])[0]),
+                    float((c.get("mean_lab") or [0, 0, 0])[1]),
+                    float((c.get("mean_lab") or [0, 0, 0])[2]),
+                    float((c.get("mean_flow_xy") or [0, 0])[0]),
+                    float((c.get("mean_flow_xy") or [0, 0])[1]),
+                ]
+                for c in comps
+            ], dtype=np.float64)
+            med = np.median(vals, axis=0)
+            vis_recs = [
+                {"id": ids[i], "anchor": "cohort_median", "delta": (vals[i] - med).tolist()}
+                for i in range(len(ids))
+            ]
+        vis_tree = factor_common_denominator_hierarchy(vis_recs, ["L*", "a*", "b*", "flow_x", "flow_y"], zero_tol=0.05) if vis_recs else {"branches": [], "records_observed": 0}
+
+        all_domains = (
+            ("phonology", ph_tree),
+            ("visual_objects", vis_tree),
+            ("code", code_tree),
+            ("physics", phys_tree),
+            ("number_units", unit_tree),
+            ("audio_segments", aud_tree),
+            ("language_clauses", lang_tree),
+        )
+        for domain, tree in all_domains:
+            domain_summaries[domain] = {
+                "compression": tree.get("compression_from_points_to_branches"),
+                "shared_laws": tree.get("shared_branch_law_count", 0),
+                "global_invariants": tree.get("global_invariant_axes", []),
+            }
+            for br in tree.get("branches") or []:
+                if not br.get("is_shared_law"):
+                    continue
+                sig_list = br["branch_signature"]
+                sig_str = "|".join(sig_list)
+                sig_h = hashlib.sha1(f"{domain}|{sig_str}".encode("utf-8")).hexdigest()[:10]
+                br_cid = f"hierarchy_branch:{domain}:{sig_h}"
+                br_payload = {
+                    "schema": "CommonDenominatorBranch.v1",
+                    "domain": domain,
+                    "branch_signature": sig_list,
+                    "shared_invariant_axes": br["shared_invariant_axes"],
+                    "diverging_axis_deltas": br["diverging_axis_deltas"],
+                    "member_count": br["member_count"],
+                    "members": br["members"],
+                }
+                conn.execute(
+                    """
+                    INSERT INTO concept_rotors (
+                        concept_id, scale, kind, payload_json, updated_at,
+                        canonical_modality, canonical_scale, compartment_id,
+                        barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score
+                    ) VALUES (?, 4, 'hierarchy_branch_law', ?, ?, 'M0_Language_KB', 4, 4, 7, 0, 2, ?, 0.0)
+                    ON CONFLICT(concept_id) DO UPDATE SET
+                        payload_json=excluded.payload_json, updated_at=excluded.updated_at, last_accessed_at=excluded.last_accessed_at
+                    """,
+                    (br_cid, json.dumps(br_payload, ensure_ascii=False), now_ts, now_ts),
+                )
+                branches_written += 1
+                if _live_ensure_edge(
+                    conn, br_cid, "아상:시스템관측자아", "branch_law_grounds_observer",
+                    "tension_coupling", "asymmetric_bidirectional", "common_denominator_hierarchy.v1", now_ts,
+                    residual_note={"sig": sig_str, "members": br["member_count"]},
+                ):
+                    edges_written += 1
+
+                # Record LABEL-FREE structural topology + rigidity tier for Cross-Domain Isomorphism!
+                n_pos = sum(1 for s in sig_list if s.endswith("(+)"))
+                n_neg = sum(1 for s in sig_list if s.endswith("(-)"))
+                n_div = n_pos + n_neg
+                mixed = (n_pos > 0 and n_neg > 0)
+                stds = [float(v.get("spread_std", 0.0)) for v in (br.get("diverging_axis_deltas") or {}).values()]
+                mean_std = float(np.mean(stds)) if stds else 0.0
+                rigidity = "rigid_law" if mean_std <= 0.12 else "bounded_family"
+                topo_key = (n_div, max(n_pos, n_neg), min(n_pos, n_neg), mixed, rigidity)
+                topo_groups.setdefault(topo_key, []).append((domain, br_cid, sig_str))
+
+                for mem in br["members"]:
+                    mid = str(mem["id"])
+                    if domain in ("visual_objects", "language_clauses"):
+                        mem_cid = mid
+                        if domain == "language_clauses":
+                            # Verify exact concept_id exists before linking (kiwipiepy IDs may be truncated above)
+                            exists = conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (mem_cid,)).fetchone()
+                            if not exists:
+                                mem_cid = f"lang_clause:{mid}"
+                                conn.execute(
+                                    """
+                                    INSERT INTO concept_rotors (
+                                        concept_id, scale, kind, payload_json, updated_at,
+                                        canonical_modality, canonical_scale, compartment_id,
+                                        barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score
+                                    ) VALUES (?, 2, 'language_clause_branch_member', ?, ?, 'M0_Language_KB', 2, 2, 7, 0, 1, ?, 0.0)
+                                    ON CONFLICT(concept_id) DO UPDATE SET
+                                        payload_json=excluded.payload_json, updated_at=excluded.updated_at, last_accessed_at=excluded.last_accessed_at
+                                    """,
+                                    (mem_cid, json.dumps({"member": mid, "branch": br_cid}, ensure_ascii=False), now_ts, now_ts),
+                                )
+                    else:
+                        prefix_map = {"phonology": "phoneme_pair", "code": "code_fn", "physics": "phys_probe", "number_units": "si_unit", "audio_segments": "aud_seg"}
+                        mem_cid = f"{prefix_map[domain]}:{mid}"
+                        conn.execute(
+                            """
+                            INSERT INTO concept_rotors (
+                                concept_id, scale, kind, payload_json, updated_at,
+                                canonical_modality, canonical_scale, compartment_id,
+                                barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score
+                            ) VALUES (?, 2, ?, ?, ?, 'M0_Language_KB', 2, 2, 7, 0, 1, ?, 0.0)
+                            ON CONFLICT(concept_id) DO UPDATE SET
+                                payload_json=excluded.payload_json, updated_at=excluded.updated_at, last_accessed_at=excluded.last_accessed_at
+                            """,
+                            (mem_cid, f"{domain}_branch_member", json.dumps({"member": mid, "anchor": mem.get("anchor"), "branch": br_cid}, ensure_ascii=False), now_ts, now_ts),
+                        )
+                    if _live_ensure_edge(
+                        conn, mem_cid, br_cid, "member_shares_branch_denominator",
+                        "constraint_boundary", "asymmetric_bidirectional", "common_denominator_hierarchy.v1", now_ts,
+                        residual_note={"branch_sig": sig_str},
+                    ):
+                        edges_written += 1
+                        members_linked += 1
+
+        # 6) Cross-Domain Structural Isomorphism Layer (scale=5, DOMAIN LABELS STRIPPED!)
+        iso_summaries: list[Dict[str, Any]] = []
+        for topo_key, items in sorted(topo_groups.items(), key=lambda kv: -len(kv[1])):
+            distinct_domains = sorted({d for d, _, _ in items})
+            if len(distinct_domains) < 2:
+                continue
+            n_div, hi_p, lo_p, mixed, rigidity = topo_key
+            topo_label = f"div{n_div}_maj{hi_p}_min{lo_p}_{'mixed' if mixed else 'unipolar'}_{rigidity}"
+            iso_cid = f"cross_domain_isomorphism:{topo_label}"
+            iso_payload = {
+                "schema": "CrossDomainIsomorphism.v2",
+                "topology_label": topo_label,
+                "diverging_axis_count": n_div,
+                "mixed_polarity": mixed,
+                "rigidity_tier": rigidity,
+                "domains_connected": distinct_domains,
+                "domain_count": len(distinct_domains),
+                "branches": [{"domain": d, "branch_id": bc, "signature": ss} for d, bc, ss in items],
+            }
+            conn.execute(
+                """
+                INSERT INTO concept_rotors (
+                    concept_id, scale, kind, payload_json, updated_at,
+                    canonical_modality, canonical_scale, compartment_id,
+                    barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score
+                ) VALUES (?, 5, 'cross_domain_isomorphism', ?, ?, 'M3_Executable_Law', 5, 5, 19, 0, 3, ?, 0.0)
+                ON CONFLICT(concept_id) DO UPDATE SET
+                    payload_json=excluded.payload_json, updated_at=excluded.updated_at, last_accessed_at=excluded.last_accessed_at
+                """,
+                (iso_cid, json.dumps(iso_payload, ensure_ascii=False), now_ts, now_ts),
+            )
+            iso_nodes_written += 1
+            if _live_ensure_edge(
+                conn, iso_cid, "아상:시스템관측자아", "isomorphism_unifies_observer_axis",
+                "tension_coupling", "asymmetric_bidirectional", "cross_domain_isomorphism.v1", now_ts,
+                residual_note={"domains": distinct_domains},
+            ):
+                edges_written += 1
+            for d, bc, ss in items:
+                if _live_ensure_edge(
+                    conn, bc, iso_cid, "branch_shares_cross_domain_isomorphism",
+                    "constraint_boundary", "asymmetric_bidirectional", "cross_domain_isomorphism.v1", now_ts,
+                    residual_note={"domain": d, "sig": ss},
+                ):
+                    edges_written += 1
+            iso_summaries.append({
+                "iso_id": iso_cid,
+                "domains_connected": distinct_domains,
+                "branch_count": len(items),
+            })
+
+        _live_record_transition(
+            conn=conn,
+            subject_id="아상:시스템관측자아",
+            transition_kind="common_denominator_hierarchy_crystallized",
+            before_state={"domains": ["phonology", "visual_objects", "code", "physics", "number_units"]},
+            changed_elements={"branches_written": branches_written, "members_linked": members_linked, "iso_nodes_written": iso_nodes_written, "edges_written": edges_written},
+            relation_delta={"domain_summaries": domain_summaries, "cross_domain_isomorphisms": iso_summaries},
+            convergence_path=["raw_domain_observations", "factor_common_denominator_hierarchy", "hierarchy_branch_law", "cross_domain_isomorphism"],
+            after_state={"iso_count": iso_nodes_written, "branches_total": branches_written},
+            basis_protocol={"method": "common_denominator_5domain_isomorphism.v1", "scalar_collapse_used": False},
+            absence_phase={"unmerged_singletons_preserved": True},
+            now_ts=now_ts,
+            timescale_band="T2_min",
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {
+        "status": "ok",
+        "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        "branches_written": branches_written,
+        "members_linked": members_linked,
+        "cross_domain_iso_nodes": iso_nodes_written,
+        "edges_written": edges_written,
+        "domain_summaries": domain_summaries,
+        "cross_domain_isomorphisms": iso_summaries,
+    }
+
+
+def _run_axis_discovery_and_transfer_cycle(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Closes the exact gaps identified in the human-learning comparison:
+      1. Automatic EMERGENT axis discovery from raw high-dim observations (ZERO handpicked 6-axis lists!):
+         - Raw ALL Python AST node-type counts across L1_causal_field/core/physics/*.py
+         - Raw 32-bin log-frequency FFT spectra from real speech WAV files
+      2. REAL functional zero-shot transfer verification (NOT string/topology coincidence!):
+         - Phonology aspiration rule learned from {p<-ㅍ, t<-ㅌ} -> predict k from ㅋ zero-shot
+         - Phonology voicing rule learned from {b<-ㅂ, d<-ㄷ} -> predict g from ㄱ zero-shot
+         - MuJoCo mass-doubling ratio learned from (12->24kg, 20->40kg) -> predict unseen 60kg from 30kg!
+      3. Persists discovered emergent axes & verified transfer rules straight into elysia_concept_rotors.db.
+    """
+    import ast
+    from collections import Counter
+    import mujoco
+    import wave
+    from core.elysia_hangul_kronecker_tokenizer import CONSONANT_ARTICULATORY, FOREIGN_IPA_CONSONANTS
+    from core.physics.predictive_processing import (
+        discover_emergent_axes_from_raw,
+        verify_structural_rule_transfer,
+    )
+
+    t0 = time.perf_counter()
+    ws_root = THIS_DIR.parents[2]
+
+    # 1A) Raw ALL Python AST node types (no handpicked 6-feature list!)
+    phys_dir = ws_root / "L1_causal_field" / "core" / "physics"
+    fn_counters: list[Counter] = []
+    vocab: set[str] = set()
+    for pyf in sorted(phys_dir.glob("*.py"))[:20]:
+        try:
+            tree = ast.parse(pyf.read_text(encoding="utf-8", errors="ignore"))
+        except Exception:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef):
+                cnt = Counter(type(x).__name__ for x in ast.walk(node))
+                fn_counters.append(cnt)
+                vocab.update(cnt.keys())
+                if len(fn_counters) >= 64:
+                    break
+        if len(fn_counters) >= 64:
+            break
+    vocab_list = sorted(vocab)
+    ast_mat = np.array([[float(c.get(k, 0)) for k in vocab_list] for c in fn_counters], dtype=np.float64)
+    ast_axes = discover_emergent_axes_from_raw(ast_mat, vocab_list, variance_target=0.82)
+
+    # 1B) Raw 32-bin log-frequency FFT spectrum from real speech WAV (no handpicked 6 ratios!)
+    n_bins = 32
+    fft_rows: list[np.ndarray] = []
+    for wp in (
+        ws_root / "data/open_sandbox/youtube_multimodal/azeria/playable/voice_kaio_raw.wav",
+        ws_root / "data/open_sandbox/youtube_multimodal/azeria/playable/voice_viela_raw.wav",
+    ):
+        if not wp.exists():
+            continue
+        with wave.open(str(wp), "rb") as wf:
+            sr = int(wf.getframerate())
+            ch = int(wf.getnchannels())
+            win_n = max(256, int(sr * 0.06))
+            edges = np.geomspace(80.0, min(7000.0, sr * 0.48), n_bins + 1)
+            for _ in range(28):
+                raw_b = wf.readframes(win_n)
+                if not raw_b or len(raw_b) < 128:
+                    break
+                sig = np.frombuffer(raw_b, dtype=np.int16).astype(np.float64) / 32768.0
+                if ch > 1 and sig.size >= ch:
+                    sig = sig.reshape(-1, ch).mean(axis=1)
+                if sig.size < 64:
+                    continue
+                mag = np.abs(np.fft.rfft(sig * np.hanning(sig.size)))
+                fq = np.fft.rfftfreq(sig.size, d=1.0 / max(sr, 1))
+                row = [
+                    float(np.log1p(np.mean(mag[(fq >= edges[i]) & (fq < edges[i + 1])])))
+                    if np.any((fq >= edges[i]) & (fq < edges[i + 1])) else 0.0
+                    for i in range(n_bins)
+                ]
+                fft_rows.append(np.asarray(row, dtype=np.float64))
+    bin_names = [f"fft_{i:02d}" for i in range(n_bins)]
+    fft_axes = discover_emergent_axes_from_raw(np.asarray(fft_rows, dtype=np.float64), bin_names, variance_target=0.85)
+
+    # 2A) Real Phonology Zero-Shot Transfer
+    asp_transfer = verify_structural_rule_transfer(
+        rule_name="phonology_lenis_to_aspirated_foreign",
+        train_pairs=[
+            (np.asarray(CONSONANT_ARTICULATORY["ㅍ"]), np.asarray(FOREIGN_IPA_CONSONANTS["p"])),
+            (np.asarray(CONSONANT_ARTICULATORY["ㅌ"]), np.asarray(FOREIGN_IPA_CONSONANTS["t"])),
+        ],
+        held_out_anchor=np.asarray(CONSONANT_ARTICULATORY["ㅋ"]),
+        held_out_actual=np.asarray(FOREIGN_IPA_CONSONANTS["k"]),
+        mode="additive",
+    )
+    voi_transfer = verify_structural_rule_transfer(
+        rule_name="phonology_lenis_to_voiced_stop",
+        train_pairs=[
+            (np.asarray(CONSONANT_ARTICULATORY["ㅂ"]), np.asarray(FOREIGN_IPA_CONSONANTS["b"])),
+            (np.asarray(CONSONANT_ARTICULATORY["ㄷ"]), np.asarray(FOREIGN_IPA_CONSONANTS["d"])),
+        ],
+        held_out_anchor=np.asarray(CONSONANT_ARTICULATORY["ㄱ"]),
+        held_out_actual=np.asarray(FOREIGN_IPA_CONSONANTS["g"]),
+        mode="additive",
+    )
+
+    # 2B) Real MuJoCo Mass-Scaling Functional Transfer (learn 2x mass law from 12->24, 20->40; predict 30->60!)
+    def _mj_push_dx(mass_kg: float) -> np.ndarray:
+        xml = f"""
+        <mujoco>
+          <option timestep="0.002" gravity="0 0 -9.81" integrator="implicitfast"/>
+          <worldbody>
+            <geom type="plane" size="20 20 0.1" friction="0.02 0.002 0.0005"/>
+            <body name="b0" pos="0 0 0.45"><freejoint/><geom type="box" size="0.42 0.42 0.45" mass="{mass_kg}" friction="0.02 0.002 0.0005"/></body>
+          </worldbody>
+        </mujoco>
+        """
+        m_j = mujoco.MjModel.from_xml_string(xml)
+        d_j = mujoco.MjData(m_j)
+        bid_j = mujoco.mj_name2id(m_j, mujoco.mjtObj.mjOBJ_BODY, "b0")
+        mujoco.mj_forward(m_j, d_j)
+        p0 = float(d_j.xpos[bid_j, 0])
+        d_j.xfrc_applied[bid_j, 0] = 360.0
+        for _ in range(100):
+            mujoco.mj_step(m_j, d_j)
+        return np.array([float(d_j.xpos[bid_j, 0]) - p0, float(d_j.qvel[0])], dtype=np.float64)
+
+    phys_transfer = verify_structural_rule_transfer(
+        rule_name="mujoco_mass_doubling_scaling_law",
+        train_pairs=[
+            (_mj_push_dx(12.0), _mj_push_dx(24.0)),
+            (_mj_push_dx(20.0), _mj_push_dx(40.0)),
+        ],
+        held_out_anchor=_mj_push_dx(30.0),
+        held_out_actual=_mj_push_dx(60.0),
+        mode="ratio",
+    )
+
+    # 3) Persist emergent axes & verified transfer rules into elysia_concept_rotors.db
+    now_ts = time.time()
+    edges_written = 0
+    conn = _live_open_db()
+    try:
+        for ax_tag, ax_obj in (("raw_ast", ast_axes), ("raw_fft32", fft_axes)):
+            cid = f"emergent_axis_set:{ax_tag}"
+            conn.execute(
+                """
+                INSERT INTO concept_rotors (
+                    concept_id, scale, kind, payload_json, updated_at,
+                    canonical_modality, canonical_scale, compartment_id,
+                    barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score
+                ) VALUES (?, 4, 'emergent_axis_discovery', ?, ?, 'M1_Visual_Physical', 4, 4, 7, 0, 2, ?, 0.0)
+                ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at, last_accessed_at=excluded.last_accessed_at
+                """,
+                (cid, json.dumps(ax_obj, ensure_ascii=False), now_ts, now_ts),
+            )
+            if _live_ensure_edge(conn, cid, "아상:시스템관측자아", "emergent_axes_orient_observer", "tension_coupling", "asymmetric_bidirectional", "emergent_axis_transfer.v1", now_ts):
+                edges_written += 1
+
+        for tr_obj in (asp_transfer, voi_transfer, phys_transfer):
+            tcid = f"transfer_rule:{tr_obj['rule_name']}"
+            conn.execute(
+                """
+                INSERT INTO concept_rotors (
+                    concept_id, scale, kind, payload_json, updated_at,
+                    canonical_modality, canonical_scale, compartment_id,
+                    barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score
+                ) VALUES (?, 5, 'verified_causal_transfer_rule', ?, ?, 'M3_Executable_Law', 5, 5, 19, 0, 3, ?, 0.0)
+                ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at, last_accessed_at=excluded.last_accessed_at
+                """,
+                (tcid, json.dumps(tr_obj, ensure_ascii=False), now_ts, now_ts),
+            )
+            if _live_ensure_edge(conn, tcid, "아상:시스템관측자아", "verified_transfer_rule_grounds_observer", "constraint_boundary", "asymmetric_bidirectional", "emergent_axis_transfer.v1", now_ts, residual_note={"error_reduction_pct": tr_obj["error_reduction_pct"]}):
+                edges_written += 1
+
+        _live_record_transition(
+            conn=conn,
+            subject_id="아상:시스템관측자아",
+            transition_kind="emergent_axes_and_causal_transfer_verified",
+            before_state={"handpicked_axes_used": False},
+            changed_elements={
+                "ast_raw_to_emergent": f"{ast_axes.get('raw_feature_count')}->{ast_axes.get('emergent_axis_count')}",
+                "fft_raw_to_emergent": f"{fft_axes.get('raw_feature_count')}->{fft_axes.get('emergent_axis_count')}",
+                "edges_written": edges_written,
+            },
+            relation_delta={
+                "asp_reduction_pct": asp_transfer["error_reduction_pct"],
+                "voi_reduction_pct": voi_transfer["error_reduction_pct"],
+                "phys_reduction_pct": phys_transfer["error_reduction_pct"],
+            },
+            convergence_path=["raw_observations", "prune_dead_and_collinear", "emergent_svd_axes", "zero_shot_transfer_test"],
+            after_state={"all_transfers_verified": all(t["transfer_verified"] for t in (asp_transfer, voi_transfer, phys_transfer))},
+            basis_protocol={"method": "emergent_axis_and_transfer.v1", "handpicked_6axis_used": False},
+            absence_phase={"pruned_ast_dead": ast_axes.get("pruned_dead_count"), "pruned_fft_dead": fft_axes.get("pruned_dead_count")},
+            now_ts=now_ts,
+            timescale_band="T2_min",
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {
+        "status": "ok",
+        "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        "edges_written": edges_written,
+        "emergent_ast_axes": ast_axes,
+        "emergent_fft32_axes": fft_axes,
+        "transfer_tests": [asp_transfer, voi_transfer, phys_transfer],
+    }
+
+
+def _run_external_mechanism_grounding_cycle(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Closed-loop internalization using ZERO Bayesian/softmax probability loops (docs/09):
+      1. Empirical Pearl SCM (<U, V, F>): fits structural relation directly from real
+         MuJoCo trials (no hardcoded F=ma) and checks unseen do(mass, force) intervention.
+      2. Free-Korean -> kiwipiepy -> FrameSyncInterpreter (NO RSA/Bayes/probabilities!):
+         directly aligns the utterance frame against the active situation frame for
+         scope partition (excluded complement preserved as absence) and direct frame
+         polarity opposition (irony/contradiction as structural torsion).
+      3. Friston Markov Blanket mapped to real repo modules & persisted to DB (removing
+         the old Bayes `causal_mechanism:rsa_pragmatics` node).
+    """
+    import math
+    import mujoco
+    from kiwipiepy import Kiwi  # type: ignore
+    from core.physics.predictive_processing import FrameSyncInterpreter, StructuralCausalModel
+
+    t0 = time.perf_counter()
+
+    # 1) REAL MuJoCo trials -> empirically fit structural equation (NO pre-written F=ma!)
+    def _mj_run(mass_kg: float, mu_fric: float, force_n: float = 360.0, dur_s: float = 0.25) -> float:
+        xml = f"""
+        <mujoco>
+          <option timestep="0.002" gravity="0 0 -9.81" integrator="implicitfast"/>
+          <worldbody>
+            <geom type="plane" size="25 25 0.1" friction="{mu_fric} 0.005 0.001"/>
+            <body name="b0" pos="0 0 0.45"><freejoint/><geom type="box" size="0.42 0.42 0.45" mass="{mass_kg}" friction="{mu_fric} 0.005 0.001"/></body>
+          </worldbody>
+        </mujoco>
+        """
+        m_j = mujoco.MjModel.from_xml_string(xml)
+        d_j = mujoco.MjData(m_j)
+        bid_j = mujoco.mj_name2id(m_j, mujoco.mjtObj.mjOBJ_BODY, "b0")
+        mujoco.mj_forward(m_j, d_j)
+        p0 = float(d_j.xpos[bid_j, 0])
+        d_j.xfrc_applied[bid_j, 0] = force_n
+        for _ in range(int(round(dur_s / m_j.opt.timestep))):
+            mujoco.mj_step(m_j, d_j)
+        return float(d_j.xpos[bid_j, 0] - p0)
+
+    true_hidden_mu = 0.35
+    train_pts = [
+        (m, f, _mj_run(mass_kg=m, mu_fric=true_hidden_mu, force_n=f))
+        for m, f in [(15.0, 260.0), (20.0, 320.0), (25.0, 360.0), (30.0, 360.0), (30.0, 460.0), (40.0, 440.0)]
+    ]
+    A_log = np.array([[1.0, math.log(m), math.log(f)] for m, f, dx in train_pts if dx > 1e-4], dtype=np.float64)
+    y_log = np.array([math.log(dx) for m, f, dx in train_pts if dx > 1e-4], dtype=np.float64)
+    coef, *_ = np.linalg.lstsq(A_log, y_log, rcond=None)
+    c0, a_m, a_f = float(coef[0]), float(coef[1]), float(coef[2])
+    fit_rmse_log = float(np.sqrt(np.mean((A_log @ coef - y_log) ** 2)))
+
+    scm = StructuralCausalModel(
+        order=["mass", "force", "dx"],
+        equations={
+            "mass": lambda v, u: 30.0,
+            "force": lambda v, u: 360.0,
+            "dx": lambda v, u: math.exp(c0 + u["log_shift"] + a_m * math.log(max(v["mass"], 1e-3)) + a_f * math.log(max(v["force"], 1e-3))),
+        },
+        u_candidates=[{"log_shift": round(float(s), 3)} for s in np.linspace(-0.25, 0.25, 21)],
+    )
+    actual_unseen_dx = _mj_run(mass_kg=50.0, mu_fric=true_hidden_mu, force_n=480.0)
+    obs_30_360 = _mj_run(mass_kg=30.0, mu_fric=true_hidden_mu, force_n=360.0)
+    cf_res = scm.counterfactual(
+        evidence={"dx": obs_30_360},
+        do_assign={"mass": 50.0, "force": 480.0},
+        target="dx",
+        abduction_tol=0.02,
+    )
+    cf_res["learned_equation"] = f"log(dx) = {c0:.4f} + ({a_m:.4f})*log(mass) + ({a_f:.4f})*log(force)"
+    cf_res["train_fit_rmse_log"] = round(fit_rmse_log, 5)
+    cf_res["actual_unseen_50kg_480N_mujoco"] = round(actual_unseen_dx, 5)
+    cf_res["counterfactual_error_m"] = round(abs(cf_res["counterfactual_best"] - actual_unseen_dx), 5)
+    cf_res["formula_hardcoded"] = False
+
+    # 2) Free Korean -> kiwipiepy -> pure structural FrameSync (ZERO Bayes/probabilities!)
+    kiwi = Kiwi()
+    subset_markers = {"일부", "몇", "조금", "약간", "부분", "만"}
+    pos_cues = {"좋", "훌륭", "멋지", "완벽", "맑", "기쁘", "괜찮", "최고", "잘"}
+    neg_cues = {"나쁘", "최악", "폭우", "폭풍", "실패", "오류", "깨지", "망가지", "망가", "힘들", "어렵", "안", "못"}
+    frame_sync = FrameSyncInterpreter()
+
+    def _to_frame(txt: str) -> Dict[str, Any]:
+        toks = kiwi.tokenize(txt) if txt else []
+        forms = [t.form for t in toks]
+        sub_hits = [f for f in forms if f in subset_markers]
+        pos_hits = [f for f in forms if f in pos_cues]
+        neg_hits = [f for f in forms if f in neg_cues]
+        pol = 1 if len(pos_hits) > len(neg_hits) else (-1 if len(neg_hits) > len(pos_hits) else 0)
+        return {
+            "raw_text": txt,
+            "scope": "bounded_subset" if sub_hits else "unbounded",
+            "axis": "scope_boundary" if sub_hits else "evaluative_state",
+            "polarity": pol,
+            "terms": sub_hits if sub_hits else (pos_hits + neg_hits),
+            "morphemes": [f"{t.form}/{t.tag}" for t in toks],
+        }
+
+    utt_scope = str(payload.get("scalar_utterance") or "몇 개만 제대로 작동한다")
+    utt_irony = str(payload.get("irony_utterance") or "진짜 훌륭하고 멋진 결과네요")
+    ctx_irony = str(payload.get("irony_context") or "계속 오류가 터지고 실패해서 망가졌다")
+
+    scope_sync = frame_sync.align(_to_frame(utt_scope), _to_frame(""))
+    opposition_sync = frame_sync.align(_to_frame(utt_irony), _to_frame(ctx_irony))
+
+    # 3) Friston Markov Blanket architectural mapping anchored to real repo modules
+    fep_blanket = {
+        "schema": "FristonMarkovBlanket.v1",
+        "external_states": ["real_mp4_wav_pixels", "mujoco_4.2_world", "host_os_hardware", "external_web_knowledge"],
+        "sensory_states": ["CUDAContinuousFieldPrism", "mj_ray_13fan", "Retinex_LMS_Hering", "kiwipiepy_morphemes"],
+        "active_states": ["foot_walk_observer_pos", "hand_do_push_xfrc", "run_self_governing_step_choice", "DB_criteria_write"],
+        "internal_states": ["elysia_concept_rotors.db", "W_dyn_cuda_pt", "self_criteria_median_mad", "Pearl_SCM_FrameSync"],
+    }
+
+    # 4) Remove old Bayes RSA node/edges & persist structural FrameSync node into DB
+    now_ts = time.time()
+    edges_written = 0
+    conn = _live_open_db()
+    try:
+        conn.execute("DELETE FROM synapse_edges WHERE src_id='causal_mechanism:rsa_pragmatics' OR dst_id='causal_mechanism:rsa_pragmatics'")
+        conn.execute("DELETE FROM concept_rotors WHERE concept_id='causal_mechanism:rsa_pragmatics'")
+
+        items = (
+            ("causal_mechanism:pearl_scm", "external_original_mechanism", {"source": "Judea Pearl SCM <U,V,F> (empirically fitted)", "result": cf_res}),
+            ("causal_mechanism:frame_sync_boundary", "external_original_mechanism", {"source": "Structural Frame Synchronization (ZERO Bayes/RSA)", "scope_partition": scope_sync, "frame_opposition": opposition_sync}),
+            ("causal_mechanism:fep_markov_blanket", "external_original_mechanism", {"source": "Karl Friston Markov Blanket mapping", "mapping": fep_blanket}),
+        )
+        for cid, kind, obj in items:
+            conn.execute(
+                """
+                INSERT INTO concept_rotors (
+                    concept_id, scale, kind, payload_json, updated_at,
+                    canonical_modality, canonical_scale, compartment_id,
+                    barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score
+                ) VALUES (?, 5, ?, ?, ?, 'M3_Executable_Law', 5, 5, 19, 0, 3, ?, 0.0)
+                ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at, last_accessed_at=excluded.last_accessed_at
+                """,
+                (cid, kind, json.dumps(obj, ensure_ascii=False), now_ts, now_ts),
+            )
+            if _live_ensure_edge(conn, cid, "아상:시스템관측자아", "external_mechanism_grounds_observer", "constraint_boundary", "asymmetric_bidirectional", "external_mechanism_grounding.v3", now_ts):
+                edges_written += 1
+
+        _live_ensure_edge(conn, "causal_mechanism:pearl_scm", "causal_mechanism:fep_markov_blanket", "scm_provides_generative_model", "tension_coupling", "asymmetric_bidirectional", "external_mechanism_grounding.v3", now_ts)
+        _live_ensure_edge(conn, "causal_mechanism:frame_sync_boundary", "causal_mechanism:fep_markov_blanket", "frame_sync_aligns_interlocutor_state", "tension_coupling", "asymmetric_bidirectional", "external_mechanism_grounding.v3", now_ts)
+        edges_written += 2
+
+        _live_record_transition(
+            conn=conn,
+            subject_id="아상:시스템관측자아",
+            transition_kind="rsa_bayes_removed_frame_sync_grounded",
+            before_state={"bayes_rsa_present": True},
+            changed_elements={"removed": "causal_mechanism:rsa_pragmatics", "added": "causal_mechanism:frame_sync_boundary", "edges_written": edges_written},
+            relation_delta={"scope_relation": scope_sync["relation"], "opposition_relation": opposition_sync["relation"], "probabilities_used": False},
+            convergence_path=["remove_bayes_rsa", "direct_frame_sync", "db_updated"],
+            after_state={"bayes_rsa_present": False, "probabilities_used": False},
+            basis_protocol={"method": "external_mechanism_grounding.v3", "bayes_removed": True},
+            absence_phase={"excluded_complement_preserved": True},
+            now_ts=now_ts,
+            timescale_band="T2_min",
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return {
+        "status": "ok",
+        "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        "edges_written": edges_written,
+        "bayes_rsa_removed": True,
+        "pearl_scm_mujoco_counterfactual": cf_res,
+        "frame_sync_scope_partition": scope_sync,
+        "frame_sync_opposition": opposition_sync,
+    }
+
+
+def _run_elysia_runtime_contrast_probe() -> Dict[str, Any]:
+    """
+    Replaces dead prose/JSON labels inside Elysia's DB (e.g. static fep_markov_blanket essay)
+    with EXECUTABLE pass-vs-blocked runtime contrast witnesses that Elysia herself runs:
+      - UNIT        : attempts invalid `s + m` (MUST raise DimensionMismatchError) vs valid `m + m`
+      - ROTATE/MOVE : verifies zero-copy handle permutation + exact inverse rollback
+      - CONNECTIVITY: verifies rotating `visual` directly alters `auditory`'s shared junction
+      - LIFECYCLE   : verifies tearing down `attention` protects shared junction slots
+    Commits ONLY real measured contrast witnesses into elysia_concept_rotors.db.
+    """
+    from L1_causal_core.math_substrate.rotor_math import DimensionMismatchError
+    from core.physics.predictive_processing import IntersectingRingFabric, ScaleUnitRatio
+
+    now_ts = time.time()
+    su = ScaleUnitRatio(dt_s=1.0 / 60.0, spatial_m=2.0, payload_bytes=64, frame_stride=1)
+
+    # 1) UNIT boundary tested live (violation MUST fail, valid sum MUST pass)
+    unit_blocked = False
+    unit_block_msg = ""
+    try:
+        su.add_axis_value("mixed", 1.0, "s", 2.0, "m")
+    except Exception as exc:
+        unit_blocked = True
+        unit_block_msg = f"{type(exc).__name__}: {exc}"
+    unit_valid_m = su.add_axis_value("space", 1.5, "m", 2.0, "m")
+    unit_invalid_b_frame = False
+    try:
+        su.add_axis_value("mem_frame", 64.0, "B", 1.0, "frame")
+    except Exception:
+        unit_invalid_b_frame = True
+
+    # 2) ROTATE / MOVE / CONNECTIVITY / LIFECYCLE tested live on IntersectingRingFabric
+    rf = IntersectingRingFabric(pool_capacity=48)
+    rf.create_ring("visual", 12)
+    rf.create_ring("auditory", 12)
+    rf.create_ring("attention", 12)
+    rf.bind_junction("visual", 0, "auditory", 0)
+    rf.bind_junction("visual", 3, "attention", 0)
+    rf.bind_junction("auditory", 3, "attention", 3)
+
+    init_handles = rf.snapshot_handles()
+    aud_junc_before = rf.slot_id_at("auditory", 0)
+    rf.rotate("visual", 3)
+    aud_junc_after = rf.slot_id_at("auditory", 0)
+    connectivity_propagated = (aud_junc_before != aud_junc_after)
+
+    rf.rollback_steps(1)
+    rotation_reversible = (rf.snapshot_handles() == init_handles)
+    zero_copy_move = (rf.payload_copies_during_rotate == 0)
+
+    rel = rf.release_ring("attention")
+    inv_after = rf.verify_invariants()
+    lifecycle_protected = (rel["protected_shared"] == 2 and inv_after["ok"])
+
+    witness = {
+        "schema": "ExecutableRuntimeContrastWitness.v1",
+        "dead_essay_node_removed": "causal_mechanism:fep_markov_blanket",
+        "unit_enforcement": {
+            "s_plus_m_blocked": unit_blocked,
+            "B_plus_frame_blocked": unit_invalid_b_frame,
+            "m_plus_m_result": unit_valid_m,
+            "block_reason": unit_block_msg,
+        },
+        "ring_enforcement": {
+            "connectivity_propagated_without_broadcast": connectivity_propagated,
+            "aud_junction_before_after": [aud_junc_before, aud_junc_after],
+            "rotation_exact_reversible": rotation_reversible,
+            "zero_copy_move": zero_copy_move,
+            "shared_slots_protected_on_release": rel["protected_shared"],
+            "invariants_ok": inv_after["ok"],
+        },
+        "all_contracts_enforced": bool(
+            unit_blocked and unit_invalid_b_frame and connectivity_propagated and rotation_reversible and zero_copy_move and lifecycle_protected
+        ),
+    }
+
+    conn = _live_open_db()
+    edges_written = 0
+    try:
+        # Remove dead descriptive essay node (NOT executable knowledge!)
+        conn.execute("DELETE FROM synapse_edges WHERE src_id='causal_mechanism:fep_markov_blanket' OR dst_id='causal_mechanism:fep_markov_blanket'")
+        conn.execute("DELETE FROM concept_rotors WHERE concept_id='causal_mechanism:fep_markov_blanket'")
+
+        w_cid = "runtime_witness:enforced_7axioms"
+        conn.execute(
+            """
+            INSERT INTO concept_rotors (
+                concept_id, scale, kind, payload_json, updated_at,
+                canonical_modality, canonical_scale, compartment_id,
+                barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score
+            ) VALUES (?, 5, 'executable_runtime_witness', ?, ?, 'M3_Executable_Law', 5, 5, 19, 0, 3, ?, 0.0)
+            ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at, last_accessed_at=excluded.last_accessed_at
+            """,
+            (w_cid, json.dumps(witness, ensure_ascii=False), now_ts, now_ts),
+        )
+        if _live_ensure_edge(conn, w_cid, "아상:시스템관측자아", "runtime_witness_enforces_observer", "constraint_boundary", "asymmetric_bidirectional", "runtime_contrast_probe.v1", now_ts, residual_note={"all_enforced": witness["all_contracts_enforced"]}):
+            edges_written += 1
+        _live_record_transition(
+            conn=conn,
+            subject_id=w_cid,
+            transition_kind="dead_essay_replaced_by_executable_witness",
+            before_state={"fep_essay_node_present": True, "unit_mix_enforced": False},
+            changed_elements={"removed": "causal_mechanism:fep_markov_blanket", "added": w_cid, "edges_written": edges_written},
+            relation_delta={"all_contracts_enforced": witness["all_contracts_enforced"]},
+            convergence_path=["unit_violation_probe", "ring_zero_copy_rotate", "junction_propagate", "exact_rollback", "refcount_release"],
+            after_state=witness,
+            basis_protocol={"method": "executable_runtime_contrast_probe.v1", "essay_seeding_used": False},
+            absence_phase={},
+            now_ts=now_ts,
+            timescale_band="T1_sec",
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    witness["edges_written"] = edges_written
+    return witness
+
+
 def handle_action(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    if action == "verify_generative_scale_basis":
+        fab = _get_warm_fabric()
+        return fab.internalize_and_verify_generative_scale_basis(
+            persist_to_db=bool(payload.get("persist_to_db", True)),
+        )
+    if action == "active_foveal_see":
+        fab = _get_warm_fabric()
+        return fab.observe_source_with_active_attention(
+            source=str(payload.get("source") or "live_monitor"),
+            focus_mode=str(payload.get("focus_mode") or "auto"),
+            frame_idx=int(payload.get("frame_idx") or 60),
+        )
+    if action == "sense_system_scale":
+        fab = _get_warm_fabric()
+        return fab.sense_internal_system_scale_topology(
+            trace_live_probe=bool(payload.get("trace_live_probe", True)),
+            persist_to_db=bool(payload.get("persist_to_db", True)),
+        )
+    if action == "runtime_contrast_probe":
+        return _run_elysia_runtime_contrast_probe()
+    if action == "ring_fabric_status":
+        rf = _get_sensory_ring_fabric()
+        out_r = {"status": "ok", "handles": rf.snapshot_handles(), "total_rotations": rf.total_rotations, "payload_copies_during_rotate": rf.payload_copies_during_rotate}
+        if bool(payload.get("verify", True)):
+            out_r["invariants"] = rf.verify_invariants()
+        return out_r
+    if action == "external_mechanism_grounding":
+        return _run_external_mechanism_grounding_cycle(payload)
+    if action == "discover_axes_and_transfer":
+        return _run_axis_discovery_and_transfer_cycle(payload)
+    if action == "factor_hierarchy_to_db":
+        return _persist_common_denominator_branches(payload)
+    if action == "discover_relations_step":
+        return _run_discover_relations_cycle(payload)
+    if action == "absorb_continuous_stream":
+        fab = _get_warm_fabric()
+        with _ORGAN_GPU_LOCK:
+            return fab.absorb_continuous_sensory_stream(
+                video_path=str(payload.get("video_path") or "data/open_sandbox/youtube_multimodal/dance_fullbody/couple_dance_clip.mp4"),
+                max_frames=int(payload.get("max_frames") or 20),
+                sample_fps=float(payload.get("sample_fps") or 6.0),
+                start_sec=float(payload.get("start_sec") or 1.0),
+                persist_to_db=bool(payload.get("persist_to_db", True)),
+            )
+    if action == "scale_containment_step":
+        return _run_scale_containment_cycle(payload)
+    if action == "mujoco_s0_step":
+        return _run_mujoco_s0_cycle(payload)
     if action == "scale_fold_route":
         ws_root = THIS_DIR.parents[2]
         fab = _get_warm_fabric()
@@ -3257,6 +5519,7 @@ def handle_action(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
             persist_to_db=bool(payload.get("persist_to_db", True)),
         )
     if action == "nerve_tract_status":
+        ring_snap = _read_sensory_ring_summary()
         with _NERVE_LOCK:
             with _VASC_LOCK:
                 return {
@@ -3265,6 +5528,7 @@ def handle_action(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
                     "fast_interval_ms": _FAST_INTERVAL_MS,
                     "auditory_vascular_running": bool(_VASC_THREAD is not None and _VASC_THREAD.is_alive()),
                     "vascular_tick_count": _VASC_TICK_COUNT,
+                    "ring_fabric": ring_snap,
                     "latest_auditory_vascular": _LATEST_AUDITORY_VASCULAR,
                     "efferent_directive": dict(_EFFERENT_DIRECTIVE),
                     "latest_nerve_packet": _LATEST_NERVE_PACKET,

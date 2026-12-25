@@ -261,19 +261,21 @@ class EpistemicBoundaryMixin:
                     )
                     pol = 1 if b["status"].startswith("READY_") else (-1 if "ABSENT" in b["status"] or "BLOCKED" in b["status"] else 1)
                     if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id='아상:시스템관측자아'").fetchone():
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES ('아상:시스템관측자아',?,'connects_external_boundary',0.9,1,?,'external_boundary_map','T3_long',0.0,?,?,?,1,'external_boundary_map_v1')",
-                            (bid, now_ts, pol, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                        self.upsert_typed_synapse_edge(
+                            conn, "아상:시스템관측자아", bid, "connects_external_boundary", 0.9,
+                            last_fired_at=now_ts, channel_type="external_boundary_map", timescale_band="T3_long",
+                            polarity=pol, src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_LONG_TERM_INV,
+                            crosses_bbb=1, source_db="external_boundary_map_v1", basis_method="external_boundary_map.v1", increment_fire=False,
                         )
                         edges_written += 1
                     for wrel in b.get("wrappers") or []:
                         w_nid = f"su:internal:{wrel}"
                         if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (w_nid,)).fetchone():
-                            conn.execute(
-                                "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                                "VALUES (?,?,'implemented_by_wrapper',0.9,1,?,'external_boundary_map','T3_long',0.0,1,?,?,0,'external_boundary_map_v1')",
-                                (bid, w_nid, now_ts, self.COMP_LONG_TERM_INV, self.COMP_MOTOR_ORGAN),
+                            self.upsert_typed_synapse_edge(
+                                conn, bid, w_nid, "implemented_by_wrapper", 0.9,
+                                last_fired_at=now_ts, channel_type="external_boundary_map", timescale_band="T3_long",
+                                src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_MOTOR_ORGAN,
+                                crosses_bbb=0, source_db="external_boundary_map_v1", basis_method="external_boundary_map.v1", increment_fire=False,
                             )
                             edges_written += 1
                 conn.commit()
@@ -808,10 +810,11 @@ class EpistemicBoundaryMixin:
                 for (s_id, d_id, rel), (w, pol, sc, dc) in best_edges.items():
                     if s_id not in existing_ids or d_id not in existing_ids:
                         continue
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,?,?,1,?,'causal_common_rotor','T2_mid',0.0,?,?,?,?,'common_causal_rotor_v1')",
-                        (s_id, d_id, rel, float(w), now_ts, int(pol), int(sc), int(dc), 1 if sc != dc else 0),
+                    self.upsert_typed_synapse_edge(
+                        conn, s_id, d_id, rel, float(w),
+                        last_fired_at=now_ts, channel_type="causal_common_rotor", timescale_band="T2_mid",
+                        polarity=int(pol), src_compartment=int(sc), dst_compartment=int(dc),
+                        source_db="common_causal_rotor_v1", basis_method="common_causal_rotor.v1", increment_fire=False,
                     )
                     written_edges += 1
                 conn.commit()
@@ -1857,10 +1860,11 @@ class EpistemicBoundaryMixin:
                 for s_id, d_id, rel, w, pol, sc, dc in edges:
                     if s_id not in existing_ids or d_id not in existing_ids:
                         continue
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,?,?,1,?,'causal_obstacle_feedback','T3_long',0.0,?,?,?,?,'causal_obstacle_graph_v1')",
-                        (s_id, d_id, rel, float(w), now_ts, int(pol), int(sc), int(dc), 1 if sc != dc else 0),
+                    self.upsert_typed_synapse_edge(
+                        conn, s_id, d_id, rel, float(w),
+                        last_fired_at=now_ts, channel_type="causal_obstacle_feedback", timescale_band="T3_long",
+                        polarity=int(pol), src_compartment=int(sc), dst_compartment=int(dc),
+                        source_db="causal_obstacle_graph_v1", basis_method="causal_obstacle_graph.v1", increment_fire=False,
                     )
                     written_edges += 1
                 conn.commit()
@@ -2363,10 +2367,11 @@ class EpistemicBoundaryMixin:
                 ex_ids = {r[0] for r in conn.execute("SELECT concept_id FROM concept_rotors").fetchall()}
                 for s_id, d_id, rel, w, pol in new_edges:
                     if s_id in ex_ids and d_id in ex_ids:
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,?,?,1,?,'epistemic_boundary_feedback','T3_long',0.0,?,?,?,0,'epistemic_boundary_v1')",
-                            (s_id, d_id, rel, float(w), now_ts, int(pol), self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                        self.upsert_typed_synapse_edge(
+                            conn, s_id, d_id, rel, float(w),
+                            last_fired_at=now_ts, channel_type="epistemic_boundary_feedback", timescale_band="T3_long",
+                            polarity=int(pol), src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_LONG_TERM_INV,
+                            crosses_bbb=0, source_db="epistemic_boundary_v1", basis_method="epistemic_boundary.v1", increment_fire=False,
                         )
                 conn.commit()
             finally:
@@ -2617,26 +2622,30 @@ class EpistemicBoundaryMixin:
                 )
                 ex_ids = {r[0] for r in conn.execute("SELECT concept_id FROM concept_rotors").fetchall()}
                 if "아상:시스템관측자아" in ex_ids:
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES ('아상:시스템관측자아',?,?,0.92,1,?,'purpose_synthesis_feedback','T3_long',0.0,?,?,?,0,'purpose_chain_v1')",
-                        (pc_nid, "pursues_purpose_chain", now_ts, 1 if goal_achieved else -1, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                    self.upsert_typed_synapse_edge(
+                        conn, "아상:시스템관측자아", pc_nid, "pursues_purpose_chain", 0.92,
+                        last_fired_at=now_ts, channel_type="purpose_synthesis_feedback", timescale_band="T3_long",
+                        polarity=1 if goal_achieved else -1, src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_LONG_TERM_INV,
+                        crosses_bbb=0, source_db="purpose_chain_v1", basis_method="purpose_chain.v1", increment_fire=False,
                     )
                 for lr in link_results:
                     l_cand = f"경계검증:{lr['item'][:48]}"
                     if l_cand in ex_ids:
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,?,0.88,1,?,'purpose_synthesis_feedback','T3_long',0.0,?,?,?,0,'purpose_chain_v1')",
-                            (pc_nid, l_cand, "requires_link", now_ts, 1 if lr["boundary_outcome"] in ("internal_already_sufficient", "internalized_expanded") else -1, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                        self.upsert_typed_synapse_edge(
+                            conn, pc_nid, l_cand, "requires_link", 0.88,
+                            last_fired_at=now_ts, channel_type="purpose_synthesis_feedback", timescale_band="T3_long",
+                            polarity=1 if lr["boundary_outcome"] in ("internal_already_sufficient", "internalized_expanded") else -1,
+                            src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_LONG_TERM_INV,
+                            crosses_bbb=0, source_db="purpose_chain_v1", basis_method="purpose_chain.v1", increment_fire=False,
                         )
                     for em in (lr.get("external_matches") or [])[:2]:
                         em_nid = f"외부근거:{em}"
                         if em_nid in ex_ids:
-                            conn.execute(
-                                "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                                "VALUES (?,?,?,0.82,1,?,'purpose_synthesis_feedback','T3_long',0.0,1,?,?,0,'purpose_chain_v1')",
-                                (pc_nid, em_nid, "recombines_external_evidence", now_ts, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                            self.upsert_typed_synapse_edge(
+                                conn, pc_nid, em_nid, "recombines_external_evidence", 0.82,
+                                last_fired_at=now_ts, channel_type="purpose_synthesis_feedback", timescale_band="T3_long",
+                                src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_LONG_TERM_INV,
+                                crosses_bbb=0, source_db="purpose_chain_v1", basis_method="purpose_chain.v1", increment_fire=False,
                             )
                 conn.commit()
             finally:
@@ -3156,10 +3165,11 @@ class EpistemicBoundaryMixin:
                     (exp_nid, json.dumps({"concept_id": exp_nid, "scale": 5, "kind": "connectivity_expansion_record", "components": report}, ensure_ascii=False), now_ts, self.COMP_LONG_TERM_INV, self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED, now_ts),
                 )
                 if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id='아상:시스템관측자아'").fetchone():
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES ('아상:시스템관측자아',?,'expanded_connectivity_cycle',0.95,1,?,'structural_coupling','T3_long',0.0,1,?,?,0,'connectivity_expansion_v1')",
-                        (exp_nid, now_ts, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                    self.upsert_typed_synapse_edge(
+                        conn, "아상:시스템관측자아", exp_nid, "expanded_connectivity_cycle", 0.95,
+                        last_fired_at=now_ts, channel_type="structural_coupling", timescale_band="T3_long",
+                        src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_LONG_TERM_INV,
+                        crosses_bbb=0, source_db="connectivity_expansion_v1", basis_method="connectivity_expansion.v1", increment_fire=False,
                     )
                 conn.commit()
             return report
@@ -4049,10 +4059,11 @@ class EpistemicBoundaryMixin:
                     )
                     for ct in content_terms[:8]:
                         if conn_stt.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (ct,)).fetchone():
-                            conn_stt.execute(
-                                "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                                "VALUES (?,?,'heard_content_term',0.86,1,?,'cross_modality_bridge','T1_sec',0.0,1,?,?,0,'whisper_kiwi_lens_v1')",
-                                (st_nid, ct, now_ts, self.COMP_SENSORY, self.COMP_LONG_TERM_INV),
+                            self.upsert_typed_synapse_edge(
+                                conn_stt, st_nid, ct, "heard_content_term", 0.86,
+                                last_fired_at=now_ts, channel_type="cross_modality_bridge", timescale_band="T1_sec",
+                                src_compartment=self.COMP_SENSORY, dst_compartment=self.COMP_LONG_TERM_INV,
+                                crosses_bbb=0, source_db="whisper_kiwi_lens_v1", basis_method="whisper_kiwi_lens.v1", increment_fire=False,
                             )
                     conn_stt.commit()
                 finally:
@@ -4088,17 +4099,19 @@ class EpistemicBoundaryMixin:
                     )
                     ex_ids.add(lnid)
                     if "아상:시스템관측자아" in ex_ids:
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES ('아상:시스템관측자아',?,'holds_callable_lens',0.94,1,?,'structural_coupling','T3_long',0.0,1,?,?,0,'cognitive_lens_registry_v1')",
-                            (lnid, now_ts, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                        self.upsert_typed_synapse_edge(
+                            conn, "아상:시스템관측자아", lnid, "holds_callable_lens", 0.94,
+                            last_fired_at=now_ts, channel_type="structural_coupling", timescale_band="T3_long",
+                            src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_LONG_TERM_INV,
+                            crosses_bbb=0, source_db="cognitive_lens_registry_v1", basis_method="cognitive_lens_registry.v1", increment_fire=False,
                         )
                     for cname in lspec["concepts"]:
                         if cname in ex_ids:
-                            conn.execute(
-                                "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                                "VALUES (?,?,'implements_callable_lens',0.92,1,?,'structural_coupling','T3_long',0.0,1,?,?,0,'cognitive_lens_registry_v1')",
-                                (cname, lnid, now_ts, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                            self.upsert_typed_synapse_edge(
+                                conn, cname, lnid, "implements_callable_lens", 0.92,
+                                last_fired_at=now_ts, channel_type="structural_coupling", timescale_band="T3_long",
+                                src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_LONG_TERM_INV,
+                                crosses_bbb=0, source_db="cognitive_lens_registry_v1", basis_method="cognitive_lens_registry.v1", increment_fire=False,
                             )
                 conn.commit()
             finally:
@@ -4292,17 +4305,19 @@ class EpistemicBoundaryMixin:
                 )
                 ex_ids = {str(r[0]) for r in conn.execute("SELECT concept_id FROM concept_rotors").fetchall()}
                 if "아상:시스템관측자아" in ex_ids:
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES ('아상:시스템관측자아',?,'cross_decomposed_target',0.93,1,?,'structural_coupling','T2_min',0.0,1,?,?,0,'cross_lens_synthesis_v1')",
-                        (xnid, now_ts, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                    self.upsert_typed_synapse_edge(
+                        conn, "아상:시스템관측자아", xnid, "cross_decomposed_target", 0.93,
+                        last_fired_at=now_ts, channel_type="structural_coupling", timescale_band="T2_min",
+                        src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_LONG_TERM_INV,
+                        crosses_bbb=0, source_db="cross_lens_synthesis_v1", basis_method="cross_lens_synthesis.v1", increment_fire=False,
                     )
                 for lnid in lens_nodes_used:
                     if lnid in ex_ids:
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,'cross_decomposed_via_lens',0.90,1,?,'cross_modality_bridge','T2_min',0.0,1,?,?,0,'cross_lens_synthesis_v1')",
-                            (xnid, lnid, now_ts, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                        self.upsert_typed_synapse_edge(
+                            conn, xnid, lnid, "cross_decomposed_via_lens", 0.90,
+                            last_fired_at=now_ts, channel_type="cross_modality_bridge", timescale_band="T2_min",
+                            src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_LONG_TERM_INV,
+                            crosses_bbb=0, source_db="cross_lens_synthesis_v1", basis_method="cross_lens_synthesis.v1", increment_fire=False,
                         )
                 conn.commit()
             finally:
@@ -6021,10 +6036,11 @@ class EpistemicBoundaryMixin:
                     (obs_nid, crit_nid, "explains_blind_subspace_loss", 1),
                 ):
                     if s_id in ex_ids and d_id in ex_ids:
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,?,?,1,?,'structural_coupling','T3_long',0.0,?,?,?,0,'observability_horizon_v1')",
-                            (s_id, d_id, rel_s, 0.91, now_ts, pol_s, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                        self.upsert_typed_synapse_edge(
+                            conn, s_id, d_id, rel_s, 0.91,
+                            last_fired_at=now_ts, channel_type="structural_coupling", timescale_band="T3_long",
+                            polarity=pol_s, src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_LONG_TERM_INV,
+                            crosses_bbb=0, source_db="observability_horizon_v1", basis_method="observability_horizon.v1", increment_fire=False,
                         )
                 conn.commit()
             return report
@@ -6343,10 +6359,13 @@ class EpistemicBoundaryMixin:
                             )
                         else:
                             new_w = float(np.clip(0.55 + dw, 0.12, 0.99))
-                            conn.execute(
-                                "INSERT INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                                "VALUES (?,?,?,?,1,?,?,'T0_ms',?,?,?,?,?,'reconstructive_replay_v1')",
-                                (s_id, d_id, rel_s, new_w, now_ts, ch_s, round(dt_ms, 2), pol_u, node_comp[s_id], node_comp[d_id], 1 if node_comp[s_id] != node_comp[d_id] else 0),
+                            self.upsert_typed_synapse_edge(
+                                conn, s_id, d_id, rel_s, new_w,
+                                last_fired_at=now_ts, channel_type=ch_s, timescale_band="T0_ms",
+                                delta_t_ms=round(dt_ms, 2), polarity=pol_u,
+                                src_compartment=node_comp[s_id], dst_compartment=node_comp[d_id],
+                                source_db="reconstructive_replay_v1", basis_method="reconstructive_replay.v1",
+                                mode="INSERT", increment_fire=False,
                             )
                         synapses_updated += 1
                         if pol_u >= 0:
@@ -6391,10 +6410,11 @@ class EpistemicBoundaryMixin:
                     (rp_nid, json.dumps({"concept_id": rp_nid, "scale": 4, "kind": "reconstructive_replay_episode", "components": summary}, ensure_ascii=False), now_ts, self.COMP_CORTEX, self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED, now_ts),
                 )
                 if "아상:시스템관측자아" in node_comp:
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES ('아상:시스템관측자아',?,'replayed_and_reconsolidated',0.93,1,?,'causal_common_rotor','T1_s',0.0,1,?,?,0,'reconstructive_replay_v1')",
-                        (rp_nid, now_ts, self.COMP_LONG_TERM_INV, self.COMP_CORTEX),
+                    self.upsert_typed_synapse_edge(
+                        conn, "아상:시스템관측자아", rp_nid, "replayed_and_reconsolidated", 0.93,
+                        last_fired_at=now_ts, channel_type="causal_common_rotor", timescale_band="T1_s",
+                        src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_CORTEX,
+                        crosses_bbb=0, source_db="reconstructive_replay_v1", basis_method="reconstructive_replay.v1", increment_fire=False,
                     )
                 conn.commit()
             return summary
@@ -6782,10 +6802,11 @@ class EpistemicBoundaryMixin:
                     (f"목적체인:{g_str[:48]}", nid, "reconfigured_alternative_to", 1 if outcome == "alternative_realization_verified" else -1),
                 ):
                     if src in ex_ids and dst in ex_ids:
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,?,?,1,?,'bounded_reconfiguration','T3_long',0.0,?,?,?,0,'bounded_reconfig_v1')",
-                            (src, dst, rel, 0.92, now_ts, pol, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                        self.upsert_typed_synapse_edge(
+                            conn, src, dst, rel, 0.92,
+                            last_fired_at=now_ts, channel_type="bounded_reconfiguration", timescale_band="T3_long",
+                            polarity=pol, src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_LONG_TERM_INV,
+                            crosses_bbb=0, source_db="bounded_reconfig_v1", basis_method="bounded_reconfig.v1", increment_fire=False,
                         )
                 conn.commit()
             finally:
@@ -7228,10 +7249,11 @@ class EpistemicBoundaryMixin:
                         edges_os.append((nid, rh, "considers_external_oss_mechanism", 0.80, 1))
                 for s_id, d_id, rel_s, w_s, pol_s in edges_os:
                     if s_id in ex_ids and d_id in ex_ids:
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,?,?,1,?,'structural_coupling','T3_long',0.0,?,?,?,0,'os_representation_intake_v1')",
-                            (s_id, d_id, rel_s, w_s, now_ts, pol_s, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                        self.upsert_typed_synapse_edge(
+                            conn, s_id, d_id, rel_s, w_s,
+                            last_fired_at=now_ts, channel_type="structural_coupling", timescale_band="T3_long",
+                            polarity=pol_s, src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_LONG_TERM_INV,
+                            crosses_bbb=0, source_db="os_representation_intake_v1", basis_method="os_representation_intake.v1", increment_fire=False,
                         )
                 conn.commit()
             finally:
@@ -7516,10 +7538,11 @@ class EpistemicBoundaryMixin:
                     sr_nid = f"자기수정:{rev_id}"
                     if c_p.execute("SELECT 1 FROM concept_rotors WHERE concept_id='아상:시스템관측자아'").fetchone() and c_p.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (sr_nid,)).fetchone():
                         rel_p = "prediction_confirmed" if pred_match else "prediction_revised_on_mismatch"
-                        c_p.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES ('아상:시스템관측자아',?,?,0.92,1,?,'causal_obstacle_feedback','T3_long',0.0,?,?,?,0,'action_prediction_loop_v1')",
-                            (sr_nid, rel_p, now_ts, 1 if pred_match else -1, self.COMP_LONG_TERM_INV, self.COMP_LONG_TERM_INV),
+                        self.upsert_typed_synapse_edge(
+                            c_p, "아상:시스템관측자아", sr_nid, rel_p, 0.92,
+                            last_fired_at=now_ts, channel_type="causal_obstacle_feedback", timescale_band="T3_long",
+                            polarity=1 if pred_match else -1, src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_LONG_TERM_INV,
+                            crosses_bbb=0, source_db="action_prediction_loop_v1", basis_method="action_prediction_loop.v1", increment_fire=False,
                         )
                         c_p.commit()
                 finally:

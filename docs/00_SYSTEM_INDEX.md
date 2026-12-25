@@ -20,6 +20,7 @@
 | **06** | [`06_LANGUAGE_TOP_ORDER_CAUSAL_PROTOCOL_SPEC.md`](./06_LANGUAGE_TOP_ORDER_CAUSAL_PROTOCOL_SPEC.md) | **언어 최상위 질서 기반 다층 인과·프로토콜 통합 아키텍처 명세서 (원문 정본 §1~§11)** + `명세 L0~L3 ↔ 저장소 폴더 L0~L3` 역전 대조표 |
 | **07** | [`07_HUMAN_BODY_HIERARCHY_ORGAN_BLUEPRINT.md`](./07_HUMAN_BODY_HIERARCHY_ORGAN_BLUEPRINT.md) | **인간 육신 6계층 ↔ 엘리시아 디지털 기관 정본 도면** — 기관 소화 막(`OrganNervePacket`) · 날것 수치 상향 차단 · 이기종 주기 신경다발 |
 | **08** | [`08_MASTER_4AXIS_ISOMORPHIC_SPEC.md`](./08_MASTER_4AXIS_ISOMORPHIC_SPEC.md) | **엘리시아 통합 아키텍처 최종 마스터 명세서 (원문 정본)** — 4축 재조합 구조 · 전 스케일 동형 연결 원리 · §3.3 평면화 차단 검증표 + §4 실측 대조 |
+| **09** | [`09_SCALE_ROTOR_CONTAINMENT_SPEC.md`](./09_SCALE_ROTOR_CONTAINMENT_SPEC.md) | **스케일 로터 계층 포섭 · 일관성 동기화 통합 마스터 명세서** — `L0⊂L1⊂L2⊂L3⊂L4⊂L5` 상향 포섭 번호 정본(§06과 역전 해소), 단위 축(`s·m·B·frame`), 호흡/다중 궤적/음영 경계, Exp A~I · `CoherenceSyncChain` 통합 |
 | **헌법** | [`AGENTS.md`](../AGENTS.md) | 실행 규칙 (실세계 자원 직접 투입, 단일 통합 코어, 원본 기전 선행 분석, 무꼼수·실측 보고) |
 
 ---
@@ -77,4 +78,4 @@
 4. **고정 상수·파서 분리**: 루프 밖에 하드코딩된 임계 상수(`0.70/0.25/0.30/0.04/0.38`)와 `_limb_group()` 문자열 분류표를 제거/외부 근거 기반 개정 대상으로 전환한다.
 
 ---
-*연결 문서*: [01. 원리·인지 헌법](./01_PRINCIPLES_AND_RELATIONAL_SPEC.md) · [02. 통합 아키텍처](./02_UNIFIED_CORE_AND_ENGINE_ARCHITECTURE.md) · [03. 레퍼런스 해부 & 로드맵](./03_REFERENCE_DISSECTION_AND_MASTER_ROADMAP.md) · [04. 실증실·API·아카이브](./04_WORKBENCH_API_AND_ARCHIVE_INDEX.md) · [05. 학습 역량 정밀 명세](./05_LEARNING_AND_CAPABILITY_SPEC.md) · [06. 언어 최상위 질서 통합 명세서](./06_LANGUAGE_TOP_ORDER_CAUSAL_PROTOCOL_SPEC.md) · [07. 인간 육신 계층 기관 정본 도면](./07_HUMAN_BODY_HIERARCHY_ORGAN_BLUEPRINT.md) · [08. 4축 마스터 명세서](./08_MASTER_4AXIS_ISOMORPHIC_SPEC.md)
+*연결 문서*: [01. 원리·인지 헌법](./01_PRINCIPLES_AND_RELATIONAL_SPEC.md) · [02. 통합 아키텍처](./02_UNIFIED_CORE_AND_ENGINE_ARCHITECTURE.md) · [03. 레퍼런스 해부 & 로드맵](./03_REFERENCE_DISSECTION_AND_MASTER_ROADMAP.md) · [04. 실증실·API·아카이브](./04_WORKBENCH_API_AND_ARCHIVE_INDEX.md) · [05. 학습 역량 정밀 명세](./05_LEARNING_AND_CAPABILITY_SPEC.md) · [06. 언어 최상위 질서 통합 명세서](./06_LANGUAGE_TOP_ORDER_CAUSAL_PROTOCOL_SPEC.md) · [07. 인간 육신 계층 기관 정본 도면](./07_HUMAN_BODY_HIERARCHY_ORGAN_BLUEPRINT.md) · [08. 4축 마스터 명세서](./08_MASTER_4AXIS_ISOMORPHIC_SPEC.md) · [09. 계층 포섭·동기화 통합 명세서](./09_SCALE_ROTOR_CONTAINMENT_SPEC.md)

@@ -72,6 +72,205 @@ class CausalSandboxAgent:
         # 시스템 완충을 위한 임피던스
         self.impedance = 0.1
 
+        # === docs/09 L3 Containment, Asymmetric Mapping, Growth Rings & Skepticism ===
+        self.role_profile: str = "neutral"
+        self.reference_frame: str = "default_frame"  # defensive_functional | social_persona
+        self.fov_rad: float = math.pi * 0.65
+        self.hearing_radius_m: float = 12.0
+        # Asymmetric channel gains (1st shape/FOV, 2nd chroma/contrast, 3rd acoustic/wave)
+        self.channel_gains: Dict[str, float] = {
+            "primary_shape": 1.0,
+            "secondary_chroma": 0.4,
+            "tertiary_acoustic": 0.4,
+        }
+        self.skepticism: float = 0.25
+        self.verification_resistance: float = 0.20
+        self.alertness: float = 0.0
+        self.breath_phase: str = "exhale"
+        self.breath_rate_hz: float = 0.25
+        self.search_attempts: int = 0
+        self.growth_rings: List[Dict[str, Any]] = []
+        self.last_l2_fold: Dict[str, Any] = {}
+        self.trust_links: Dict[str, float] = {}
+
+    def fold_l2_stimulus(
+        self,
+        shape_residual: float,
+        chroma_residual: float,
+        acoustic_residual: float,
+        relative_angle_rad: float = 0.0,
+        distance_m: float = 1.0,
+        occluded: bool = False,
+        echo_loss_ratio: float = 0.0,
+        stimulus_id: str = "l2_stimulus",
+    ) -> Dict[str, Any]:
+        """
+        Asymmetric L2 -> L3 projection contract (docs/09 §4.1):
+          - Occluded stimuli NEVER enter at full visual resolution; only attenuated
+            tertiary acoustic/vibration residual phase penetrates the boundary.
+          - Same L2 stimulus folds into different L3 causal axes depending on
+            this agent's profile, channel gains, skepticism, and reference frame.
+        """
+        in_fov = abs(float(relative_angle_rad)) <= (0.5 * self.fov_rad)
+        in_hearing = float(distance_m) <= self.hearing_radius_m
+
+        # Boundary containment attenuation (no full-resolution penetration behind occlusion)
+        loss = float(np.clip(echo_loss_ratio, 0.0, 1.0))
+        vis_gate = 0.0 if (occluded or not in_fov) else max(0.0, 1.0 - loss * 0.85)
+        aud_gate = (max(0.15, 1.0 - 0.55 * loss) if occluded else 1.0) if in_hearing else 0.05
+
+        eff_shape = float(shape_residual) * self.channel_gains["primary_shape"] * vis_gate
+        eff_chroma = float(chroma_residual) * self.channel_gains["secondary_chroma"] * vis_gate
+        eff_acoustic = float(acoustic_residual) * self.channel_gains["tertiary_acoustic"] * aud_gate
+
+        # Bounded L3 state delta modulated by skepticism (slow rotor dampening)
+        raw_drive = eff_shape + eff_chroma + eff_acoustic
+        damped_drive = float(np.clip(raw_drive * (1.0 - 0.55 * self.skepticism), 0.0, 1.0))
+
+        if self.reference_frame == "defensive_functional":
+            threat_axis = damped_drive
+            curiosity_axis = damped_drive * 0.15
+            self.alertness = float(np.clip(self.alertness * 0.82 + threat_axis * 0.65, 0.0, 1.0))
+            if threat_axis > 0.12:
+                self.rotate_rotor(threat_axis * 0.25, np.array([1.0, 0.0, 0.0], dtype=np.float32))
+        else:
+            threat_axis = damped_drive * (0.35 if self.role_profile == "harin" else 0.18)
+            curiosity_axis = damped_drive * (1.0 - 0.45 * self.verification_resistance)
+            self.alertness = float(np.clip(self.alertness * 0.85 + max(threat_axis, curiosity_axis) * 0.5, 0.0, 1.0))
+            if curiosity_axis > 0.10:
+                self.rotate_rotor(curiosity_axis * 0.22, np.array([0.0, 0.0, 1.0], dtype=np.float32))
+
+        self.breath_rate_hz = float(0.22 + 1.98 * self.alertness)
+        self.breath_phase = "exhale" if self.alertness < 0.30 else ("pause" if self.alertness < 0.62 else "inhale")
+        if damped_drive >= 0.18 and not occluded:
+            self.search_attempts += 1
+
+        fold = {
+            "agent_id": self.id,
+            "role_profile": self.role_profile,
+            "reference_frame": self.reference_frame,
+            "stimulus_id": stimulus_id,
+            "occluded": bool(occluded),
+            "penetration_mode": "attenuated_residual_only" if occluded else ("fov_direct" if in_fov else "peripheral_wave"),
+            "effective_channels": {
+                "shape": round(eff_shape, 4),
+                "chroma": round(eff_chroma, 4),
+                "acoustic": round(eff_acoustic, 4),
+            },
+            "folded_axes": {
+                "threat": round(threat_axis, 4),
+                "curiosity": round(curiosity_axis, 4),
+            },
+            "alertness": round(self.alertness, 4),
+            "skepticism": round(self.skepticism, 4),
+            "breath_phase": self.breath_phase,
+            "breath_rate_hz": round(self.breath_rate_hz, 4),
+        }
+        self.last_l2_fold = fold
+        return fold
+
+    def revise_precision_from_error(
+        self,
+        shape_err: float,
+        chroma_err: float,
+        acoustic_err: float,
+        lr: float = 0.06,
+    ) -> Dict[str, float]:
+        """
+        Predictive-coding precision weighting:
+        Revises channel gains online from real observed residual variance so
+        channels are NOT frozen at hardcoded initial dicts.
+        """
+        errs = np.array([
+            max(0.0, float(shape_err)),
+            max(0.0, float(chroma_err)),
+            max(0.0, float(acoustic_err)),
+        ], dtype=np.float64)
+        mean_e = float(np.mean(errs)) + 1e-6
+        keys = ("primary_shape", "secondary_chroma", "tertiary_acoustic")
+        for k, e in zip(keys, errs):
+            # Shift gain smoothly toward channels carrying informative residual
+            rel = float(np.clip(e / mean_e, 0.2, 2.0))
+            updated = (1.0 - lr) * self.channel_gains[k] + lr * rel
+            self.channel_gains[k] = round(float(np.clip(updated, 0.05, 2.0)), 5)
+        return dict(self.channel_gains)
+
+    def export_agent_state(self) -> Dict[str, Any]:
+        """Persist evolved L3 rotor/precision/skepticism/rings to elysia_concept_rotors.db."""
+        return {
+            "agent_id": self.id,
+            "role_profile": self.role_profile,
+            "reference_frame": self.reference_frame,
+            "channel_gains": dict(self.channel_gains),
+            "skepticism": round(float(self.skepticism), 5),
+            "verification_resistance": round(float(self.verification_resistance), 5),
+            "alertness": round(float(self.alertness), 5),
+            "rotor": [round(float(x), 5) for x in self.rotor.tolist()],
+            "search_attempts": int(self.search_attempts),
+            "growth_rings": list(self.growth_rings[-32:]),
+            "trust_links": {k: round(float(v), 5) for k, v in self.trust_links.items()},
+        }
+
+    def load_agent_state(self, state: Dict[str, Any]) -> None:
+        """Restore persisted L3 state so Run N+1 continues from Run N's experience."""
+        if not isinstance(state, dict):
+            return
+        cg = state.get("channel_gains")
+        if isinstance(cg, dict):
+            for k in ("primary_shape", "secondary_chroma", "tertiary_acoustic"):
+                if k in cg:
+                    self.channel_gains[k] = float(np.clip(float(cg[k]), 0.05, 2.0))
+        if "skepticism" in state:
+            self.skepticism = float(np.clip(float(state["skepticism"]), 0.0, 0.95))
+        if "verification_resistance" in state:
+            self.verification_resistance = float(np.clip(float(state["verification_resistance"]), 0.0, 0.95))
+        if "alertness" in state:
+            self.alertness = float(np.clip(float(state["alertness"]), 0.0, 1.0))
+        if isinstance(state.get("rotor"), list) and len(state["rotor"]) == 4:
+            r = np.asarray(state["rotor"], dtype=np.float32)
+            rn = float(np.linalg.norm(r))
+            if rn > 1e-6:
+                self.rotor = r / rn
+        if isinstance(state.get("growth_rings"), list):
+            self.growth_rings = list(state["growth_rings"][-64:])
+        if isinstance(state.get("trust_links"), dict):
+            self.trust_links = {str(k): float(v) for k, v in state["trust_links"].items()}
+
+    def imprint_growth_ring(
+        self,
+        event_kind: str,
+        residual: float,
+        was_decoy: bool = False,
+        cycle_index: int = 0,
+    ) -> Dict[str, Any]:
+        """
+        Slow-timescale growth ring imprinting (Exp D/F/I):
+        Repeated decoy deceptions permanently raise skepticism & bias threshold
+        so exploration effort shrinks on subsequent similar stimuli.
+        """
+        if was_decoy:
+            delta_s = min(0.18, 0.04 + 0.12 * float(residual))
+            self.skepticism = float(np.clip(self.skepticism + delta_s, 0.0, 0.92))
+            self.verification_resistance = float(np.clip(self.verification_resistance + delta_s * 0.6, 0.0, 0.95))
+            # Reduce wasted reactive search attempts as skepticism consolidates
+            self.search_attempts = max(1, int(round(self.search_attempts * (1.0 - 0.15))))
+        else:
+            self.skepticism = float(np.clip(self.skepticism - 0.015, 0.05, 0.92))
+
+        ring = {
+            "ring_index": len(self.growth_rings),
+            "cycle_index": int(cycle_index),
+            "event_kind": event_kind,
+            "residual": round(float(residual), 4),
+            "was_decoy": bool(was_decoy),
+            "skepticism_after": round(self.skepticism, 4),
+            "verification_resistance_after": round(self.verification_resistance, 4),
+        }
+        self.growth_rings.append(ring)
+        if len(self.growth_rings) > 64:
+            self.growth_rings = self.growth_rings[-64:]
+        return ring
+
     @property
     def magnetic_moment(self) -> float:
         """
@@ -478,3 +677,237 @@ class CausalDirectorOrchestrator:
                 "reverb_decay": round(reverb_decay, 4)
             }
         }
+
+
+def build_exp_f_agents() -> List[CausalSandboxAgent]:
+    """
+    Exp F canonical multi-agent profiles sharing one L2 boundary field:
+      - Guard: static occlusion FOV cone + moderate acoustic threshold
+      - Wave-Stalker: visual blindspot + 360deg extreme sensitivity to 3rd acoustic/wave channel
+      - Chroma-Sentinel: extreme sensitivity to 2nd chroma/contrast channel
+    """
+    guard = CausalSandboxAgent(
+        agent_id="exp_f_guard",
+        name="Guard",
+        position=np.array([0.0, 0.0, 0.0], dtype=np.float32),
+        chromatic_vector=np.array([0.25, 0.55, 0.20], dtype=np.float32),
+        mass=1.4,
+        perspective="Causalist",
+    )
+    guard.role_profile = "guard"
+    guard.reference_frame = "defensive_functional"
+    guard.fov_rad = math.radians(95.0)
+    guard.hearing_radius_m = 10.0
+    guard.channel_gains = {"primary_shape": 1.0, "secondary_chroma": 0.35, "tertiary_acoustic": 0.55}
+    guard.skepticism = 0.30
+
+    stalker = CausalSandboxAgent(
+        agent_id="exp_f_wave_stalker",
+        name="Wave-Stalker",
+        position=np.array([4.0, 0.0, 2.0], dtype=np.float32),
+        chromatic_vector=np.array([0.60, 0.15, 0.25], dtype=np.float32),
+        mass=1.1,
+        perspective="Causalist",
+    )
+    stalker.role_profile = "wave_stalker"
+    stalker.reference_frame = "defensive_functional"
+    stalker.fov_rad = math.radians(20.0)  # severe visual blindspot
+    stalker.hearing_radius_m = 22.0
+    stalker.channel_gains = {"primary_shape": 0.12, "secondary_chroma": 0.08, "tertiary_acoustic": 1.45}
+    stalker.skepticism = 0.15
+
+    sentinel = CausalSandboxAgent(
+        agent_id="exp_f_chroma_sentinel",
+        name="Chroma-Sentinel",
+        position=np.array([-4.0, 0.0, 2.5], dtype=np.float32),
+        chromatic_vector=np.array([0.30, 0.45, 0.25], dtype=np.float32),
+        mass=1.2,
+        perspective="Structuralist",
+    )
+    sentinel.role_profile = "chroma_sentinel"
+    sentinel.reference_frame = "defensive_functional"
+    sentinel.fov_rad = math.radians(130.0)
+    sentinel.hearing_radius_m = 6.0
+    sentinel.channel_gains = {"primary_shape": 0.55, "secondary_chroma": 1.50, "tertiary_acoustic": 0.12}
+    sentinel.skepticism = 0.22
+
+    return [guard, stalker, sentinel]
+
+
+def build_persona_plaza_agents() -> List[CausalSandboxAgent]:
+    """
+    Exp I Living Persona Plaza (4 asymmetric personas sharing one L4 plaza):
+      - Jian (지안): architectural/spatial occlusion mapping
+      - Harin (하린): rapid reflex/TTC/balance recovery
+      - Doyun (도윤): skeptical verification anchor (echo-chamber resistance)
+      - Seoa (서아): high-curiosity tertiary acoustic tracker
+    """
+    specs = [
+        ("plaza_jian", "지안 (Jian)", "jian", [-3.0, 0.0, -2.0], [0.22, 0.56, 0.22], 110.0, 10.0,
+         {"primary_shape": 1.25, "secondary_chroma": 0.55, "tertiary_acoustic": 0.35}, 0.38, 0.45),
+        ("plaza_harin", "하린 (Harin)", "harin", [3.0, 0.0, -2.0], [0.58, 0.22, 0.20], 120.0, 12.0,
+         {"primary_shape": 1.15, "secondary_chroma": 0.45, "tertiary_acoustic": 0.70}, 0.20, 0.22),
+        ("plaza_doyun", "도윤 (Doyun)", "doyun", [0.0, 0.0, 3.0], [0.18, 0.64, 0.18], 100.0, 9.0,
+         {"primary_shape": 0.90, "secondary_chroma": 0.50, "tertiary_acoustic": 0.30}, 0.72, 0.82),
+        ("plaza_seoa", "서아 (Seoa)", "seoa", [0.5, 0.0, -3.5], [0.46, 0.20, 0.34], 95.0, 20.0,
+         {"primary_shape": 0.55, "secondary_chroma": 0.40, "tertiary_acoustic": 1.35}, 0.12, 0.14),
+    ]
+    agents: List[CausalSandboxAgent] = []
+    for aid, name, role, pos, chroma, fov_deg, hear_r, gains, skep, v_res in specs:
+        a = CausalSandboxAgent(
+            agent_id=aid,
+            name=name,
+            position=np.array(pos, dtype=np.float32),
+            chromatic_vector=np.array(chroma, dtype=np.float32),
+            mass=1.0,
+            perspective="Structuralist",
+        )
+        a.role_profile = role
+        a.reference_frame = "social_persona"
+        a.fov_rad = math.radians(fov_deg)
+        a.hearing_radius_m = hear_r
+        a.channel_gains = dict(gains)
+        a.skepticism = skep
+        a.verification_resistance = v_res
+        agents.append(a)
+    # Initialize peer trust links
+    for a in agents:
+        for b in agents:
+            if a.id != b.id:
+                a.trust_links[b.id] = 0.55
+    return agents
+
+
+def propagate_social_parallax_event(
+    agents: List[CausalSandboxAgent],
+    source_agent_id: str,
+    signal_strength: float,
+    damping: float = 0.62,
+    echo_chamber_cap: float = 0.85,
+) -> Dict[str, Any]:
+    """
+    Event-based epistemic dialogue/alert propagation decoupled from 60Hz physics tick.
+    Applies distance attenuation AND Doyun/skeptic verification resistance to prevent
+    runaway echo-chamber amplification.
+    """
+    src = next((a for a in agents if a.id == source_agent_id), None)
+    if src is None:
+        return {"status": "missing_source", "propagated": []}
+
+    propagated: List[Dict[str, Any]] = []
+    anchor_damping = 1.0
+    for a in agents:
+        if a.id == src.id:
+            continue
+        dist = float(np.linalg.norm(a.position - src.position))
+        spatial_decay = math.exp(-dist / max(a.hearing_radius_m, 1.0))
+        trust = float(a.trust_links.get(src.id, 0.5))
+        # Skeptical anchor dampens unverified rumor spread
+        resistance = float(np.clip(a.verification_resistance, 0.0, 0.95))
+        received = float(np.clip(signal_strength * spatial_decay * trust * damping * (1.0 - resistance), 0.0, echo_chamber_cap))
+        a.alertness = float(np.clip(a.alertness + received, 0.0, echo_chamber_cap))
+        a.breath_rate_hz = float(0.22 + 1.98 * a.alertness)
+        if a.role_profile == "doyun":
+            # Compute damping directly from Doyun's live verification_resistance (no magic 0.72!)
+            live_damp = float(np.clip(1.0 - resistance * min(1.0, signal_strength) * 0.55, 0.25, 1.0))
+            anchor_damping = min(anchor_damping, live_damp)
+        propagated.append({
+            "target_id": a.id,
+            "role": a.role_profile,
+            "distance_m": round(dist, 3),
+            "received_parallax": round(received, 4),
+            "verification_resistance": round(resistance, 4),
+            "alertness_after": round(a.alertness, 4),
+        })
+
+    if anchor_damping < 1.0:
+        for a in agents:
+            if a.id != src.id and a.role_profile != "doyun":
+                a.alertness = float(a.alertness * anchor_damping)
+
+    return {
+        "status": "ok",
+        "source_id": src.id,
+        "source_role": src.role_profile,
+        "input_strength": round(float(signal_strength), 4),
+        "anchor_damping_applied": round(anchor_damping, 4),
+        "propagated": propagated,
+    }
+
+
+def build_coherence_sync_chain(
+    l0_hw: Dict[str, Any],
+    l1_runtime: Dict[str, Any],
+    l2_event: Dict[str, Any],
+    agents: List[CausalSandboxAgent],
+    observer_note: str = "l5_observer_pending",
+) -> Dict[str, Any]:
+    """
+    Replaces flat hardcoded Korean prose templates / arbitrary single coherence score
+    with a factual L0 -> L1 -> L2 -> L3 -> L4 -> L5 causal witness synchronization chain.
+    """
+    alert_values = [round(a.alertness, 4) for a in agents]
+    asymmetry_spread = float(max(alert_values) - min(alert_values)) if len(alert_values) >= 2 else 0.0
+    l2_occluded = bool(l2_event.get("boundary_type") in ("static_occlusion", "dynamic_occlusion", "echo_shadow"))
+    occluded_violations = [
+        a.id for a in agents
+        if l2_occluded and a.last_l2_fold.get("penetration_mode") == "fov_direct"
+    ]
+    chain_nodes = [
+        {"layer": "L0", "unit": "MiB/Hz", "state": l0_hw},
+        {"layer": "L1", "unit": "ms/B", "state": l1_runtime},
+        {
+            "layer": "L2",
+            "unit": "s/m/frame",
+            "boundary_type": l2_event.get("boundary_type", "clear"),
+            "breath_phase": l2_event.get("rotor_state", {}).get("breath_phase"),
+            "observed_residual": l2_event.get("observed_residual"),
+            "unobserved_phase_kept": l2_event.get("unobserved_phase_kept", True),
+            "sync_anchor": True,
+        },
+        {
+            "layer": "L3",
+            "unit": "phase/rings",
+            "agent_count": len(agents),
+            "roles": [
+                {
+                    "id": a.id,
+                    "role": a.role_profile,
+                    "reference_frame": a.reference_frame,
+                    "alertness": round(a.alertness, 4),
+                    "skepticism": round(a.skepticism, 4),
+                    "growth_rings": len(a.growth_rings),
+                    "penetration_mode": a.last_l2_fold.get("penetration_mode"),
+                }
+                for a in agents
+            ],
+        },
+        {
+            "layer": "L4",
+            "unit": "m/parallax",
+            "asymmetry_spread": round(asymmetry_spread, 4),
+            "max_alertness": round(max(alert_values), 4) if alert_values else 0.0,
+        },
+        {
+            "layer": "L5",
+            "unit": "observer_s",
+            "observer_boundary": observer_note,
+        },
+    ]
+
+    # docs/09 §6 contract verification
+    contract_violations: List[str] = []
+    sc = l2_event.get("scale_contract", {}).get("contract_check", {})
+    contract_violations.extend(sc.get("violations", []))
+    if len(agents) >= 2 and float(l2_event.get("observed_residual", 0.0)) > 0.15 and asymmetry_spread < 1e-4:
+        contract_violations.append("asymmetry_collapse")
+    if occluded_violations:
+        contract_violations.append(f"unattenuated_occlusion_penetration:{occluded_violations}")
+
+    return {
+        "schema": "CoherenceSyncChain.v1",
+        "sync_anchor_layer": "L2",
+        "chain": chain_nodes,
+        "contract_violations": contract_violations,
+        "contract_ok": len(contract_violations) == 0,
+    }

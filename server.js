@@ -6567,7 +6567,11 @@ const server = http.createServer(async (req, res) => {
         const mode = (body && body.mode) || 'step';
         const out = mode === 'audit'
           ? await warmSensory.call('emit_unified_scene_bus', { extra_state: { triggered_by: 'l3_ecology_ui' } }, 25000)
-          : await warmSensory.call('self_govern_step', { max_steps: Number((body && body.max_steps) || 1), allow_external_wiki_fetch: Boolean(body && body.allow_external_wiki_fetch) }, 45000);
+          : mode === 'containment'
+            ? await warmSensory.call('scale_containment_step', { max_frames: Number((body && body.max_frames) || 48), decoy_trials: Number((body && body.decoy_trials) || 0), video_path: body && body.video_path, wav_path: body && body.wav_path }, 45000)
+            : mode === 'mujoco_s0'
+              ? await warmSensory.call('mujoco_s0_step', { duration_s: Number((body && body.duration_s) || 3.2), force_n: Number((body && body.force_n) || 480) }, 45000)
+              : await warmSensory.call('self_govern_step', { max_steps: Number((body && body.max_steps) || 1), allow_external_wiki_fetch: Boolean(body && body.allow_external_wiki_fetch) }, 45000);
         return sendJson(res, 200, { status: 'ok', mode, result: out });
       } catch (usErr) {
         return sendJson(res, 502, { status: 'error', message: usErr instanceof Error ? usErr.message : 'unified-scene-state 실행 실패' });

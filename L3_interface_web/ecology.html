@@ -550,6 +550,28 @@
         <div id="unifiedSceneBusBox" class="scroll-list" style="max-height: 360px;">
           <div class="kv">실측 4축 통합 버스(elysia_live_unified_scene_state.json)를 불러오는 중...</div>
         </div>
+        <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border-hair);">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+            <strong style="font-size:12px;">포섭 계층 동기화 뷰어 (docs/09 · L0⊂L1⊂L2⊂L3⊂L4⊂L5 · Exp F/I)</strong>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              <select id="containmentVideoSel" style="background:var(--bg-canvas); border:1px solid var(--border-strong); padding:3px 6px; font-size:11px;">
+                <option value="data/open_sandbox/youtube_multimodal/6QFu454c1CM/lf_kinematic_aurora_3panel.mp4" selected>암부 음영 (lf_kinematic_aurora)</option>
+                <option value="data/open_sandbox/youtube_multimodal/64dZGBCELBc/64dZGBCELBc_clip_60s.mp4">동적 주간 (64dZGBCELBc)</option>
+                <option value="data/open_sandbox/youtube_multimodal/nature_env/forest_river_clip.mp4">정적 안정 (forest_river)</option>
+                <option value="data/open_sandbox/youtube_multimodal/dance_fullbody/couple_dance_clip.mp4">인체 운동 (couple_dance)</option>
+              </select>
+              <label style="font-size:11px; color:var(--text-secondary);">디코이 <input id="containmentDecoy" type="number" min="0" max="6" value="0" style="width:44px; background:var(--bg-canvas); border:1px solid var(--border-strong); padding:2px 4px; font-size:11px;"></label>
+              <span id="containmentBadge" class="badge">대기</span>
+              <button id="btnRunContainment" class="btn emerald">실영상 포섭 실행</button>
+              <button id="btnRunMujocoS0" class="btn amber">S0 MuJoCo 실물리(Exp A/C)</button>
+            </div>
+          </div>
+          <canvas id="containmentViewport" width="760" height="270" style="width:100%; height:270px; display:block; background:#05080F; border:1px solid var(--border-strong); cursor:grab;"></canvas>
+          <div style="font-size:10.5px; color:var(--text-muted); margin:4px 0 6px;">드래그: 궤도 회전 · 휠: 줌 · 시안 구면: 호흡 위상 파형 · 앰버/바이올렛 박스: 음영 경계·예측 띠(미관측 위상 보존) · 필라멘트: L2 동기화 기준점↔개체 시차 연결 (경량 3D 와이어프레임, VRAM 무점유)</div>
+          <div id="containmentWitnessBox" class="scroll-list" style="max-height:220px;">
+            <div class="kv">포섭 동기화 실행 버튼으로 실세계 영상·오디오 기반 L0→L5 증인 사슬을 조회하세요.</div>
+          </div>
+        </div>
       </div>
 
       <div class="panel">
@@ -871,6 +893,277 @@
       });
       renderUnifiedSceneBus();
       setInterval(renderUnifiedSceneBus, 10000);
+
+      // === docs/09 Lightweight 3D Wireframe Viewport (S3 Separation: zero VRAM overhead) ===
+      const cvCanvas = document.getElementById('containmentViewport');
+      const cvCtx = cvCanvas ? cvCanvas.getContext('2d') : null;
+      const cvCam = { yaw: 0.55, pitch: 0.42, dist: 19.0, drag: false, lx: 0, ly: 0 };
+      let cvState = null;
+      let cvAnimT = 0;
+
+      const AGENT_BASE_POS = {
+        exp_f_guard: [0.0, 0.0, 0.0],
+        exp_f_wave_stalker: [4.0, 0.0, 2.0],
+        exp_f_chroma_sentinel: [-4.0, 0.0, 2.5],
+        plaza_jian: [-3.0, 0.0, -2.0],
+        plaza_harin: [3.0, 0.0, -2.0],
+        plaza_doyun: [0.0, 0.0, 3.0],
+        plaza_seoa: [0.5, 0.0, -3.5],
+      };
+
+      function proj3D(x, y, z, w, h) {
+        const cy = Math.cos(cvCam.yaw), sy = Math.sin(cvCam.yaw);
+        const cp = Math.cos(cvCam.pitch), sp = Math.sin(cvCam.pitch);
+        const rx = x * cy - z * sy;
+        const rz = x * sy + z * cy;
+        const ry = y * cp - rz * sp;
+        const zz = y * sp + rz * cp + cvCam.dist;
+        if (zz <= 0.5) return null;
+        const f = Math.min(w, h) * 0.92;
+        return { x: w * 0.5 + (rx * f) / zz, y: h * 0.54 - (ry * f) / zz, z: zz };
+      }
+
+      function drawWireBox(ctx, mn, mx, w, h, stroke, dash) {
+        const corners = [
+          [mn[0], mn[1], mn[2]], [mx[0], mn[1], mn[2]], [mx[0], mx[1], mn[2]], [mn[0], mx[1], mn[2]],
+          [mn[0], mn[1], mx[2]], [mx[0], mn[1], mx[2]], [mx[0], mx[1], mx[2]], [mn[0], mx[1], mx[2]],
+        ];
+        const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+        ctx.save();
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 1.4;
+        if (dash) ctx.setLineDash(dash);
+        ctx.beginPath();
+        for (const [a, b] of edges) {
+          const pa = proj3D(corners[a][0], corners[a][1], corners[a][2], w, h);
+          const pb = proj3D(corners[b][0], corners[b][1], corners[b][2], w, h);
+          if (pa && pb) { ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); }
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawContainmentScene() {
+        if (!cvCtx || !cvCanvas) return;
+        const w = cvCanvas.width, h = cvCanvas.height;
+        cvAnimT += 0.025;
+        cvCtx.clearRect(0, 0, w, h);
+
+        // Ground metric grid (1m scale lines)
+        cvCtx.strokeStyle = 'rgba(44,59,85,0.42)';
+        cvCtx.lineWidth = 1;
+        cvCtx.beginPath();
+        for (let i = -6; i <= 6; i += 2) {
+          const a = proj3D(i, 0, -6, w, h), b = proj3D(i, 0, 6, w, h);
+          const c = proj3D(-6, 0, i, w, h), d = proj3D(6, 0, i, w, h);
+          if (a && b) { cvCtx.moveTo(a.x, a.y); cvCtx.lineTo(b.x, b.y); }
+          if (c && d) { cvCtx.moveTo(c.x, c.y); cvCtx.lineTo(d.x, d.y); }
+        }
+        cvCtx.stroke();
+
+        const ev = cvState && cvState.last_l2_event ? cvState.last_l2_event : null;
+        const rs = ev ? (ev.rotor_state || {}) : {};
+        const breathPhase = rs.breath_phase || 'exhale';
+        const breathRate = Number(rs.breath_rate_hz || 0.35);
+        const radius = Math.min(6.0, Math.max(2.0, Number(rs.scale_radius_m || 4.0) * 0.45));
+        const pulse = 1.0 + 0.08 * Math.sin(cvAnimT * (1.2 + breathRate));
+        const shellColor = breathPhase === 'inhale' ? 'rgba(167,139,250,0.55)' : (breathPhase === 'pause' ? 'rgba(245,158,11,0.55)' : 'rgba(6,182,212,0.55)');
+
+        // Spherical breath-wave rings
+        for (const ringY of [0.0, 0.9, -0.4]) {
+          const rr = radius * pulse * Math.max(0.45, Math.sqrt(Math.max(0.2, 1.0 - (ringY * ringY) / 4.0)));
+          cvCtx.strokeStyle = shellColor;
+          cvCtx.lineWidth = ringY === 0.0 ? 1.5 : 0.9;
+          cvCtx.beginPath();
+          for (let s = 0; s <= 48; s++) {
+            const ang = (s / 48) * Math.PI * 2;
+            const p = proj3D(Math.cos(ang) * rr, ringY + 0.6, Math.sin(ang) * rr, w, h);
+            if (!p) continue;
+            if (s === 0) cvCtx.moveTo(p.x, p.y); else cvCtx.lineTo(p.x, p.y);
+          }
+          cvCtx.stroke();
+        }
+
+        // Prediction band / echo-shadow box
+        const sb = ev && ev.shadow_boundary ? ev.shadow_boundary : null;
+        if (sb && sb.prediction_band_m) {
+          const mn = sb.prediction_band_m.min, mx = sb.prediction_band_m.max;
+          drawWireBox(cvCtx, [mn[0] - 0.6, 0, mn[2] - 0.6], [mx[0] + 0.6, 2.2, mx[2] + 0.6], w, h, 'rgba(245,158,11,0.9)', [5, 4]);
+        } else if (ev && ev.prediction_band) {
+          const mn = ev.prediction_band.min, mx = ev.prediction_band.max;
+          drawWireBox(cvCtx, [mn[0] * 0.6 - 0.5, 0, mn[2] * 0.6 - 0.5], [mx[0] * 0.6 + 0.5, 1.8, mx[2] * 0.6 + 0.5], w, h, 'rgba(6,182,212,0.75)', null);
+        }
+
+        // CoherenceSyncChain filaments & asymmetric agents
+        const chain = cvState && cvState.coherence_sync_chain ? (cvState.coherence_sync_chain.chain || []) : [];
+        const l3 = chain.find((n) => n.layer === 'L3') || { roles: [] };
+        const roles = l3.roles || [];
+        const anchorP = proj3D(0, 1.2, 0, w, h);
+        const s0 = ev && ev.boundary_type === 'echo_shadow';
+
+        // Phase filaments connecting L2 sync anchor -> L3/L4 agents
+        roles.forEach((ag) => {
+          const pos = AGENT_BASE_POS[ag.id] || [0, 0, 0];
+          const pa = proj3D(pos[0], 0.9, pos[2], w, h);
+          const pg = proj3D(pos[0], 0.0, pos[2], w, h);
+          if (!pa || !pg) return;
+          const alert = Number(ag.alertness || 0);
+          if (anchorP) {
+            const grad = cvCtx.createLinearGradient(anchorP.x, anchorP.y, pa.x, pa.y);
+            grad.addColorStop(0, s0 ? 'rgba(245,158,11,0.65)' : 'rgba(6,182,212,0.65)');
+            grad.addColorStop(1, alert > 0.6 ? 'rgba(244,63,94,0.85)' : 'rgba(167,139,250,0.75)');
+            cvCtx.strokeStyle = grad;
+            cvCtx.lineWidth = 1.0 + alert * 1.8;
+            cvCtx.beginPath();
+            cvCtx.moveTo(anchorP.x, anchorP.y);
+            cvCtx.lineTo(pa.x, pa.y);
+            cvCtx.stroke();
+          }
+          // Vertical stem + head node + skepticism ring
+          cvCtx.strokeStyle = 'rgba(148,163,184,0.6)';
+          cvCtx.lineWidth = 1.2;
+          cvCtx.beginPath(); cvCtx.moveTo(pg.x, pg.y); cvCtx.lineTo(pa.x, pa.y); cvCtx.stroke();
+          const col = ag.reference_frame === 'defensive_functional' ? (alert > 0.6 ? '#F43F5E' : '#F59E0B') : (ag.role === 'doyun' ? '#10B981' : '#06B6D4');
+          cvCtx.fillStyle = col;
+          cvCtx.beginPath(); cvCtx.arc(pa.x, pa.y, 4 + alert * 4.5, 0, Math.PI * 2); cvCtx.fill();
+          cvCtx.strokeStyle = ag.penetration_mode === 'attenuated_residual_only' ? '#A78BFA' : 'rgba(241,245,249,0.5)';
+          cvCtx.lineWidth = 1.2;
+          cvCtx.beginPath(); cvCtx.arc(pa.x, pa.y, 8 + Number(ag.skepticism || 0) * 6, 0, Math.PI * 2); cvCtx.stroke();
+          cvCtx.fillStyle = '#E2E8F0';
+          cvCtx.font = '10.5px IBM Plex Mono, monospace';
+          cvCtx.fillText(`${ag.role} (${alert.toFixed(2)})`, pa.x + 11, pa.y + 3);
+        });
+
+        // HUD corner label
+        cvCtx.fillStyle = '#94A3B8';
+        cvCtx.font = '11px IBM Plex Mono, monospace';
+        cvCtx.fillText(`L2=${ev ? ev.boundary_type : 'idle'} | breath=${breathPhase} (${breathRate.toFixed(2)}Hz) | r=${radius.toFixed(2)}m | sync_anchor=L2`, 10, 18);
+
+        // S0 MuJoCo barriers & real rigid-body trajectory (when mode === 'mujoco_s0')
+        const mj = cvState && cvState.s0_mujoco ? cvState.s0_mujoco : null;
+        if (mj) {
+          const p = mj.static_pillar, g = mj.glass_partition;
+          drawWireBox(cvCtx, [p.pos[0]-p.half[0], 0, p.pos[1]-p.half[1]], [p.pos[0]+p.half[0], p.half[2]*2, p.pos[1]+p.half[1]], w, h, 'rgba(148,163,184,0.9)', null);
+          drawWireBox(cvCtx, [g.pos[0]-g.half[0], 0, g.pos[1]-g.half[1]], [g.pos[0]+g.half[0], g.half[2]*2, g.pos[1]+g.half[1]], w, h, 'rgba(6,182,212,0.85)', [4, 4]);
+          const pts = mj.samples || [];
+          cvCtx.strokeStyle = '#F59E0B';
+          cvCtx.lineWidth = 1.8;
+          cvCtx.beginPath();
+          pts.forEach((s, idx) => {
+            const pp = proj3D(s.x, s.z, s.y, w, h);
+            if (!pp) return;
+            if (idx === 0) cvCtx.moveTo(pp.x, pp.y); else cvCtx.lineTo(pp.x, pp.y);
+          });
+          cvCtx.stroke();
+          pts.forEach((s) => {
+            if (s.hit !== 'clear' || s.impulse) {
+              const pp = proj3D(s.x, s.z, s.y, w, h);
+              if (!pp) return;
+              cvCtx.fillStyle = s.impulse ? '#F43F5E' : (s.hit === 'echo_shadow' ? '#06B6D4' : '#F59E0B');
+              cvCtx.beginPath(); cvCtx.arc(pp.x, pp.y, s.impulse ? 4.2 : 2.6, 0, Math.PI * 2); cvCtx.fill();
+            }
+          });
+        }
+        requestAnimationFrame(drawContainmentScene);
+      }
+      if (cvCanvas) {
+        cvCanvas.addEventListener('pointerdown', (e) => { cvCam.drag = true; cvCam.lx = e.clientX; cvCam.ly = e.clientY; cvCanvas.style.cursor = 'grabbing'; });
+        window.addEventListener('pointerup', () => { cvCam.drag = false; if (cvCanvas) cvCanvas.style.cursor = 'grab'; });
+        window.addEventListener('pointermove', (e) => {
+          if (!cvCam.drag) return;
+          cvCam.yaw += (e.clientX - cvCam.lx) * 0.008;
+          cvCam.pitch = Math.max(0.12, Math.min(1.25, cvCam.pitch + (e.clientY - cvCam.ly) * 0.008));
+          cvCam.lx = e.clientX; cvCam.ly = e.clientY;
+        });
+        cvCanvas.addEventListener('wheel', (e) => {
+          e.preventDefault();
+          cvCam.dist = Math.max(9.0, Math.min(34.0, cvCam.dist + e.deltaY * 0.015));
+        }, { passive: false });
+        drawContainmentScene();
+      }
+
+      function renderContainmentWitness(out) {
+        const box = document.getElementById('containmentWitnessBox');
+        const badge = document.getElementById('containmentBadge');
+        if (!box) return;
+        const sc = out.coherence_sync_chain || {};
+        const chain = sc.chain || [];
+        const l0 = (chain.find((n) => n.layer === 'L0') || {}).state || {};
+        const l1 = (chain.find((n) => n.layer === 'L1') || {}).state || {};
+        const l2 = out.last_l2_event || {};
+        const l3 = chain.find((n) => n.layer === 'L3') || {};
+        const l4 = chain.find((n) => n.layer === 'L4') || {};
+        const ur = ((l2.scale_contract || {}).scale_unit_ratio) || {};
+        const par = out.last_social_parallax || {};
+        const ok = Boolean(sc.contract_ok);
+        if (badge) {
+          badge.textContent = ok ? `contract_ok · shadow ${out.shadow_events ?? 0} · resync ${out.resync_events ?? 0}` : `VIOLATION: ${(sc.contract_violations || []).join(',')}`;
+          badge.className = 'badge ' + (ok ? 'growth' : 'variable');
+        }
+        const roleRows = (l3.roles || []).map((r) => `<div>• <strong>${r.role}</strong> [${r.reference_frame}] alert=${r.alertness} · skep=${r.skepticism} · rings=${r.growth_rings} · <code>${r.penetration_mode}</code></div>`).join('');
+        box.innerHTML = [
+          `<div class="trace-item"><div class="trace-top"><strong>L0/L1 하드웨어·델타 로거</strong><span class="badge">${l0.gpu || '-'}</span></div>` +
+          `<div class="kv">VRAM 여유 <strong>${l0.free_mib ?? '-'}/${l0.total_mib ?? '-'} MiB</strong> · 소요 <strong>${l1.elapsed_ms ?? '-'} ms</strong> · 델타 기록 <strong>${(l1.delta_logger || {}).events_logged ?? '-'}/${(l1.delta_logger || {}).frames_seen ?? '-'}</strong> (억제 ${(l1.delta_logger || {}).steady_frames_suppressed ?? '-'})</div></div>`,
+          `<div class="trace-item"><div class="trace-top"><strong>L2 스케일 단위 축 · 호흡 · 음영 경계 (동기화 기준점)</strong><span class="badge">${l2.boundary_type || '-'}</span></div>` +
+          `<div class="kv">dt=${ur.dt_s ?? '-'}s · r=${ur.spatial_m ?? '-'}m · stride=${ur.frame_stride ?? '-'} (${ur.frame_rate_hz ?? '-'}Hz) · ${(Number(ur.bytes_per_s || 0) / 1e6).toFixed(2)}MB/s · 잔차=${l2.observed_residual ?? '-'} · 미관측 위상 보존=${String(l2.unobserved_phase_kept)}</div></div>`,
+          `<div class="trace-item"><div class="trace-top"><strong>L3/L4 비대칭 개체 · 에코 챔버 감쇠</strong><span class="badge">asymmetry=${l4.asymmetry_spread ?? '-'} · damping=${par.anchor_damping_applied ?? '-'}</span></div>${roleRows}</div>`,
+        ].join('');
+      }
+
+      document.getElementById('btnRunMujocoS0')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnRunMujocoS0');
+        if (b) b.disabled = true;
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'mujoco_s0', duration_s: 3.2, force_n: 480 }),
+          });
+          const data = await resp.json();
+          if (data && data.result) {
+            cvState = data.result;
+            renderContainmentWitness(data.result);
+            const box = document.getElementById('containmentWitnessBox');
+            if (box && data.result.s0_mujoco) {
+              const r = data.result;
+              const reexp = (r.reexposure_events || []).map((e) => `${e.from_boundary}@${e.sim_t_s}s→잔차${e.reexposure_residual}`).join(', ') || '없음';
+              box.insertAdjacentHTML('afterbegin',
+                `<div class="trace-item"><div class="trace-top"><strong>S0 MuJoCo ${r.mujoco_version} 실물리 (Exp A/B/C)</strong><span class="badge growth">${r.ticks_simulated}틱 · ${r.elapsed_ms}ms</span></div>` +
+                `<div class="kv">정적 폐색=${r.static_occ_ticks}틱 · 유리 음영=${r.glass_shadow_ticks}틱 · 외력 ${r.force_n}N (0.1s) → 최대 기울기 <strong>${r.max_tilt_deg}°</strong> / 최대 GRF <strong>${r.max_grf_n}N</strong></div>` +
+                `<div class="kv">재노출 잔차: <strong>${reexp}</strong></div></div>`
+              );
+            }
+          }
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+
+      document.getElementById('btnRunContainment')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnRunContainment');
+        const sel = document.getElementById('containmentVideoSel');
+        const dec = document.getElementById('containmentDecoy');
+        if (b) b.disabled = true;
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              mode: 'containment',
+              max_frames: 48,
+              decoy_trials: Number(dec ? dec.value : 0),
+              video_path: sel ? sel.value : undefined,
+            }),
+          });
+          const data = await resp.json();
+          if (data && data.result) {
+            cvState = data.result;
+            renderContainmentWitness(data.result);
+          }
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
     })();
   </script>
 </body>

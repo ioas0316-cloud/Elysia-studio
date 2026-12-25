@@ -419,10 +419,11 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
                         "VALUES (?,2,'learned_sensory_proto',?,?,'M1_Sensory_Organ',2,?,?,0,1,?,0.0)",
                         (daughter_id, json.dumps(daughter_obj, ensure_ascii=False), now, self.COMP_CORTEX, self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED, now),
                     )
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,'cell_mitosis_daughter',0.9,1,?,'structural_coupling','T2_mid',0.0,1,?,?,0,'cell_lifecycle')",
-                        (cid, daughter_id, now, self.COMP_CORTEX, self.COMP_CORTEX),
+                    self.upsert_typed_synapse_edge(
+                        conn, cid, daughter_id, "cell_mitosis_daughter", 0.9,
+                        last_fired_at=now, channel_type="structural_coupling", timescale_band="T2_mid",
+                        src_compartment=self.COMP_CORTEX, dst_compartment=self.COMP_CORTEX, crosses_bbb=0,
+                        source_db="cell_lifecycle", basis_method="cell_lifecycle.mitosis.v1", increment_fire=False,
                     )
                     # Rewire negative-half member regions to daughter cell
                     for ni in neg_idx:
@@ -468,6 +469,8 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
 
         coch_place = None
         coch_coupled = False
+        coch_basilar_12: List[float] = []
+        coch_envelope = None
         if video_path:
             vp = Path(video_path)
             if not vp.is_absolute():
@@ -487,7 +490,11 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
                             c_res = _WBL().ear_cochlea_observe(tmp_wav, center_sec=0.5)
                             if isinstance(c_res, dict):
                                 coch_place = c_res.get("cochlea_place_self_definition") or c_res.get("place_def")
-                                coch_coupled = bool(coch_place)
+                                coch_envelope = c_res.get("envelope_self_definition") or c_res.get("envelope")
+                                b_raw = c_res.get("basilar_12_band_energy") or c_res.get("basilar_12") or []
+                                if isinstance(b_raw, (list, tuple)):
+                                    coch_basilar_12 = [round(float(x), 4) for x in b_raw[:12]]
+                                coch_coupled = bool(coch_place or coch_basilar_12)
                 except Exception:
                     pass
         pkt = {
@@ -500,6 +507,8 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
             },
             "auditory_organ": {
                 "cochlea_place_desc": coch_place,
+                "envelope": coch_envelope,
+                "basilar_12": coch_basilar_12,
                 "coupled": coch_coupled,
             },
         }
@@ -697,6 +706,26 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
             if isinstance(v, dict) and v.get("active_mechanism")
         )
 
+        aud_b12 = list(aud_sig.get("basilar_12") or [])
+        if not aud_b12 and isinstance(coch, dict) and isinstance(coch.get("basilar_12"), (list, tuple)):
+            aud_b12 = [round(float(x), 4) for x in coch["basilar_12"][:12]]
+        req_foc = str((efferent_directive or {}).get("requested_focus") or "auto")
+        sensory_manifold = self.perceive_active_scale_containment(
+            frame_bgr_t0=fr0,
+            frame_bgr_t1=fr5,
+            source_stem=stem,
+            aud_basilar_12=aud_b12,
+            aud_coupled=bool(aud_sig.get("coupled")),
+            requested_focus=req_foc,
+        )
+        # Strip raw basilar float array from ascending nerve tract so central cortex receives relational structure, not float dumps
+        aud_sig_clean = {
+            "cochlea_place_desc": aud_sig.get("cochlea_place_desc"),
+            "envelope": aud_sig.get("envelope"),
+            "coupled": bool(aud_sig.get("coupled")),
+            "spectral_balance_relation": sensory_manifold["medium_and_sense_boundary"]["acoustic_structure"],
+        }
+
         ascending_signals = {
             "ocular_organ": {
                 "source_stem": stem,
@@ -706,9 +735,10 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
                 "surprise_regime": surprise_regime,
                 "adaptation_shift": adaptation_shift,
                 "active_proto_ids": _active_proto_ids,
-                "retina_region_count": len(parts_raw.get("regions") or []),
+                "attention_selected": sensory_manifold["attention_selection"]["selected_mode"],
             },
-            "auditory_organ": aud_sig,
+            "auditory_organ": aud_sig_clean,
+            "sensory_manifold": sensory_manifold,
             "cell_tissue": cell_tissue_regime,
             "semantic_organ": {
                 "coherence_regime": coherence_regime,
@@ -1174,21 +1204,26 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
                         (eid, json.dumps({"source": vp.name, "frame_idx": f_idx, "region": rtag, "depth_near_frac": round(d_near_frac, 4), "top_concepts": top_c[:3], "so512_surprise": so512_pred_surprise, "audio_place": audio_place_desc}, ensure_ascii=False), now, self.COMP_SENSORY, self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED, now),
                     )
                 for c_item in full_concepts[:3]:
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,'clip_full_grounded',?,1,?,'structural_coupling','T1_fast',0.0,1,?,?,1,'clip_multimodal')",
-                        (ep_id_full, c_item["wn_id"], max(0.2, min(1.0, c_item["cos"] * 2.5)), now, self.COMP_SENSORY, self.COMP_EXT_KB),
+                    self.upsert_typed_synapse_edge(
+                        conn, ep_id_full, c_item["wn_id"], "clip_full_grounded",
+                        max(0.2, min(1.0, c_item["cos"] * 2.5)),
+                        last_fired_at=now, channel_type="structural_coupling", timescale_band="T1_fast",
+                        src_compartment=self.COMP_SENSORY, dst_compartment=self.COMP_EXT_KB, crosses_bbb=1,
+                        source_db="clip_multimodal", basis_method="clip_multimodal.v1", increment_fire=False,
                     )
                 for c_item in foveal_concepts[:3]:
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,'clip_foveal_grounded',?,1,?,'structural_coupling','T1_fast',0.0,1,?,?,1,'clip_multimodal')",
-                        (ep_id_fov, c_item["wn_id"], max(0.2, min(1.0, c_item["cos"] * 2.5)), now, self.COMP_SENSORY, self.COMP_EXT_KB),
+                    self.upsert_typed_synapse_edge(
+                        conn, ep_id_fov, c_item["wn_id"], "clip_foveal_grounded",
+                        max(0.2, min(1.0, c_item["cos"] * 2.5)),
+                        last_fired_at=now, channel_type="structural_coupling", timescale_band="T1_fast",
+                        src_compartment=self.COMP_SENSORY, dst_compartment=self.COMP_EXT_KB, crosses_bbb=1,
+                        source_db="clip_multimodal", basis_method="clip_multimodal.v1", increment_fire=False,
                     )
-                conn.execute(
-                    "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                    "VALUES (?,?,'foveal_zoom_of',0.95,1,?,'fast_wired','T0_ms',0.0,1,?,?,0,'clip_multimodal')",
-                    (ep_id_full, ep_id_fov, now, self.COMP_SENSORY, self.COMP_SENSORY),
+                self.upsert_typed_synapse_edge(
+                    conn, ep_id_full, ep_id_fov, "foveal_zoom_of", 0.95,
+                    last_fired_at=now, channel_type="fast_wired", timescale_band="T0_ms",
+                    src_compartment=self.COMP_SENSORY, dst_compartment=self.COMP_SENSORY, crosses_bbb=0,
+                    source_db="clip_multimodal", basis_method="clip_multimodal.v1", increment_fire=False,
                 )
                 conn.commit()
             finally:
@@ -1777,17 +1812,19 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
                     "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
                     (bnode_id, json.dumps(boundary_record, ensure_ascii=False), now, self.COMP_CORTEX, self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED, now),
                 )
-                conn.execute(
-                    "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                    "VALUES (?,?,'boundary_maps_concept',0.95,1,?,'structural_coupling','T2_mid',0.0,1,?,?,1,'boundary_probe')",
-                    (bnode_id, anchor_id, now, self.COMP_CORTEX, self.COMP_EXT_KB),
+                self.upsert_typed_synapse_edge(
+                    conn, bnode_id, anchor_id, "boundary_maps_concept", 0.95,
+                    last_fired_at=now, channel_type="structural_coupling", timescale_band="T2_mid",
+                    src_compartment=self.COMP_CORTEX, dst_compartment=self.COMP_EXT_KB, crosses_bbb=1,
+                    source_db="boundary_probe", basis_method="boundary_probe.v1", increment_fire=False,
                 )
                 ep_full = f"mm_clip:{unique_stem}:f{f_idx}:full"
                 if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (ep_full,)).fetchone():
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,'boundary_probed_from',0.95,1,?,'structural_coupling','T2_mid',0.0,1,?,?,1,'boundary_probe')",
-                        (bnode_id, ep_full, now, self.COMP_CORTEX, self.COMP_SENSORY),
+                    self.upsert_typed_synapse_edge(
+                        conn, bnode_id, ep_full, "boundary_probed_from", 0.95,
+                        last_fired_at=now, channel_type="structural_coupling", timescale_band="T2_mid",
+                        src_compartment=self.COMP_CORTEX, dst_compartment=self.COMP_SENSORY, crosses_bbb=1,
+                        source_db="boundary_probe", basis_method="boundary_probe.v1", increment_fire=False,
                     )
                 conn.commit()
             finally:
@@ -1999,10 +2036,11 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
                     )
 
                 def _put_e(s: str, d: str, rel: str, w: float, sc: int, dc: int) -> None:
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,?,?,1,?,'structural_coupling','T3_long',0.0,1,?,?,?,'structural_unit_v1')",
-                        (s, d, rel, w, now, sc, dc, 1 if sc != dc else 0),
+                    self.upsert_typed_synapse_edge(
+                        conn, s, d, rel, w,
+                        last_fired_at=now, channel_type="structural_coupling", timescale_band="T3_long",
+                        src_compartment=sc, dst_compartment=dc,
+                        source_db="structural_unit_v1", basis_method="structural_unit.v1", increment_fire=False,
                     )
 
                 for uid, u in units.items():
@@ -2255,10 +2293,11 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
                 for m in ext_iso_matches[:12]:
                     su_e = f"su:external:{m['external']}"
                     su_i = f"su:internal:{m['nearest_internal']}"
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,'log_gen_isomorphic_to',?,1,?,'structural_coupling','T3_long',0.0,1,?,?,1,'structural_diff_v1')",
-                        (su_e, su_i, m["idf_domain_gen_cos"], now, self.COMP_EXT_KB, self.COMP_CORTEX),
+                    self.upsert_typed_synapse_edge(
+                        conn, su_e, su_i, "log_gen_isomorphic_to", m["idf_domain_gen_cos"],
+                        last_fired_at=now, channel_type="structural_coupling", timescale_band="T3_long",
+                        src_compartment=self.COMP_EXT_KB, dst_compartment=self.COMP_CORTEX, crosses_bbb=1,
+                        source_db="structural_diff_v1", basis_method="structural_diff.v1", increment_fire=False,
                     )
                 conn.commit()
         finally:
@@ -2353,15 +2392,23 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
         pol = 1 if signed_mean >= 0.0 else -1
         w_new = round(max(0.05, min(1.0, abs(signed_mean))), 4)
         dt_r = round(max(0.0, float(world_delta_t_ms)), 2)
+        rv_u, dp_u, inv_u, res_u, bas_u = self._classify_edge_relation_meta(
+            str(rel), str(channel_type), False, False, int(src_comp), int(dst_comp),
+            basis_method="bidirectional_plastic_update.v1",
+        )
         conn.execute(
-            "INSERT INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "INSERT INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(src_id, dst_id) DO UPDATE SET "
             "rel=excluded.rel, weight=excluded.weight, fire_count=excluded.fire_count, "
             "last_fired_at=excluded.last_fired_at, delta_t_ms=excluded.delta_t_ms, "
             "polarity=excluded.polarity, channel_type=excluded.channel_type, "
-            "timescale_band=excluded.timescale_band, source_db=excluded.source_db",
-            (src_id, dst_id, rel, w_new, fc_new, now, channel_type, timescale_band, dt_r, pol, src_comp, dst_comp, 1 if src_comp != dst_comp else 0, source_db),
+            "timescale_band=excluded.timescale_band, source_db=excluded.source_db, "
+            "reversibility=excluded.reversibility, dependency_kind=excluded.dependency_kind, "
+            "preserved_invariant_json=excluded.preserved_invariant_json, "
+            "residual_left_json=excluded.residual_left_json, "
+            "basis_protocol_json=excluded.basis_protocol_json",
+            (src_id, dst_id, rel, w_new, fc_new, now, channel_type, timescale_band, dt_r, pol, src_comp, dst_comp, 1 if src_comp != dst_comp else 0, source_db, rv_u, dp_u, inv_u, res_u, bas_u),
         )
         return {"src": src_id, "dst": dst_id, "rel": rel, "signed_ev": round(ev, 4), "w_prev": round(w_prev, 4), "w_new": w_new, "polarity": pol, "world_delta_t_ms": dt_r, "fire_count": fc_new}
 
@@ -2763,10 +2810,12 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
 
                 def _put_he(s: str, d: str, rel: str, w: float, pol: int, sc: int, dc: int, ctype: str = "fast_wired") -> None:
                     nonlocal edge_cnt, inhib_cnt
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,?,?,1,?,?,'T1_fast',?,?,?,?,?,'hangul_multimodal_lattice')",
-                        (s, d, rel, round(max(0.05, min(2.0, float(w))), 4), now_ts, ctype, max(0.1, dt_ms / 40.0), pol, sc, dc, 1 if sc != dc else 0),
+                    self.upsert_typed_synapse_edge(
+                        conn, s, d, rel, round(max(0.05, min(2.0, float(w))), 4),
+                        last_fired_at=now_ts, channel_type=ctype, timescale_band="T1_fast",
+                        delta_t_ms=max(0.1, dt_ms / 40.0), polarity=pol,
+                        src_compartment=sc, dst_compartment=dc,
+                        source_db="hangul_multimodal_lattice", basis_method="hangul_multimodal_lattice.v1", increment_fire=False,
                     )
                     edge_cnt += 1
                     if pol == -1:
@@ -3596,15 +3645,17 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
                     )
                     vid = f"자형시각:{ch_s}"
                     if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (vid,)).fetchone():
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,'glyph_generated_by_trace',0.95,1,?,'structural_coupling','T1_fast',0.0,1,?,?,0,'generative_trace')",
-                            (vid, tid, now_ts, self.COMP_SENSORY, self.COMP_SENSORY),
+                        self.upsert_typed_synapse_edge(
+                            conn, vid, tid, "glyph_generated_by_trace", 0.95,
+                            last_fired_at=now_ts, channel_type="structural_coupling", timescale_band="T1_fast",
+                            src_compartment=self.COMP_SENSORY, dst_compartment=self.COMP_SENSORY, crosses_bbb=0,
+                            source_db="generative_trace", basis_method="generative_trace.v1", increment_fire=False,
                         )
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,'trace_projects_to_glyph',0.95,1,?,'structural_coupling','T1_fast',0.0,1,?,?,0,'generative_trace')",
-                            (tid, vid, now_ts, self.COMP_SENSORY, self.COMP_SENSORY),
+                        self.upsert_typed_synapse_edge(
+                            conn, tid, vid, "trace_projects_to_glyph", 0.95,
+                            last_fired_at=now_ts, channel_type="structural_coupling", timescale_band="T1_fast",
+                            src_compartment=self.COMP_SENSORY, dst_compartment=self.COMP_SENSORY, crosses_bbb=0,
+                            source_db="generative_trace", basis_method="generative_trace.v1", increment_fire=False,
                         )
                 for cd in cross_domain:
                     cid = f"교차궤적공명:{cd['source']}"
@@ -3616,10 +3667,12 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
                     )
                     tgt = f"생성궤적:{cd['resonates_with_hangul_trace']}"
                     if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (tgt,)).fetchone():
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,'resonates_by_relative_turning',?,1,?,'fast_wired','T1_fast',0.0,1,?,?,1,'generative_trace')",
-                            (cid, tgt, round(max(0.05, min(1.0, float(cd["resonance_cos"]))), 4), now_ts, self.COMP_CORTEX, self.COMP_SENSORY),
+                        self.upsert_typed_synapse_edge(
+                            conn, cid, tgt, "resonates_by_relative_turning",
+                            round(max(0.05, min(1.0, float(cd["resonance_cos"]))), 4),
+                            last_fired_at=now_ts, channel_type="fast_wired", timescale_band="T1_fast",
+                            src_compartment=self.COMP_CORTEX, dst_compartment=self.COMP_SENSORY, crosses_bbb=1,
+                            source_db="generative_trace", basis_method="generative_trace.v1", increment_fire=False,
                         )
                 conn.commit()
             finally:
@@ -3882,17 +3935,22 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
                         (nid, json.dumps(pf, ensure_ascii=False), now_ts, self.COMP_CORTEX, bflags, now_ts),
                     )
                     if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id='프로토콜계층:L0_NAND'").fetchone():
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,'프로토콜계층:L0_NAND','decomposes_via_bit_base_layer',?,1,?,'structural_coupling','T3_long',0.0,1,?,?,0,'base_sequence_audit')",
-                            (nid, round(max(0.05, min(1.0, pf["self_compression_ratio"] / 3.0)), 4), now_ts, self.COMP_CORTEX, self.COMP_LONG_TERM_INV),
+                        self.upsert_typed_synapse_edge(
+                            conn, nid, "프로토콜계층:L0_NAND", "decomposes_via_bit_base_layer",
+                            round(max(0.05, min(1.0, pf["self_compression_ratio"] / 3.0)), 4),
+                            last_fired_at=now_ts, channel_type="structural_coupling", timescale_band="T3_long",
+                            src_compartment=self.COMP_CORTEX, dst_compartment=self.COMP_LONG_TERM_INV, crosses_bbb=0,
+                            source_db="base_sequence_audit", basis_method="base_sequence_audit.v1", increment_fire=False,
                         )
                 for bc in best_cross:
                     if bc["cross_ratio"] > 1.05:
-                        conn.execute(
-                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                            "VALUES (?,?,'codon_grammar_transfers_to',?,1,?,'structural_coupling','T2_mid',0.0,1,?,?,0,'base_sequence_audit')",
-                            (f"염기서열프로파일:{bc['grammar_from']}", f"염기서열프로파일:{bc['best_unseen_target']}", round(max(0.05, min(1.0, (bc["cross_ratio"] - 1.0) / 2.0)), 4), now_ts, self.COMP_CORTEX, self.COMP_CORTEX),
+                        self.upsert_typed_synapse_edge(
+                            conn, f"염기서열프로파일:{bc['grammar_from']}", f"염기서열프로파일:{bc['best_unseen_target']}",
+                            "codon_grammar_transfers_to",
+                            round(max(0.05, min(1.0, (bc["cross_ratio"] - 1.0) / 2.0)), 4),
+                            last_fired_at=now_ts, channel_type="structural_coupling", timescale_band="T2_mid",
+                            src_compartment=self.COMP_CORTEX, dst_compartment=self.COMP_CORTEX, crosses_bbb=0,
+                            source_db="base_sequence_audit", basis_method="base_sequence_audit.v1", increment_fire=False,
                         )
                 conn.commit()
             finally:
@@ -4054,10 +4112,11 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
             uniq_edges = list({(s, d): (s, d, r, sc, dc) for s, d, r, sc, dc in edges_to_write}.values())
             if persist_to_db:
                 for s, d, r, sc, dc in uniq_edges:
-                    conn.execute(
-                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db) "
-                        "VALUES (?,?,?,0.9,1,?,'structural_coupling','T3_long',0.0,1,?,?,?,'cvo_open_kb_hierarchy')",
-                        (s, d, r, now_ts, sc, dc, 1 if sc != dc else 0),
+                    self.upsert_typed_synapse_edge(
+                        conn, s, d, r, 0.9,
+                        last_fired_at=now_ts, channel_type="structural_coupling", timescale_band="T3_long",
+                        src_compartment=sc, dst_compartment=dc,
+                        source_db="cvo_open_kb_hierarchy", basis_method="cvo_open_kb_hierarchy.v1", increment_fire=False,
                     )
                 if missing_from_kb:
                     bkey = "kb_ignorance_gap::cvo_lookup"
@@ -4669,3 +4728,788 @@ class OrganNervousSystemMixin(EpistemicBoundaryMixin):
             finally:
                 conn.close()
         return asang_packet
+
+    # =========================================================================
+    # GENERATIVE SCALE BASIS & ACTIVE FOVEAL ATTENTION / SEQUENTIAL READING
+    #   bit/byte/stride -> point -> line(horizontal/vertical/diagonal) ->
+    #   angle/ring -> depth/camera/FOV -> monitor/resolution/pixel ->
+    #   customization skeleton modulation -> face / body kinematics / sequential text reading
+    # =========================================================================
+
+    def _get_structural_glyph_atlas(self) -> Dict[str, Any]:
+        """Builds & caches scale-normalized stroke-geometry prototypes from system Korean/Latin font."""
+        cache = getattr(self, "_glyph_struct_atlas_cache", None)
+        if cache is not None:
+            return cache
+        import cv2 as _cv
+        from PIL import Image, ImageDraw, ImageFont
+
+        font_p = Path(r"C:\Windows\Fonts\malgun.ttf")
+        if not font_p.exists():
+            self._glyph_struct_atlas_cache = {"ready": False, "protos_small": {}, "protos_med": {}}
+            return self._glyph_struct_atlas_cache
+
+        ascii_chars = list("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-=*/():._")
+        ko_common = list(
+            "가나다라마바사아자차카타파하거너더러머버서어저처커터퍼허고노도로모보소오조초코토포호"
+            "구누두루무부수우주추쿠투푸후그느드르므브스으즈츠크트프흐기니디리미비시이지치키티피히"
+            "엘리시아스케일로터계층구조단위시간공간얼굴몸움직임문자코드데이터함수뷰어실행관측경계"
+            "점선수평수직대각선링각도깊이카메라시야각모니터픽셀해상도산술공식단어문장문맥로직프로그램"
+            "인물물리광장신뢰대화음영폐색반향호흡나이테통합검증상태정상연결관계변화원리목적의도"
+        )
+        charset = list(dict.fromkeys(ascii_chars + ko_common))
+
+        def _feat(bw_img: np.ndarray) -> Tuple[np.ndarray, Dict[str, str]]:
+            ys, xs = np.where(bw_img > 0)
+            if len(xs) < 3:
+                return np.zeros(42, dtype=np.float32), {"stroke_dominant": "empty", "ring_topology": "open_no_ring"}
+            sub = bw_img[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+            h, w = sub.shape
+            aspect = float(np.clip(w / max(1.0, float(h)), 0.15, 2.4)) / 2.4
+            side = max(h, w, 1)
+            canv = np.zeros((24, 24), dtype=np.float32)
+            nh = max(2, int(round(20.0 * h / side)))
+            nw = max(2, int(round(20.0 * w / side)))
+            rsz = _cv.resize(sub, (nw, nh), interpolation=_cv.INTER_AREA).astype(np.float32) / 255.0
+            y0, x0 = (24 - nh) // 2, (24 - nw) // 2
+            canv[y0:y0 + nh, x0:x0 + nw] = rsz
+
+            gx = _cv.Sobel(canv, _cv.CV_32F, 1, 0, ksize=3)
+            gy = _cv.Sobel(canv, _cv.CV_32F, 0, 1, ksize=3)
+            horiz_e = float(np.mean(np.abs(gy)))
+            vert_e = float(np.mean(np.abs(gx)))
+            diag_pos = float(np.mean(np.abs(gx + gy) * 0.707))
+            diag_neg = float(np.mean(np.abs(gx - gy) * 0.707))
+            diag_e = 0.5 * (diag_pos + diag_neg)
+            tot_e = horiz_e + vert_e + diag_e + 1e-6
+
+            bw24 = (canv > 0.35).astype(np.uint8) * 255
+            _, hier = _cv.findContours(bw24, _cv.RETR_CCOMP, _cv.CHAIN_APPROX_SIMPLE)
+            holes = 0
+            if hier is not None:
+                for h_i in hier[0]:
+                    if h_i[3] != -1:
+                        holes += 1
+            # Upper vs lower, left vs right balance (captures Hangul 초성/중성/종성 slot layout!)
+            up_mass = float(canv[:12, :].sum())
+            dn_mass = float(canv[12:, :].sum())
+            lf_mass = float(canv[:, :12].sum())
+            rt_mass = float(canv[:, 12:].sum())
+            tot_m = up_mass + dn_mass + 1e-6
+
+            grid6 = _cv.resize(canv, (6, 6), interpolation=_cv.INTER_AREA).reshape(-1)
+            meta = np.array([
+                aspect,
+                horiz_e / tot_e,
+                vert_e / tot_e,
+                diag_e / tot_e,
+                min(holes, 3) / 3.0,
+                (up_mass - dn_mass) / tot_m,
+            ], dtype=np.float32)
+            vec = np.concatenate([grid6, meta * 1.45]).astype(np.float32)
+            n = float(np.linalg.norm(vec))
+            vec_u = vec / n if n > 1e-6 else vec
+
+            if horiz_e > vert_e * 1.25 and horiz_e > diag_e * 1.15:
+                dom = "horizontal_dominant(ㅡ)"
+            elif vert_e > horiz_e * 1.25 and vert_e > diag_e * 1.15:
+                dom = "vertical_dominant(ㅣ)"
+            elif diag_e > max(horiz_e, vert_e) * 1.05:
+                dom = "diagonal_angled(ㅅ/대각)"
+            else:
+                dom = "orthogonal_balanced(ㄱ/ㅁ/복합)"
+            ring_rel = "dual_closed_ring(8/ㅎㅎ)" if holes >= 2 else ("single_closed_ring(ㅇ/0/ㅁ)" if holes == 1 else "open_stroke_tree")
+            slot_layout = (
+                "left_right_paired" if abs(lf_mass - rt_mass) / tot_m < 0.22 and aspect > 0.36
+                else ("top_heavy_headed" if up_mass > dn_mass * 1.25 else "vertical_stem_or_bottom_supported")
+            )
+            return vec_u, {"stroke_dominant": dom, "ring_topology": ring_rel, "slot_layout": slot_layout}
+
+        protos_small: Dict[str, Tuple[np.ndarray, Dict[str, str]]] = {}
+        protos_med: Dict[str, Tuple[np.ndarray, Dict[str, str]]] = {}
+        f_sm = ImageFont.truetype(str(font_p), 15)
+        f_md = ImageFont.truetype(str(font_p), 26)
+        for ch in charset:
+            for sz, fnt, dst in ((32, f_sm, protos_small), (48, f_md, protos_med)):
+                im = Image.new("L", (sz, sz), 0)
+                dr = ImageDraw.Draw(im)
+                dr.text((4, 3), ch, fill=255, font=fnt)
+                dst[ch] = _feat((np.asarray(im) > 85).astype(np.uint8) * 255)
+
+        self._glyph_struct_atlas_cache = {
+            "ready": True,
+            "feat_fn": _feat,
+            "protos_small": protos_small,
+            "protos_med": protos_med,
+        }
+        return self._glyph_struct_atlas_cache
+
+    def perceive_active_scale_containment(
+        self,
+        frame_bgr_t0: Optional[np.ndarray],
+        frame_bgr_t1: Optional[np.ndarray] = None,
+        source_stem: str = "live_frame",
+        aud_basilar_12: Optional[List[float]] = None,
+        aud_coupled: bool = False,
+        requested_focus: str = "auto",
+    ) -> Dict[str, Any]:
+        """
+        Replaces flat 3x3 grid & scalar max_delta dumps with ONE unbroken Scale-Containment &
+        Active Attention-Selection-Foveation structure (ZERO raw float leaks in output!):
+          1) Memory-to-Screen Scale Chain: bit -> byte -> row_stride(horizontal) x rows(vertical) -> resolution
+          2) Static Reference Partition vs Dynamic Regions: detects multi-panel dividers vs unified room
+          3) Active Attention Selection & 1:1 Foveal Zoom:
+             - Face customization skeleton proportions (bilateral eyes + mouth inside face inside body)
+             - Articulated body kinematics (whole-body translation vs limb-minus-torso relative motion + cross-panel sync)
+             - Sequential left-to-right text reading (paragraph -> horizontal line -> word gaps -> glyph stroke/ring contrast)
+        """
+        import cv2 as _cv
+
+        if frame_bgr_t0 is None or frame_bgr_t0.size == 0:
+            return {
+                "schema": "ActiveScaleContainmentPerception.v1",
+                "source_stem": source_stem,
+                "scale_containment_chain": ["no_frame_buffer"],
+                "medium_and_sense_boundary": {"visual_medium": "absent_phase", "acoustic_structure": "absent_phase"},
+                "static_layout_partition": {"partition_kind": "unobserved", "panel_count": 0},
+                "attention_selection": {"selected_mode": "waiting_for_signal", "why_selected": "empty_visual_buffer", "unfocused_peripheral_remaining": []},
+                "foveal_discernment": {},
+                "cross_entity_and_sense_relations": {"spatial_relation": "unobserved", "audio_visual_relation": "unobserved"},
+            }
+
+        bgr0 = frame_bgr_t0[:, :, :3] if frame_bgr_t0.ndim == 3 and frame_bgr_t0.shape[2] >= 3 else frame_bgr_t0
+        bgr1 = (
+            frame_bgr_t1[:, :, :3]
+            if (frame_bgr_t1 is not None and frame_bgr_t1.size > 0 and frame_bgr_t1.ndim == 3)
+            else bgr0
+        )
+        H, W = int(bgr0.shape[0]), int(bgr0.shape[1])
+        ch_n = int(bgr0.shape[2]) if bgr0.ndim == 3 else 1
+        g0 = _cv.cvtColor(bgr0, _cv.COLOR_BGR2GRAY) if ch_n >= 3 else bgr0
+        g1 = _cv.cvtColor(bgr1, _cv.COLOR_BGR2GRAY) if (bgr1.ndim == 3 and bgr1.shape[2] >= 3) else bgr1
+
+        # 1) Scale chain from bit -> byte -> horizontal stride -> vertical stack -> 2D resolution
+        aspect_relation = (
+            "ultra_wide_multi_viewport(가로>>세로)" if W >= H * 2.6
+            else ("landscape_horizontal_wide(가로>세로)" if W > H * 1.15
+                  else ("portrait_vertical_tall(세로>가로)" if H > W * 1.15 else "equilateral_balanced(가로≈세로)"))
+        )
+
+        # 2) Detect Static Reference Partitions (e.g. 3-panel split in 1920x360 or IDE split panes on 1920x1080)
+        diff_g = _cv.absdiff(g0, g1)
+        col_grad = np.abs(np.diff(g0.astype(np.float32), axis=1)).mean(axis=0)
+        col_static = (diff_g.mean(axis=0) < 2.0)
+        dividers_x: List[int] = []
+        # Check strong vertical boundary lines or exact multi-panel seams (e.g. 1/3, 2/3 or sharp vertical borders)
+        g_thr = float(np.percentile(col_grad, 98.5)) if col_grad.size > 10 else 999.0
+        for cand_x in range(int(W * 0.18), int(W * 0.82)):
+            if col_grad[cand_x] >= max(18.0, g_thr) and col_static[cand_x]:
+                if not dividers_x or (cand_x - dividers_x[-1]) >= int(W * 0.22):
+                    dividers_x.append(cand_x)
+        if not dividers_x and W >= H * 2.8:
+            # Check 3-panel periodic luminance/motion envelope symmetry ([0..W/3], [W/3..2W/3], [2W/3..W])
+            w3 = W // 3
+            if w3 > 32:
+                dividers_x = [w3, 2 * w3]
+        panel_bounds: List[Tuple[int, int]] = []
+        pts_x = [0] + dividers_x + [W]
+        for i in range(len(pts_x) - 1):
+            panel_bounds.append((pts_x[i], pts_x[i + 1]))
+        partition_kind = (
+            f"partitioned_{len(panel_bounds)}_vertical_panels(정적_분할_틀)"
+            if len(panel_bounds) >= 2 else "unified_single_continuous_space(단일_연속_공간)"
+        )
+
+        # 3) Acoustic medium boundary (distinguish missing audio stream vs active resonance regimes!)
+        b12 = list(aud_basilar_12 or [])
+        if not aud_coupled and not b12:
+            acoustic_rel = "medium_audio_track_absent(음향채널_결손위상)"
+        elif b12:
+            low_e = sum(b12[:4])
+            mid_e = sum(b12[4:8])
+            hi_e = sum(b12[8:12])
+            if max(low_e, mid_e, hi_e) < 0.15:
+                acoustic_rel = "active_stream_near_silence(정적_여백)"
+            elif mid_e >= low_e and mid_e >= hi_e:
+                acoustic_rel = "mid_formant_vocal_or_melodic_dominant(중역_성도·선율_우세)"
+            elif low_e >= mid_e and low_e >= hi_e:
+                acoustic_rel = "low_bass_rhythm_or_impact_dominant(저역_박자·진동_우세)"
+            else:
+                acoustic_rel = "high_harmonic_water_or_fricative_dominant(고역_마찰·물결_우세)"
+        else:
+            acoustic_rel = "coupled_qualitative_stream"
+
+        # 4) Peripheral Discovery across 3 natural target structures:
+        #    (A) Faces (1:1 Haar cascade), (B) Articulated moving bodies (optical flow clusters), (C) Text-line strips
+        casc_cache = getattr(self, "_haar_cascades_cache", None)
+        if casc_cache is None:
+            cdir = Path(_cv.data.haarcascades)
+            casc_cache = {
+                "face": _cv.CascadeClassifier(str(cdir / "haarcascade_frontalface_default.xml")),
+                "eye": _cv.CascadeClassifier(str(cdir / "haarcascade_eye.xml")),
+            }
+            self._haar_cascades_cache = casc_cache
+
+        raw_faces = casc_cache["face"].detectMultiScale(g0, scaleFactor=1.12, minNeighbors=5, minSize=(36, 36))
+        faces_list = sorted(
+            [(int(x), int(y), int(w), int(h)) for (x, y, w, h) in raw_faces],
+            key=lambda b: b[2] * b[3],
+            reverse=True,
+        )[:4]
+
+        # Downsampled dense optical flow for fast (<15ms) peripheral motion & body articulation
+        sw = min(320, W)
+        sh = max(48, int(round(H * (sw / float(W)))))
+        sg0 = _cv.resize(g0, (sw, sh), interpolation=_cv.INTER_AREA)
+        sg1 = _cv.resize(g1, (sw, sh), interpolation=_cv.INTER_AREA)
+        has_temporal_pair = not np.array_equal(sg0, sg1)
+        if has_temporal_pair:
+            flow = _cv.calcOpticalFlowFarneback(sg0, sg1, None, 0.5, 2, 11, 2, 5, 1.1, 0)
+            fmag = np.linalg.norm(flow, axis=2)
+        else:
+            flow = np.zeros((sh, sw, 2), dtype=np.float32)
+            fmag = np.zeros((sh, sw), dtype=np.float32)
+
+        # Horizontal text-line strip detection at native 1:1 pixel resolution
+        gx_abs = np.abs(_cv.Sobel(g0, _cv.CV_32F, 1, 0, ksize=3))
+        strip_blur = _cv.GaussianBlur(gx_abs, (23, 3), 0)
+        _, sbw = _cv.threshold(strip_blur.astype(np.uint8), 30, 255, _cv.THRESH_BINARY)
+        n_cc, _, cc_stats, _ = _cv.connectedComponentsWithStats(sbw, connectivity=8)
+        text_strips: List[Tuple[int, int, int, int]] = []
+        for idx_c in range(1, n_cc):
+            sx, sy, sw_c, sh_c, s_area = cc_stats[idx_c]
+            if 11 <= sh_c <= 38 and sw_c >= max(68, sh_c * 3.8) and s_area >= 220:
+                text_strips.append((int(sx), int(sy), int(sw_c), int(sh_c)))
+        text_strips.sort(key=lambda b: b[2], reverse=True)
+
+        # Moving body clusters per panel (or global connected flow silhouettes)
+        moving_bodies: List[Dict[str, Any]] = []
+        sx_scale = float(W) / float(sw)
+        sy_scale = float(H) / float(sh)
+        mot_thr = max(0.55, float(np.percentile(fmag, 82))) if has_temporal_pair else 999.0
+        for p_idx, (px0, px1) in enumerate(panel_bounds):
+            spx0, spx1 = max(0, int(px0 / sx_scale)), min(sw, int(px1 / sx_scale))
+            if spx1 - spx0 < 8:
+                continue
+            sub_mag = fmag[:, spx0:spx1]
+            bw_m = (sub_mag >= mot_thr).astype(np.uint8) * 255
+            if int((bw_m > 0).sum()) < 14:
+                continue
+            nm, _, mst, _ = _cv.connectedComponentsWithStats(bw_m, connectivity=8)
+            for mi in range(1, nm):
+                mx, my, mw_b, mh_b, m_area = mst[mi]
+                if m_area >= 18 and mh_b >= 6:
+                    bx0 = int((spx0 + mx) * sx_scale)
+                    by0 = int(my * sy_scale)
+                    bw0 = int(mw_b * sx_scale)
+                    bh0 = int(mh_b * sy_scale)
+                    moving_bodies.append({
+                        "panel_idx": p_idx,
+                        "bbox": (bx0, by0, bw0, bh0),
+                        "s_bbox": (spx0 + mx, my, mw_b, mh_b),
+                        "area": m_area,
+                    })
+        moving_bodies.sort(key=lambda d: d["area"], reverse=True)
+        moving_bodies = moving_bodies[:4]
+
+        # 5) Active Attention Target Selection (honors requested_focus or picks strongest structural target)
+        rf_low = requested_focus.lower()
+        available_modes: List[str] = []
+        if faces_list:
+            available_modes.append("face_skeleton_and_gaze")
+        if moving_bodies:
+            available_modes.append("body_articulation_and_motion")
+        if text_strips:
+            available_modes.append("sequential_character_reading")
+
+        if "read" in rf_low or "text" in rf_low or "문자" in rf_low or "글자" in rf_low:
+            selected_mode = "sequential_character_reading" if text_strips else (available_modes[0] if available_modes else "macro_layout_hold")
+            why_sel = "top_down_reading_focus_requested"
+        elif "face" in rf_low or "얼굴" in rf_low:
+            selected_mode = "face_skeleton_and_gaze" if faces_list else (available_modes[0] if available_modes else "macro_layout_hold")
+            why_sel = "top_down_face_focus_requested"
+        elif "body" in rf_low or "motion" in rf_low or "몸" in rf_low or "움직임" in rf_low:
+            selected_mode = "body_articulation_and_motion" if moving_bodies else (available_modes[0] if available_modes else "macro_layout_hold")
+            why_sel = "top_down_body_kinematics_requested"
+        else:
+            # Spontaneous salience arbitration:
+            #   - If faces + active dance/body motion co-occur -> couple face + body together!
+            #   - If UI/monitor/slide is static with rich text strips -> sequential character reading!
+            #   - If moving bodies without close face -> body articulation & cross-panel relation!
+            if faces_list and moving_bodies:
+                selected_mode = "coupled_face_and_body_kinematics"
+                why_sel = "co_occurring_human_face_and_articulated_body_motion"
+            elif faces_list:
+                selected_mode = "face_skeleton_and_gaze"
+                why_sel = "prominent_human_face_structure_in_camera_frustum"
+            elif moving_bodies and (not text_strips or len(moving_bodies) >= 2):
+                selected_mode = "body_articulation_and_motion"
+                why_sel = "coherent_articulated_motion_across_frame"
+            elif text_strips:
+                selected_mode = "sequential_character_reading"
+                why_sel = "structured_horizontal_character_lines_dominant"
+            else:
+                selected_mode = "macro_layout_hold"
+                why_sel = "static_ambient_field_without_focal_target"
+
+        unfocused = [m for m in available_modes if m not in selected_mode and not (selected_mode == "coupled_face_and_body_kinematics" and m in ("face_skeleton_and_gaze", "body_articulation_and_motion"))]
+
+        # 6) Foveal 1:1 Structural Discernment (NO raw floats leaked!)
+        foveal: Dict[str, Any] = {}
+
+        # (A) Face Customization Skeleton & Depth/FOV Frustum Relation
+        if faces_list and selected_mode in ("face_skeleton_and_gaze", "coupled_face_and_body_kinematics") or (faces_list and "face" in rf_low):
+            face_structures = []
+            for f_i, (fx, fy, fw, fh) in enumerate(faces_list[:2]):
+                fcrop = g0[max(0, fy):min(H, fy + fh), max(0, fx):min(W, fx + fw)]
+                eyes_raw = casc_cache["eye"].detectMultiScale(fcrop[:max(2, int(fh * 0.65)), :], 1.1, 3, minSize=(max(8, fw // 10), max(8, fh // 10)))
+                eyes = sorted([(int(ex), int(ey), int(ew), int(eh)) for (ex, ey, ew, eh) in eyes_raw], key=lambda e: e[0])[:2]
+                # Bilateral symmetry check (left half vs mirrored right half of 1:1 face crop)
+                mid_x = fcrop.shape[1] // 2
+                sym_rel = "bilateral_frontal_symmetric(좌우대칭_정면)"
+                if mid_x >= 8:
+                    lh = fcrop[:, :mid_x].astype(np.float32)
+                    rh = np.fliplr(fcrop[:, fcrop.shape[1] - mid_x:]).astype(np.float32)
+                    l0, r0 = lh - lh.mean(), rh - rh.mean()
+                    denom = float(np.linalg.norm(l0) * np.linalg.norm(r0))
+                    scorr = float(np.sum(l0 * r0) / denom) if denom > 1e-5 else 0.0
+                    if scorr < 0.35:
+                        sym_rel = "turned_three_quarter_or_profile(측면회전_비대칭)"
+                # Camera FOV / Depth projection scale tier (apparent height relative to screen height H)
+                h_ratio = float(fh) / float(max(1, H))
+                depth_tier = (
+                    "near_closeup_frustum(근접_클로즈업_큰축척)" if h_ratio >= 0.42
+                    else ("mid_portrait_frustum(중거리_상반신_중간축척)" if h_ratio >= 0.20 else "far_fullbody_frustum(원거리_전신_작은축척)")
+                )
+                eye_span_rel = "eyes_unoccluded_bilateral_pair(양안_수평배열_확인)" if len(eyes) == 2 else ("single_eye_visible_partial_turn(단안_관측_회전/폐색)" if len(eyes) == 1 else "eye_detail_below_foveal_threshold(원거리_세부경계)")
+                if len(eyes) == 2:
+                    span_r = ((eyes[1][0] + eyes[1][2] * 0.5) - (eyes[0][0] + eyes[0][2] * 0.5)) / float(max(1, fw))
+                    eye_spacing_slider = "wide_interocular_slider" if span_r > 0.46 else ("narrow_interocular_slider" if span_r < 0.30 else "balanced_interocular_slider")
+                else:
+                    eye_spacing_slider = "unmeasured_under_turn"
+                face_structures.append({
+                    "containment": f"eyes_mouth ⊂ face#{f_i} ⊂ body ⊂ screen",
+                    "camera_depth_scale": depth_tier,
+                    "symmetry_orientation": sym_rel,
+                    "eye_hierarchy": eye_span_rel,
+                    "customization_skeleton_state": {
+                        "interocular_axis": eye_spacing_slider,
+                        "vertical_hierarchy_intact": "upper_eyes_above_central_nose_above_lower_jaw",
+                    },
+                })
+            foveal["focused_faces"] = face_structures
+
+        # (B) Articulated Body Kinematics & Cross-Panel / Cross-Body Relationship
+        if moving_bodies and selected_mode in ("body_articulation_and_motion", "coupled_face_and_body_kinematics"):
+            body_rels = []
+            panel_vectors: List[Tuple[int, np.ndarray]] = []
+            for b_i, mb in enumerate(moving_bodies[:3]):
+                sx0, sy0, sw_b, sh_b = mb["s_bbox"]
+                sub_f = flow[sy0:sy0 + sh_b, sx0:sx0 + sw_b]
+                if sub_f.size == 0:
+                    continue
+                # Nested body zones: upper(head/shoulders), middle(torso core), lower/lateral(limbs)
+                h3 = max(1, sh_b // 3)
+                torso_v = sub_f[h3:max(h3 + 1, 2 * h3), :].mean(axis=(0, 1))
+                upper_v = sub_f[:h3, :].mean(axis=(0, 1)) - torso_v
+                lower_v = sub_f[min(sh_b - 1, 2 * h3):, :].mean(axis=(0, 1)) - torso_v
+                panel_vectors.append((mb["panel_idx"], torso_v))
+
+                def _dir_rel(v2: np.ndarray) -> str:
+                    dx, dy = float(v2[0]), float(v2[1])
+                    mag = float(np.hypot(dx, dy))
+                    if mag < 0.25:
+                        return "stationary_anchor(기준정지)"
+                    if abs(dx) > abs(dy) * 1.6:
+                        return "horizontal_rightward(수평_우향)" if dx > 0 else "horizontal_leftward(수평_좌향)"
+                    if abs(dy) > abs(dx) * 1.6:
+                        return "vertical_downward(수직_하향)" if dy > 0 else "vertical_upward(수직_상향)"
+                    return "diagonal_coupled_motion(대각_결합운동)"
+
+                body_rels.append({
+                    "containment": f"head_limbs ⊂ body#{b_i} ⊂ panel#{mb['panel_idx']} ⊂ screen",
+                    "torso_carrier_motion": _dir_rel(torso_v),
+                    "head_relative_to_torso": _dir_rel(upper_v),
+                    "limbs_relative_to_torso": _dir_rel(lower_v),
+                })
+            foveal["focused_bodies"] = body_rels
+
+            # Discern relationship across multiple moving figures!
+            if len(panel_vectors) >= 2:
+                distinct_panels = len({p for p, _ in panel_vectors})
+                v_a, v_b = panel_vectors[0][1], panel_vectors[1][1]
+                na, nb = float(np.linalg.norm(v_a)), float(np.linalg.norm(v_b))
+                cos_ab = float(np.dot(v_a, v_b) / (na * nb)) if (na > 1e-4 and nb > 1e-4) else 0.0
+                if distinct_panels >= 2 and len(panel_bounds) >= 2:
+                    multi_body_rel = "multi_panel_synchronized_views_of_shared_motion(분할패널_교차축_동기투영)"
+                elif cos_ab >= 0.45:
+                    multi_body_rel = "co_moving_in_phase_partners(단일공간_동위상_동행)"
+                elif cos_ab <= -0.35:
+                    multi_body_rel = "counter_moving_interactive_partners(단일공간_역위상_상호작용)"
+                else:
+                    multi_body_rel = "orthogonal_articulated_interaction(단일공간_교차위상_상호작용)"
+            else:
+                multi_body_rel = "single_moving_figure_in_space(단일개체_운동)"
+        else:
+            multi_body_rel = (
+                "multi_panel_static_comparison_layout(다중패널_정적대조)"
+                if len(panel_bounds) >= 2 else "static_scene_structure(정적_기준장면)"
+            )
+
+        # (C) Sequential Left-to-Right Structural Character Reading (Paragraph -> Line -> Word -> Char -> Strokes/Rings)
+        if text_strips and (selected_mode == "sequential_character_reading" or "read" in rf_low or "문자" in rf_low or "글자" in rf_low):
+            atlas = self._get_structural_glyph_atlas()
+            # Group strips sharing left margin into a paragraph/column block
+            lead_x = text_strips[0][0]
+            para_lines = sorted(
+                [st for st in text_strips[:12] if abs(st[0] - lead_x) <= 36],
+                key=lambda b: b[1],
+            )[:3]
+            if not para_lines:
+                para_lines = text_strips[:2]
+
+            read_lines_out = []
+            for li_idx, (lx, ly, lw, lh) in enumerate(para_lines):
+                crop = g0[max(0, ly - 2):min(H, ly + lh + 2), max(0, lx):min(W, lx + lw)]
+                if crop.size == 0:
+                    continue
+                bg_med = float(np.median(crop))
+                _, cbw = _cv.threshold(
+                    crop, 0, 255,
+                    (_cv.THRESH_BINARY if bg_med < 128.0 else _cv.THRESH_BINARY_INV) + _cv.THRESH_OTSU,
+                )
+                col_sum = (cbw > 0).sum(axis=0)
+                cells: List[Tuple[int, int]] = []
+                in_c, c_st = False, 0
+                for cx_i, v_c in enumerate(col_sum):
+                    if v_c > 0 and not in_c:
+                        in_c, c_st = True, cx_i
+                    elif v_c == 0 and in_c:
+                        in_c = False
+                        if cx_i - c_st >= 2:
+                            cells.append((c_st, cx_i))
+                if in_c and len(col_sum) - c_st >= 2:
+                    cells.append((c_st, len(col_sum)))
+
+                # Merge narrow split sub-strokes of a single Hangul syllable (e.g. left stem + right vowel '가')
+                merged_cells: List[Tuple[int, int]] = []
+                target_w = max(6.0, float(lh) * 0.68)
+                for c0, c1 in cells:
+                    if merged_cells and (c0 - merged_cells[-1][1]) <= 1 and (c1 - merged_cells[-1][0]) <= target_w * 1.25:
+                        merged_cells[-1] = (merged_cells[-1][0], c1)
+                    else:
+                        merged_cells.append((c0, c1))
+
+                gaps = [merged_cells[k + 1][0] - merged_cells[k][1] for k in range(len(merged_cells) - 1)]
+                med_gap = float(np.median(gaps)) if gaps else 1.0
+                proto_bank = atlas["protos_small"] if lh <= 19 else atlas["protos_med"]
+                feat_fn = atlas.get("feat_fn")
+
+                words_chain: List[Dict[str, Any]] = []
+                cur_word_chars: List[str] = []
+                cur_word_structs: List[Dict[str, str]] = []
+                ambiguous_slots = 0
+
+                for ci_idx, (cx0, cx1) in enumerate(merged_cells[:24]):
+                    ch_bw = cbw[:, cx0:cx1]
+                    if atlas.get("ready") and feat_fn is not None and proto_bank:
+                        fv, s_meta = feat_fn(ch_bw)
+                        ranked = sorted(
+                            ((ch_k, float(np.dot(pv[0], fv))) for ch_k, pv in proto_bank.items()),
+                            key=lambda t: -t[1],
+                        )
+                        top1_ch, top1_sc = ranked[0]
+                        top2_ch, top2_sc = ranked[1]
+                        confident = (top1_sc >= 0.78 and (top1_sc - top2_sc) >= 0.025)
+                        if not confident:
+                            ambiguous_slots += 1
+                        cur_word_chars.append(top1_ch if confident else f"[{top1_ch}|{top2_ch}]")
+                        cur_word_structs.append({
+                            "order": f"char#{ci_idx + 1}",
+                            "matched_vs_runner_up": f"{top1_ch} vs {top2_ch}",
+                            "certainty": "clear_structural_match" if confident else "ambiguous_subpixel_boundary",
+                            **s_meta,
+                        })
+                    if ci_idx < len(gaps) and gaps[ci_idx] > max(3.5, med_gap * 2.1):
+                        if cur_word_chars:
+                            words_chain.append({
+                                "word_sequence": "".join(cur_word_chars),
+                                "char_structures": cur_word_structs[:6],
+                            })
+                            cur_word_chars, cur_word_structs = [], []
+                if cur_word_chars:
+                    words_chain.append({
+                        "word_sequence": "".join(cur_word_chars),
+                        "char_structures": cur_word_structs[:6],
+                    })
+
+                read_lines_out.append({
+                    "containment": f"strokes(ㅡ/ㅣ/ㅅ/ㅇ) ⊂ chars({len(merged_cells)}) ⊂ words({len(words_chain)}) ⊂ line#{li_idx + 1} ⊂ column_block ⊂ screen",
+                    "reading_direction": "left_to_right_horizontal_saccade(좌->우_순차시선이동)",
+                    "sequential_words_read": [w_it["word_sequence"] for w_it in words_chain],
+                    "sample_character_structural_contrasts": (words_chain[0]["char_structures"][:4] if words_chain else []),
+                    "ambiguous_boundary_char_slots": "present_kept_as_candidates" if ambiguous_slots > 0 else "none_all_clear",
+                })
+            foveal["sequential_reading"] = {
+                "column_lines_grouped": len(read_lines_out),
+                "lines": read_lines_out,
+            }
+
+        av_rel = (
+            "visual_motion_with_absent_audio_medium(무음매체_시각운동)"
+            if (acoustic_rel.startswith("medium_audio_track_absent") and bool(moving_bodies))
+            else ("synchronized_visual_motion_and_acoustic_resonance(시청각_동조운동)"
+                  if (bool(moving_bodies) and aud_coupled)
+                  else ("static_visual_field_with_active_voice_or_sound(정적화면_음성/음향진행)"
+                        if (not moving_bodies and aud_coupled)
+                        else "calm_coupled_equilibrium(정적균형)"))
+        )
+
+        out_manifold = {
+            "schema": "ActiveScaleContainmentPerception.v1",
+            "source_stem": source_stem,
+            "scale_containment_chain": [
+                "bit_0_1 -> byte_channel -> pixel_point(0D)",
+                "horizontal_row_stride(+1_px) x vertical_row_stack(+W_px) -> 2D_screen_frame",
+                f"frame_aspect:{aspect_relation} -> {partition_kind}",
+                f"peripheral_field -> attention_focus:{selected_mode} -> 1:1_foveal_structure",
+            ],
+            "medium_and_sense_boundary": {
+                "visual_medium": aspect_relation,
+                "acoustic_structure": acoustic_rel,
+            },
+            "static_layout_partition": {
+                "partition_kind": partition_kind,
+                "panel_count": len(panel_bounds),
+            },
+            "attention_selection": {
+                "selected_mode": selected_mode,
+                "why_selected": why_sel,
+                "unfocused_peripheral_remaining": unfocused,
+            },
+            "foveal_discernment": foveal,
+            "cross_entity_and_sense_relations": {
+                "spatial_relation": multi_body_rel,
+                "audio_visual_relation": av_rel,
+            },
+        }
+        assert self._count_raw_float_leaks(out_manifold) == 0
+        return out_manifold
+
+    def observe_source_with_active_attention(
+        self,
+        source: str = "live_monitor",
+        focus_mode: str = "auto",
+        frame_idx: int = 60,
+    ) -> Dict[str, Any]:
+        """Run active scale-containment & foveal perception on 'live_monitor' (1920x1080 mss) or any real video."""
+        import cv2 as _cv
+
+        if source == "live_monitor":
+            import mss as _mss
+            with _mss.mss() as sct:
+                mon = sct.monitors[1]
+                f0 = np.asarray(sct.grab(mon))[:, :, :3].copy()
+                time.sleep(0.04)
+                f1 = np.asarray(sct.grab(mon))[:, :, :3].copy()
+            return self.perceive_active_scale_containment(
+                frame_bgr_t0=f0, frame_bgr_t1=f1, source_stem="live_monitor_1920x1080",
+                aud_basilar_12=[], aud_coupled=False, requested_focus=focus_mode,
+            )
+
+        vp = Path(source)
+        if not vp.is_absolute():
+            vp = (self.ws_root / vp).resolve()
+        cap = _cv.VideoCapture(str(vp))
+        nf = max(10, int(cap.get(_cv.CAP_PROP_FRAME_COUNT) or 60))
+        fi = min(max(0, int(frame_idx)), nf - 6)
+        cap.set(_cv.CAP_PROP_POS_FRAMES, fi)
+        ok0, f0 = cap.read()
+        for _ in range(4):
+            cap.read()
+        ok1, f1 = cap.read()
+        cap.release()
+        av = self.digest_auditory_vascular_packet(str(vp))
+        aud_o = av.get("auditory_organ") or {}
+        return self.perceive_active_scale_containment(
+            frame_bgr_t0=f0 if ok0 else None,
+            frame_bgr_t1=f1 if ok1 else (f0 if ok0 else None),
+            source_stem=vp.stem,
+            aud_basilar_12=aud_o.get("basilar_12") or [],
+            aud_coupled=bool(aud_o.get("coupled")),
+            requested_focus=focus_mode,
+        )
+
+    def internalize_and_verify_generative_scale_basis(
+        self,
+        persist_to_db: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        Constructively derives & verifies WHY every foundational concept exists from 0D point up to
+        3D camera/FOV, character-customization skeleton modulation, numbers/formulas/functions,
+        characters/words/sentences/context, and bit/address/code/logic — wiring ONE unbroken
+        bidirectional generative graph into Elysia's DB (ZERO Wikipedia prose cards!).
+        """
+        import math as _math
+        import cv2 as _cv
+
+        t0 = time.perf_counter()
+        now = time.time()
+
+        # 1) G0: Point(0D) -> Line(1D: Horizontal / Vertical / Diagonal) on a real 64x64 memory address buffer
+        W_buf, H_buf = 64, 64
+        buf_pt = np.zeros((H_buf, W_buf), dtype=np.uint8)
+        base_y, base_x = 16, 16
+        addr_point = base_y * W_buf + base_x
+        buf_pt.flat[addr_point] = 255
+
+        # Horizontal = +1 stride (y invariant); Vertical = +W stride (x invariant, orthogonal); Diagonal = +(W+1) coupled stride
+        h_addrs = [addr_point + k * 1 for k in range(20)]
+        v_addrs = [addr_point + k * W_buf for k in range(20)]
+        d_addrs = [addr_point + k * (W_buf + 1) for k in range(20)]
+        h_ys = {a // W_buf for a in h_addrs}
+        v_xs = {a % W_buf for a in v_addrs}
+        d_ratios = {round(((a // W_buf) - base_y) / float((a % W_buf) - base_x), 4) for a in d_addrs[1:]}
+        vec_h, vec_v = np.array([1.0, 0.0]), np.array([0.0, 1.0])
+        g0_verified = bool(len(h_ys) == 1 and len(v_xs) == 1 and d_ratios == {1.0} and abs(float(np.dot(vec_h, vec_v))) == 0.0)
+
+        # 2) G1: Angle & Ring (continuous rotation of line around origin closes at 360 deg == 0 deg with 1 hole, 0 endpoints)
+        ring_canvas = np.zeros((64, 64), dtype=np.uint8)
+        cx_r, cy_r, rad = 32, 32, 18
+        for deg in range(360):
+            th = _math.radians(deg)
+            rx = int(round(cx_r + rad * _math.cos(th)))
+            ry = int(round(cy_r + rad * _math.sin(th)))
+            ring_canvas[ry, rx] = 255
+        closure_err = _math.hypot(_math.cos(2.0 * _math.pi) - _math.cos(0.0), _math.sin(2.0 * _math.pi) - _math.sin(0.0))
+        _, r_hier = _cv.findContours(ring_canvas, _cv.RETR_CCOMP, _cv.CHAIN_APPROX_SIMPLE)
+        ring_holes = sum(1 for h_i in (r_hier[0] if r_hier is not None else []) if h_i[3] != -1)
+        g1_verified = bool(closure_err < 1e-12 and ring_holes >= 1)
+
+        # 3) G2: Depth(Z), Camera, Field-of-View(FOV), Monitor Resolution, Pixel Scale
+        def _project_pixel_span(obj_m: float, depth_z_m: float, fov_deg: float, res_w_px: int) -> float:
+            frustum_width_m = 2.0 * depth_z_m * _math.tan(_math.radians(fov_deg * 0.5))
+            return (obj_m / frustum_width_m) * float(res_w_px)
+
+        px_z1 = _project_pixel_span(1.0, 1.0, 60.0, 1920)
+        px_z2 = _project_pixel_span(1.0, 2.0, 60.0, 1920)   # Depth x2 -> projected pixels x0.5
+        px_fov90 = _project_pixel_span(1.0, 1.0, 90.0, 1920) # Wider FOV -> smaller per-object pixel span
+        px_w640 = _project_pixel_span(1.0, 1.0, 60.0, 640)   # Resolution x3 -> pixel density x3
+        g2_verified = bool(abs((px_z1 / px_z2) - 2.0) < 1e-6 and px_fov90 < px_z1 and abs((px_z1 / px_w640) - 3.0) < 1e-6)
+
+        # 4) G3: Character Customization Principle (Base Topological Skeleton + Continuous Axis Sliders)
+        def _customize_face_skeleton(width_scale: float, height_scale: float, eye_span_slider: float, jaw_taper_deg: float) -> Dict[str, Any]:
+            hw, hh = 50.0 * width_scale, 65.0 * height_scale
+            eye_dx = hw * (0.28 + 0.18 * eye_span_slider)
+            eye_y = -hh * 0.18
+            nose_y = hh * 0.08
+            mouth_y = hh * 0.36
+            jaw_w = hw * _math.cos(_math.radians(jaw_taper_deg))
+            invariants_intact = bool(
+                eye_dx < hw
+                and (-hh < eye_y < nose_y < mouth_y < hh)
+                and jaw_w > 0.0
+            )
+            return {"eye_left": (-eye_dx, eye_y), "eye_right": (eye_dx, eye_y), "nose": (0.0, nose_y), "mouth": (0.0, mouth_y), "invariants_intact": invariants_intact}
+
+        sk_narrow = _customize_face_skeleton(0.85, 1.15, -0.5, 25.0)
+        sk_wide = _customize_face_skeleton(1.20, 0.90, +0.6, 10.0)
+        g3_verified = bool(sk_narrow["invariants_intact"] and sk_wide["invariants_intact"] and sk_narrow["eye_right"][0] < sk_wide["eye_right"][0])
+
+        # 5) G4: Numbers -> Arithmetic Scale -> Equation(Relational Constraint) vs Function(Directed Transformer)
+        #    Plus Language(Stroke->Char->Word->Sentence->Context) & Code(Bit->Address->Logic->Program)
+        atlas = self._get_structural_glyph_atlas()
+        p_med = atlas.get("protos_med") or {}
+        digit_forms_ok = bool(
+            atlas.get("ready")
+            and "1" in p_med and "0" in p_med and "8" in p_med
+            and p_med["1"][1]["ring_topology"] == "open_stroke_tree"
+            and "single_closed_ring" in p_med["0"][1]["ring_topology"]
+            and "dual_closed_ring" in p_med["8"][1]["ring_topology"]
+        )
+        # Formula vs Function contrast:
+        # Formula `L_px * 2 * Z * tan(FOV/2) == W * L` can be inverted to solve Z from observed L_px;
+        # Function `_project_pixel_span(L, Z, FOV, W)` executes one-way input -> output transformation.
+        recovered_z = (1.0 * 1920.0) / (2.0 * px_z2 * _math.tan(_math.radians(30.0)))
+        formula_vs_fn_verified = bool(abs(recovered_z - 2.0) < 1e-6)
+        g4_verified = bool(digit_forms_ok and formula_vs_fn_verified)
+
+        all_verified = bool(g0_verified and g1_verified and g2_verified and g3_verified and g4_verified)
+
+        nodes_spec = [
+            ("생성기저:점_0D", 1, {"why_it_is": "이동 보폭이 0인 최소 기준 위치(단일 메모리 주소·단일 픽셀·원점 0)", "constructed_from": "bit_byte_single_address", "verified": g0_verified}),
+            ("생성기저:선과_수평_수직_대각선_1D", 2, {"why_it_is": "점의 연속 보폭 이동(+1 행내 보폭=수평/가로, +W 줄건너뜀 직교 보폭=수직/세로/높이, 두 보폭 동시 결합 비율=대각선)", "orthogonality_verified": g0_verified}),
+            ("생성기저:각도와_링_순환궤도", 2, {"why_it_is": "중심점 기준 수평·수직 성분 비율이 회전하다 360도에서 출발점과 다시 맞물려 끝점이 사라진 닫힌 고리(링)와 그 회전 비율(각도)", "closed_loop_verified": g1_verified}),
+            ("생성기저:깊이_카메라_시야각_모니터해상도", 3, {"why_it_is": "2D 수평·수직면에 직교하는 거리 축(깊이 Z)을 카메라 원점의 시야각(FOV 콘)으로 잘라 WxH 픽셀 격자(해상도·모니터)로 투영하므로 깊이에 반비례해 화면 크기가 작아지고 커짐", "projection_law_verified": g2_verified}),
+            ("생성기저:캐릭터_커스터마이징_골격변조", 4, {"why_it_is": "점마다 새로 그리지 않고 불변 포섭 위상 골격(얼굴 대칭·신체 관절·자모 슬롯·수식 틀) 위에 연속 축척·각도 슬라이더만 변조해 관계성을 유지한 채 수많은 형태를 생성·역인식하는 원리", "skeleton_invariance_verified": g3_verified}),
+            ("생성기저:숫자_산술단위_수식과_함수", 4, {"why_it_is": "숫자 형태(1=수직선, 0=단일 링, 8=이중 링)와 단위 보폭 누적(+/- 이동, x/÷ 축척 배율, 10^k 자리 묶음)에서 개별 값을 비운 불변 관계 틀이 수식(양방향 역산 가능)이고, 입력->출력 실행 변환기가 함수임", "digit_and_formula_verified": g4_verified}),
+            ("생성기저:문자_단어_문장_문맥", 4, {"why_it_is": "수평(ㅡ)·수직(ㅣ)·직교꺾임(ㄱ/ㄴ)·대각(ㅅ)·링(ㅇ) 획 골격이 음절 칸에 조립되어 문자, 간격으로 묶여 단어, 행위-대상 관계로 묶여 문장, 상위 시간·상황·목적 경계 안에 포섭되어 문맥이 됨", "verified": atlas.get("ready", False)}),
+            ("생성기저:비트_데이터주소_탐색_코드로직", 4, {"why_it_is": "비트·바이트 배열 위에서 +1/+W/모듈로 보폭으로 관점을 옮기는 것이 데이터 주소 탐색이고, 조건 분기와 순환 고리(링)로 상태 골격을 변환해 상위 목적을 수행하는 구조가 로직·코드·프로그램임", "verified": g0_verified and g1_verified}),
+        ]
+        chain_edges = [
+            ("생성기저:점_0D", "생성기저:선과_수평_수직_대각선_1D", "point_stride_generates_axes"),
+            ("생성기저:선과_수평_수직_대각선_1D", "생성기저:각도와_링_순환궤도", "axis_rotation_closes_into_ring"),
+            ("생성기저:각도와_링_순환궤도", "생성기저:깊이_카메라_시야각_모니터해상도", "angle_cone_projects_depth_to_resolution"),
+            ("생성기저:깊이_카메라_시야각_모니터해상도", "생성기저:캐릭터_커스터마이징_골격변조", "projected_space_modulated_by_skeleton_sliders"),
+            ("생성기저:캐릭터_커스터마이징_골격변조", "생성기저:숫자_산술단위_수식과_함수", "isomorphic_relational_skeleton_in_math"),
+            ("생성기저:캐릭터_커스터마이징_골격변조", "생성기저:문자_단어_문장_문맥", "isomorphic_slot_composition_in_language"),
+            ("생성기저:캐릭터_커스터마이징_골격변조", "생성기저:비트_데이터주소_탐색_코드로직", "isomorphic_stride_and_loop_in_code"),
+            ("생성기저:선과_수평_수직_대각선_1D", "생성기저:문자_단어_문장_문맥", "strokes_compose_character_glyphs"),
+            ("생성기저:각도와_링_순환궤도", "생성기저:숫자_산술단위_수식과_함수", "ring_and_line_compose_digit_glyphs"),
+            ("생성기저:점_0D", "생성기저:비트_데이터주소_탐색_코드로직", "point_is_atomic_memory_address"),
+        ]
+
+        edges_wired = 0
+        if persist_to_db:
+            conn = _sql.connect(self.db_path, timeout=20.0)
+            try:
+                for cid, sc, pay in nodes_spec:
+                    conn.execute(
+                        "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale, compartment_id, barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score) "
+                        "VALUES (?,?, 'constructive_generative_basis', ?, ?, 'M3_Executable_Law', ?, ?, ?, 0, 3, ?, 0.0) "
+                        "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at, last_accessed_at=excluded.last_accessed_at",
+                        (cid, sc, json.dumps(pay, ensure_ascii=False), now, sc, self.COMP_LONG_TERM_INV, self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED | self.BARRIER_DECAY_EXEMPT, now),
+                    )
+                for s_id, d_id, rel in chain_edges:
+                    self.upsert_typed_synapse_edge(
+                        conn, s_id, d_id, rel, 0.96,
+                        last_fired_at=now, channel_type="structural_coupling", timescale_band="T3_long",
+                        src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_LONG_TERM_INV,
+                        crosses_bbb=0, source_db="generative_scale_basis", basis_method="constructive_generative_basis.v1",
+                        increment_fire=False,
+                    )
+                    self.upsert_typed_synapse_edge(
+                        conn, d_id, s_id, f"rev:{rel}", 0.92,
+                        last_fired_at=now, channel_type="structural_coupling", timescale_band="T3_long",
+                        src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_LONG_TERM_INV,
+                        crosses_bbb=0, source_db="generative_scale_basis", basis_method="constructive_generative_basis.v1",
+                        increment_fire=False,
+                    )
+                    edges_wired += 2
+                if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id='아상:시스템관측자아'").fetchone():
+                    self.upsert_typed_synapse_edge(
+                        conn, "아상:시스템관측자아", "생성기저:캐릭터_커스터마이징_골격변조", "perceives_world_via_generative_skeleton", 0.97,
+                        last_fired_at=now, channel_type="structural_coupling", timescale_band="T3_long",
+                        src_compartment=self.COMP_LONG_TERM_INV, dst_compartment=self.COMP_LONG_TERM_INV,
+                        crosses_bbb=0, source_db="generative_scale_basis", basis_method="constructive_generative_basis.v1",
+                        increment_fire=False,
+                    )
+                    edges_wired += 1
+                conn.commit()
+            finally:
+                conn.close()
+
+        return {
+            "status": "ok",
+            "all_constructive_laws_verified": all_verified,
+            "verifications": {
+                "G0_point_stride_horizontal_vertical_diagonal_orthogonality": g0_verified,
+                "G1_angle_rotation_360_closes_into_hole_ring": g1_verified,
+                "G2_camera_fov_depth_inverse_projection_to_resolution": g2_verified,
+                "G3_character_customization_skeleton_slider_invariance": g3_verified,
+                "G4_digit_ring_line_topology_and_formula_vs_function_inversion": g4_verified,
+            },
+            "nodes_grounded": len(nodes_spec),
+            "bidirectional_edges_wired": edges_wired,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
