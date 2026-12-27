@@ -92,10 +92,11 @@
 
 ## 6. 로컬 하드웨어 제약 및 검증 실패 조건
 
-### 실행 환경 경계 (2026-12-25 실측)
-* GPU: `NVIDIA GeForce GTX 1060 3GB` (`3072 MiB` 전체, 실측 여유 변동 큼 — `721 MiB` 시점 확인)
-* Python `3.13.7` / Node `v22.18.0` / `numpy·scipy·torch·cv2·fastapi·uvicorn·pytest` 설치됨 / **`mujoco` 미설치**
-* 500GB SSD 보호: 모든 프레임 덤프를 금지하고 임계치 초과 변화량(델타)·외력·경계 전환 이벤트만 JSONL 링 로거로 기록
+### 실행 환경 경계 (2026-12-26 실측 갱신)
+* GPU: `NVIDIA GeForce GTX 1060 3GB` (`3072 MiB` 전체, 실행 시점 가용 VRAM 실측 관리)
+* Python `3.13.7` / Node `v22.18.0` / `numpy·scipy·torch(CUDA)·cv2·mujoco 4.2.0·mss·sounddevice·kiwipiepy` 설치됨
+* 500GB SSD 보호: 모든 프레임 덤프를 금지하고 임계치 초과 변화량(델타)·외력·경계 전환 이벤트만 메모리 링 / SQLite(`elysia_concept_rotors.db`)에 기록
+* 연계 정본: [`10_PROCESS_GROUNDING_AND_4AXIS_COMMON_DEF_SPEC.md`](./10_PROCESS_GROUNDING_AND_4AXIS_COMMON_DEF_SPEC.md) (레이마칭 1차 시각 센서 · `(x·y·z)⊂t` 타임라인 · 4대 기준축 · 얇은 조율자)
 
 ### 계약 위반(실패) 체크리스트 (§6)
 1. **단위 평탄화**: `s·m·B·frame` 특성을 무시하고 단일 고정 스키마나 무의미한 숫자로 뭉개는 경우

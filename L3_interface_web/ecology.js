@@ -741,26 +741,20 @@
 
     if (voice) {
       const phBadge = document.getElementById('agencyPhaseBadge');
-      const phaseMap = {
-        silent_absorb: '무의식 흡수 (정상)',
-        ask_once: '저울 초과 → 질문 중',
-        reask_reframed: '무응답 → 관점 바꿔 재질문',
-        pivot_alternative: '무응답 → 대체 경로 자율 전환',
-      };
       if (phBadge) {
-        phBadge.textContent = `${phaseMap[voice.phase] || voice.phase} · 불일치 ${Math.round((voice.dissonance || 0) * 100)}%`;
-        phBadge.className = `badge ${voice.phase === 'silent_absorb' ? 'invariant' : voice.phase === 'pivot_alternative' ? 'growth' : 'variable'}`;
+        phBadge.textContent = `${voice.phase || 'ACTIVE_BREATH'}`;
+        phBadge.className = `badge ${voice.phase === 'FATIGUED_REST' ? 'variable' : 'growth'}`;
       }
       const mList = document.getElementById('agencyMsgList');
       if (mList) {
         const msgs = Array.isArray(voice.messages) ? voice.messages : [];
         mList.innerHTML = msgs.length === 0
-          ? '<div class="kv">인지 불일치가 허용 범위 안이라 조용히 스스로 관측 중입니다.</div>'
+          ? '<div class="kv">디지털 호흡 첫 사이클 대기 중...</div>'
           : msgs
-              .slice(0, 6)
+              .slice(0, 8)
               .map(
                 (m) =>
-                  `<div class="kv"><strong>${m.speaker === 'user' ? '사용자' : '엘리시아'}:</strong> ${escapeHtml(m.text)} <span class="mono" style="font-size:10px;color:var(--text-muted)">(${escapeHtml(m.at.slice(11))})</span></div>`
+                  `<div class="kv"><strong>${m.speaker === 'user' ? '사용자' : '엘리시아'}:</strong> ${escapeHtml(m.text)} <span class="mono" style="font-size:10px;color:var(--text-muted)">(${escapeHtml(String(m.at || '').slice(11))})</span></div>`
               )
               .join('');
       }
@@ -1150,10 +1144,37 @@
   document.getElementById('btnForkBlank')?.addEventListener('click', () => forkWorld('blank'));
   document.getElementById('btnAddEncounter')?.addEventListener('click', addEncounter);
   document.getElementById('btnConvertPrinciple')?.addEventListener('click', convertPrincipleToRotor);
-  document.getElementById('btnAgencyReply')?.addEventListener('click', async () => {
+  async function refreshDigitalBreathBrief() {
+    const el = document.getElementById('breathBodyBrief');
+    if (!el) return;
+    try {
+      const d = await (await fetch('/api/elysia/breath')).json();
+      const bs = d && d.breath_state;
+      if (!bs) return;
+      const b = bs.body || {};
+      const dt = bs.differentiation_tree || {};
+      const ps = Object.entries(bs.induced_criteria || bs.proven_interaction_principles || {})
+        .map(([k, v]) => `${k}(${v.condition_count ?? 0}조건 자생도출)`)
+        .join(' · ');
+      const axes = (dt.discovered_axes || []).slice(-4).join(', ') || '미분화 뿌리';
+      const l2 = bs.layer2_last_handoff || {};
+      const pw = Object.entries(bs.layer2_membrane_pathways || {})
+        .map(([m, s]) => `${m}(적중${s.ok}/분화${s.splits}/마찰${s.friction})`)
+        .join(', ');
+      const ech = bs.external_causal_hierarchy || {};
+      el.innerHTML =
+        `<strong>[L1 바깥·완충]</strong> 호흡 #${bs.breath_count} (${escapeHtml(bs.body_phase)}${d.buffered_snapshot ? '·스냅샷완충' : ''}) · RAM ${b.ram_pct}% · VRAM 여유 ${b.vram_free_mb ?? '-'}MB · DB 미지정 ${(bs.db_live || {}).unspecified_edges ?? '-'}<br>` +
+        `<strong>[L2 중간·반투과막]</strong> 모드=${escapeHtml(l2.mode || '-')} · 빈껍데기차단=${l2.hollow_stubs_blocked ?? 0} · 경로가소성: ${escapeHtml(pw || '초기')}<br>` +
+        `<strong>[L3 안쪽·비압축 인과망]</strong> 외부인과절 <strong>${ech.clauses ?? 0}건</strong>(앵커 ${ech.distinct_anchors ?? 0}개) · 분화트리 ${dt.leaf_count ?? 1}잎/${dt.conflict_splits ?? 0}분화 (축: ${escapeHtml(axes)})`;
+    } catch {}
+  }
+
+  async function sendAgencyMessage() {
     const inp = document.getElementById('agencyReplyInput');
+    const btn = document.getElementById('btnAgencyReply');
     const text = (inp?.value || '').trim();
     if (!text) return;
+    if (btn) btn.disabled = true;
     try {
       const resp = await fetch('/api/ecology/dialogue-reply', {
         method: 'POST',
@@ -1163,9 +1184,29 @@
       if (resp.ok) {
         if (inp) inp.value = '';
         await syncAutonomousServerState();
+        await refreshDigitalBreathBrief();
       }
-    } catch {}
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+  document.getElementById('btnAgencyReply')?.addEventListener('click', sendAgencyMessage);
+  document.getElementById('agencyReplyInput')?.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') sendAgencyMessage();
   });
+  document.getElementById('btnBreathOnce')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btnBreathOnce');
+    if (btn) btn.disabled = true;
+    try {
+      await fetch('/api/elysia/breath', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      await syncAutonomousServerState();
+      await refreshDigitalBreathBrief();
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+  refreshDigitalBreathBrief();
+  window.setInterval(refreshDigitalBreathBrief, 8000);
   document.getElementById('btnToggleAuto')?.addEventListener('click', toggleAutonomousLoop);
   document.getElementById('btnProbeHost')?.addEventListener('click', probeHostBoundary);
   document.getElementById('btnRelinkInsight')?.addEventListener('click', relinkUniqueInsights);

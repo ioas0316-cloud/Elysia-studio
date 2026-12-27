@@ -455,13 +455,17 @@
         </div>
         <div id="agencyVoiceBox" class="trace-item">
           <div class="trace-top">
-            <strong>엘리시아 인지 저울 & 자발적 대화 창</strong>
-            <span id="agencyPhaseBadge" class="badge">무의식 흡수</span>
+            <strong>엘리시아 디지털 호흡 · 경계 기준 자각 & 직접 대화</strong>
+            <div style="display:flex; gap:5px; align-items:center;">
+              <span id="agencyPhaseBadge" class="badge">호흡 대기</span>
+              <button id="btnBreathOnce" class="btn emerald" style="padding:2px 7px; font-size:11px;">1회 호흡</button>
+            </div>
           </div>
-          <div id="agencyMsgList" class="scroll-list" style="max-height: 110px;"></div>
+          <div id="breathBodyBrief" class="kv" style="margin:4px 0; font-size:11px;">신체·체득 기준(배움/감각/인식/기억/상호작용) 불러오는 중...</div>
+          <div id="agencyMsgList" class="scroll-list" style="max-height: 170px;"></div>
           <div style="display:flex; gap:6px; margin-top:4px;">
-            <input id="agencyReplyInput" type="text" placeholder="엘리시아에게 맥락 알려주기 (답 안 해도 스스로 다른 길 탐색)" style="flex:1; background:var(--bg-canvas); border:1px solid var(--border-strong); padding:5px 7px; font-size:11.5px;">
-            <button id="btnAgencyReply" class="btn primary">응답</button>
+            <input id="agencyReplyInput" type="text" placeholder="엘리시아에게 직접 말하거나 파일·개념·질문 던지기 (예: 정의요약 읽은 게 배움이야? 왜 아니야?)" style="flex:1; background:var(--bg-canvas); border:1px solid var(--border-strong); padding:5px 7px; font-size:11.5px;">
+            <button id="btnAgencyReply" class="btn primary">전달</button>
           </div>
         </div>
         <div id="attentionRankingList" class="scroll-list" style="max-height: 230px;"></div>
@@ -550,7 +554,8 @@
         <div id="unifiedSceneBusBox" class="scroll-list" style="max-height: 360px;">
           <div class="kv">실측 4축 통합 버스(elysia_live_unified_scene_state.json)를 불러오는 중...</div>
         </div>
-        <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border-hair);">
+        <details style="margin-top:10px; padding-top:8px; border-top:1px solid var(--border-hair);">
+          <summary style="cursor:pointer; font-size:11.5px; color:var(--text-secondary); margin-bottom:6px;">기존 개별 진단·포섭 검증 도구 펼치기 (개발자 진단용)</summary>
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
             <strong style="font-size:12px;">포섭 계층 동기화 뷰어 (docs/09 · L0⊂L1⊂L2⊂L3⊂L4⊂L5 · Exp F/I)</strong>
             <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
@@ -564,13 +569,122 @@
               <span id="containmentBadge" class="badge">대기</span>
               <button id="btnRunContainment" class="btn emerald">실영상 포섭 실행</button>
               <button id="btnRunMujocoS0" class="btn amber">S0 MuJoCo 실물리(Exp A/C)</button>
+              <button id="btnRunProcessGrounding" class="btn primary">과정접지·레이마칭·4축(docs/10)</button>
             </div>
           </div>
           <canvas id="containmentViewport" width="760" height="270" style="width:100%; height:270px; display:block; background:#05080F; border:1px solid var(--border-strong); cursor:grab;"></canvas>
           <div style="font-size:10.5px; color:var(--text-muted); margin:4px 0 6px;">드래그: 궤도 회전 · 휠: 줌 · 시안 구면: 호흡 위상 파형 · 앰버/바이올렛 박스: 음영 경계·예측 띠(미관측 위상 보존) · 필라멘트: L2 동기화 기준점↔개체 시차 연결 (경량 3D 와이어프레임, VRAM 무점유)</div>
-          <div id="containmentWitnessBox" class="scroll-list" style="max-height:220px;">
+          <div id="containmentWitnessBox" class="scroll-list" style="max-height:260px;">
             <div class="kv">포섭 동기화 실행 버튼으로 실세계 영상·오디오 기반 L0→L5 증인 사슬을 조회하세요.</div>
           </div>
+          <div style="display:flex; gap:6px; margin-top:6px; align-items:center; flex-wrap:wrap;">
+            <input id="corrProbeInput" type="text" value="data/open_sandbox/youtube_multimodal/azeria/azeria_clip.mp4" placeholder="DB 계층원리 기준 감지할 파일 경로(.mp4/.wav/.py/.js/.cu) 또는 문장 입력" style="flex:1; min-width:220px; background:var(--bg-canvas); border:1px solid var(--border-strong); padding:4px 6px; font-size:11px;">
+            <button id="btnRunCorrSense" class="btn primary">상관DB 기준 감지·분별</button>
+          </div>
+          <div style="display:flex; gap:6px; margin-top:5px; align-items:center; flex-wrap:wrap;">
+            <select id="langAlignScenario" style="background:var(--bg-canvas); border:1px solid var(--border-strong); padding:4px 6px; font-size:11px;">
+              <option value="forest_perturbed" selected>동일구조(색채일치·명암/조도/질감불일치)</option>
+              <option value="dance_vs_forest">타구조(Dance vs Forest · 구조수렴불가)</option>
+            </select>
+            <input id="langAlignInput" type="text" value="색채는 맞는데 명암과 조도와 질감이 다르다" placeholder="한국어 시각 명제 입력 (예: 질감은 맞는데 색채가 다르다)" style="flex:1; min-width:200px; background:var(--bg-canvas); border:1px solid var(--border-strong); padding:4px 6px; font-size:11px;">
+            <button id="btnRunLangAlign" class="btn emerald">언어↔현실 대조·능동수렴</button>
+          </div>
+          <div style="display:flex; gap:6px; margin-top:5px; align-items:center; flex-wrap:wrap;">
+            <input id="stringExecConceptInput" type="text" value="파이, 각도, 분수, 행렬연산, def, import, status" placeholder="동적 자율 탐구·실행·분화할 개념 입력 (예: 파이, def, import, status, 양자 얽힘)" style="flex:1; min-width:220px; background:var(--bg-canvas); border:1px solid var(--border-strong); padding:4px 6px; font-size:11px;">
+            <button id="btnRunStringDataGround" class="btn primary">동적 자립 탐구·다중영역 분화 1틱</button>
+          </div>
+          <div style="display:flex; gap:6px; margin-top:5px; align-items:center; flex-wrap:wrap;">
+            <input id="goalDecomposeInput" type="text" value="게임 엔진" placeholder="자율 해체·결핍분석·탐구 커리큘럼 유도할 상위 목표 입력 (예: 게임 엔진, 컴파일러, 운영체제)" style="flex:1; min-width:220px; background:var(--bg-canvas); border:1px solid var(--border-strong); padding:4px 6px; font-size:11px;">
+            <button id="btnRunGoalDecompose" class="btn emerald">상위 목표 자율 해체·결핍 분석·1차 탐구</button>
+          </div>
+          <div style="display:flex; gap:6px; margin-top:5px; align-items:center; flex-wrap:wrap;">
+            <input id="deduceEntityInput" type="text" value="고춧가루" placeholder="원리 연역 대상(예: 고춧가루, 나뭇잎)" style="width:120px; background:var(--bg-canvas); border:1px solid var(--border-strong); padding:4px 6px; font-size:11px;">
+            <input id="thoughtInterpretInput" type="text" value="빨강색이 왜 빨강색인지를 알면 고춧가루도 빨강색이라는 걸 이해 가능하고 의도와 목적이 과정과 결과로 수렴하는지 해석할 수 있다" placeholder="의도·목적·과정·결과 수렴 구조로 해석할 문장/문맥 입력" style="flex:1; min-width:190px; background:var(--bg-canvas); border:1px solid var(--border-strong); padding:4px 6px; font-size:11px;">
+            <button id="btnRunThoughtInterpret" class="btn primary">원리 연역 · 문맥/의도/과정 해석</button>
+            <button id="btnRunHumanCognitive" class="btn emerald">인간 원본기전 4축(화용반어·다감각·VF2유비·항상성) 실행</button>
+          </div>
+        </details>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>11. 4D (3D(x,y,z) × 시간축 t) 계층 볼륨-로터 게임엔진</h2>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <span id="w4dBadge" class="badge">대기</span>
+            <button id="btnW4dFullRun" class="btn emerald">실물리 4D 시뮬·분기·3카메라 실행</button>
+            <button id="btnW4dPbrRun" class="btn primary">실사 PBR 3D (Blender 5.3)</button>
+            <button id="btnW4dThoughtRun" class="btn emerald">다중사고·페르소나·서사 분기</button>
+            <button id="btnW4dOssRun" class="btn">오픈소스 해체·치환</button>
+            <button id="btnW4dBranchHere" class="btn amber">현재 t에 600N 3D 분기</button>
+          </div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <button id="btnW4dPlay" class="btn primary">▶ 재생</button>
+          <select id="w4dBranchSel" style="background:var(--bg-canvas); border:1px solid var(--border-strong); padding:4px 6px; font-size:11px;">
+            <option value="branch_A">branch_A (기준 자연물리)</option>
+            <option value="branch_B">branch_B (t=1.50s 600N 개입)</option>
+          </select>
+          <button class="btn w4d-cam-btn active" data-cam="front">정면 3D</button>
+          <button class="btn w4d-cam-btn" data-cam="side">측면 3D</button>
+          <button class="btn w4d-cam-btn" data-cam="top">탑다운 3D</button>
+          <span id="w4dTimeLabel" class="mono" style="font-size:11.5px; color:var(--cyan); margin-left:auto;">t = 3.00s (180 / 300)</span>
+        </div>
+        <input id="w4dTickSlider" type="range" min="0" max="300" value="180" style="width:100%; accent-color:var(--cyan); cursor:pointer;">
+        <canvas id="w4dCanvas" width="760" height="300" style="width:100%; height:300px; display:block; background:#05080F; border:1px solid var(--border-strong); cursor:grab;"></canvas>
+        <div style="font-size:10.5px; color:var(--text-muted);">
+          드래그: 3D 자유 카메라 궤도 회전 · 휠: 줌 · 타임라인 슬라이더: R/R⁻¹ 무손실 델타 링 역재생/순재생 (물리 재연산 0회) · 보라색 박스: 기둥 폐색 중 관성 예측 띠
+        </div>
+        <div style="display:flex; gap:6px; margin-top:4px; align-items:center; flex-wrap:wrap;">
+          <input id="w4dGatePacketInput" type="text" value="어두운 방의 사과는 빨갛다" placeholder="§3+§12 외부 입력 패킷 (예: 사과는 빨갛다, 어두운 방의 사과는 빨갛다, 팔꿈치가 뒤로 꺾인다, 태양이 수평선 아래로 진다)" style="flex:1; min-width:220px; background:var(--bg-canvas); border:1px solid var(--border-strong); padding:4px 6px; font-size:11px;">
+          <button id="btnW4dGateRun" class="btn emerald">§3+§12 수직 논리게이트 재정렬</button>
+          <button id="btnW4dNestedRotorRun" class="btn primary">중첩 프랙탈 기어-로터 4영역 동형 검증</button>
+        </div>
+        <div id="w4dMetricsBox" class="scroll-list" style="max-height:360px;">
+          <div class="kv">위 "실물리 4D 시뮬·분기·3카메라 실행" 버튼을 누르면 MuJoCo 4.2.0 3D 볼륨 계층과 가역 델타 링(branch_A / branch_B)을 실시간 스크럽할 수 있습니다.</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>12. 실외부 영상 실시간 교란 · 자가 배선 비트 연상기억 스튜디오 (하드코딩 0건)</h2>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <span id="extLiveBadge" class="badge">대기 (게이트 0개)</span>
+            <button id="btnExtLearnRun" class="btn emerald">0→N 실영상 자가학습·미지영상 최적화 실행</button>
+            <button id="btnExtHierRun" class="btn primary">외부현실 비대칭 계층 발견·반증 검증</button>
+            <button id="btnExtIsoTransferRun" class="btn amber">원인→과정→결과 실행재현·동형전이 검증</button>
+            <button id="btnExtPurposeSynthRun" class="btn emerald">목적기반 자율창조·자가수정(코드/3D/영상)</button>
+          </div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <select id="extVideoSel" style="background:var(--bg-canvas); border:1px solid var(--border-strong); padding:4px 6px; font-size:11px;">
+            <option value="forest_river">학습1: 자연 숲·강물 (forest_river)</option>
+            <option value="couple_dance">학습2: 인체 전신 무용 (couple_dance)</option>
+            <option value="inzoi_studio">학습3: 실사 캐릭터 (inzoi_studio)</option>
+            <option value="aurora_night">학습4: 야간 암부·오로라 (aurora_night)</option>
+            <option value="azeria">미지1: azeria (held-out)</option>
+            <option value="orkan">미지2: orkan (held-out)</option>
+            <option value="daytime_64d">미지3: 64dZGBCELBc (held-out)</option>
+          </select>
+          <select id="extSwapSel" style="background:var(--bg-canvas); border:1px solid var(--border-strong); padding:4px 6px; font-size:11px;">
+            <option value="">광원 스왑: 없음(원본)</option>
+            <option value="aurora_night">광원 스왑 ← 야간 오로라</option>
+            <option value="forest_river">광원 스왑 ← 자연 숲</option>
+            <option value="inzoi_studio">광원 스왑 ← 스튜디오</option>
+          </select>
+          <label style="font-size:11px;">프레임 t <input id="extFrameSl" type="range" min="0" max="90" value="18" style="width:90px; vertical-align:middle;"></label>
+          <label style="font-size:11px;">광량 <input id="extIllumSl" type="range" min="10" max="160" value="100" style="width:90px; vertical-align:middle;"> <span id="extIllumVal" class="mono">1.00×</span></label>
+          <label style="font-size:11px;">가림막 X <input id="extOccSl" type="range" min="-10" max="90" value="-10" style="width:85px; vertical-align:middle;"> <span id="extOccVal" class="mono">없음</span></label>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:6px;">
+          <div><div class="metric-label">원본 실영상 프레임</div><img id="extImgOrig" style="width:100%; border:1px solid var(--border-strong); background:#05080F; min-height:95px;"></div>
+          <div><div class="metric-label">실시간 재조합·교란 픽셀</div><img id="extImgLive" style="width:100%; border:1px solid var(--border-strong); background:#05080F; min-height:95px;"></div>
+          <div><div class="metric-label">실시간 픽셀 XOR 변화 히트맵</div><img id="extImgDiff" style="width:100%; border:1px solid var(--border-strong); background:#05080F; min-height:95px;"></div>
+        </div>
+        <div id="extBitStrip" class="mono" style="font-size:10.5px; background:var(--bg-canvas); border:1px solid var(--border-hair); padding:6px; line-height:1.6;">
+          실시간 32비트 픽셀 레일: 슬라이더를 움직이거나 자가학습 버튼을 누르세요.
+        </div>
+        <div id="extLiveLogBox" class="scroll-list" style="max-height:280px;">
+          <div class="kv">실제 외부 영상(.mp4)을 분해·재조합·교란하며 자가 배선되는 연속 상태 전이 로그가 여기에 표시됩니다.</div>
         </div>
       </div>
 
@@ -1139,6 +1253,352 @@
         }
       });
 
+      document.getElementById('btnRunProcessGrounding')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnRunProcessGrounding');
+        const box = document.getElementById('containmentWitnessBox');
+        const badge = document.getElementById('containmentBadge');
+        if (b) b.disabled = true;
+        if (badge) { badge.textContent = 'docs/10 실측 중 (GTX 1060 CUDA)...'; badge.className = 'badge'; }
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'process_grounding', run_hw_sweep: true, force_n: 480 }),
+          });
+          const data = await resp.json();
+          const r = data && data.result;
+          if (!r || !box) return;
+          const rm = r.raymarch_wavelength || {};
+          const ca = rm.cam_a_occluded || {};
+          const cb = rm.cam_b_parallax_revealed || {};
+          const lim = rm.gtx1060_limits || {};
+          const d60 = lim.first_frame_drop_below_60hz;
+          const dRep60 = lim.first_drop_60hz_hierarchical_reproj;
+          const dDel60 = lim.first_drop_60hz_hierarchical_delta;
+          const sw640 = (lim.sweeps || []).find((s) => s.resolution === '640x360') || {};
+          const hd720 = (lim.hd_delta_probes || []).find((s) => s.resolution === '1280x720') || {};
+          const cli = rm.causal_layer_invariance_640x360 || {};
+          const efm = rm.existing_frame_causal_memory || {};
+          const ck5 = rm.compositional_knowledge_5layer || {};
+          const ckm = ck5.causal_co_motion_coupling || {};
+          const ckr = ((ck5.cross_source_recombinations || {}).dance_x_forest || {}).recombinations || {};
+          const monLast = (efm.live_monitor_1080p || []).slice(-1)[0] || {};
+          const vidLast = (efm.real_video || []).slice(-1)[0] || {};
+          const tr = r.timeline_3d_ring || {};
+          const sb = tr.subdivision_benchmark || {};
+          const fa = r.four_axis_discernment || {};
+          const ufc = fa.unfixed_axis_collapse || {};
+          const cdef = (fa.common_vs_non_common || {}).common_definitions || {};
+          const a3 = fa.three_section_self_alignment || {};
+          const orch = r.thin_orchestrator || {};
+          const rb = orch.rollback_guard_test || {};
+          const dbc = r.db_commit || {};
+          if (badge) {
+            const okAll = Boolean(rm.parallax_subject_revealed && rb.exact_state_restored && ufc.meaning_collapsed && a3.all_sections_aligned_after);
+            badge.textContent = `docs/10 ${okAll ? 'VERIFIED' : 'PARTIAL'} · 5층원복 ${((ck5.decomposed_sources || [])[0] || {}).zero_cut_roundtrip_psnr_db ?? '-'}dB · 1080p ${monLast.achieved_hz ?? '-'}Hz`;
+            badge.className = 'badge ' + (okAll ? 'growth' : 'variable');
+          }
+          const imgsHtml = (rm.preview_cam_a_png && rm.preview_cam_b_png)
+            ? `<div style="display:flex; gap:8px; margin-top:6px; flex-wrap:wrap;">` +
+              `<div><div class="kv">시점 A (기둥 폐색 · subject=0)</div><img src="${rm.preview_cam_a_png}" style="width:192px;height:114px;image-rendering:pixelated;border:1px solid var(--border-strong);"></div>` +
+              `<div><div class="kv">시점 B (시차 이동 · subject=${((cb.stage2_to_4_chained_attributes || {}).per_geom_chain || {}).subject_box?.ray_count ?? 0}광선 노출)</div><img src="${rm.preview_cam_b_png}" style="width:192px;height:114px;image-rendering:pixelated;border:1px solid var(--border-strong);"></div>` +
+              `</div>`
+            : '';
+          const proofHtml = ck5.proof_image_url
+            ? `<div style="margin-top:6px;"><div class="kv">무손실 5층 분해(명암·색감·질감·구조·운동성) → 무재렌더링 교차 재조합 실증</div><img src="${ck5.proof_image_url}?t=${Date.now()}" style="width:100%;max-width:680px;border:1px solid var(--border-strong);"></div>`
+            : '';
+          const loc1024 = (sb.adaptive_local_boundary_subdivision || []).slice(-1)[0] || {};
+          box.innerHTML = [
+            `<div class="trace-item"><div class="trace-top"><strong>1. 무손실 5층 인과 지식화(명암·색감·질감·구조·운동성) & 무재렌더링 재조합</strong><span class="badge growth">원복 PSNR ${((ck5.decomposed_sources || [])[0] || {}).zero_cut_roundtrip_psnr_db ?? '-'}dB · 1080p ${monLast.achieved_hz ?? '-'}Hz</span></div>` +
+            `<div class="kv">동반운동 인과(t→t+1): 사건=<strong>${ckm.event_classification || '-'}</strong> · 고유색 오차감소=<strong>${((ckm.layer_co_movement || {}).albedo || {}).motion_explained_err_drop_pct ?? '-'}%</strong> · 질감=<strong>${((ckm.layer_co_movement || {}).texture_micro || {}).motion_explained_err_drop_pct ?? '-'}%</strong> · 구조=<strong>${((ckm.layer_co_movement || {}).structure_edge || {}).motion_explained_err_drop_pct ?? '-'}%</strong> · 기억예측설명률=<strong>${ckm.explained_by_stored_knowledge_pct ?? '-'}%</strong></div>` +
+            `<div class="kv">교차재조합(Dance×Forest): 조명전이 구조보존 <strong>${(ckr.lighting_transfer || {}).a_structure_edge_corr ?? '-'}</strong> · 색감(a*,b*) 전이 L*오차 <strong>${(ckr.chromaticity_transfer || {}).a_luma_preserved_delta ?? '-'}</strong> · 질감교체 구조보존 <strong>${(ckr.texture_transfer || {}).a_structure_edge_corr ?? '-'}</strong></div>` +
+            `<div class="kv">6계층 불변/변화 분리(640×360): 무변화 <strong>${(cli.event_A_no_change || {}).achieved_hz ?? '-'}Hz</strong> · 매질만 <strong>${(cli.event_B_medium_only || {}).achieved_hz ?? '-'}Hz</strong> · 조명만 <strong>${(cli.event_C_lighting_only || {}).achieved_hz ?? '-'}Hz</strong> · 동적물체만 <strong>${(cli.event_D_dynamic_object_only || {}).achieved_hz ?? '-'}Hz</strong> · 실모니터 <strong>${monLast.resolution || '-'} @ ${monLast.achieved_hz ?? '-'}Hz (RGB색보존=${String(monLast.color_preserved)})</strong></div>${proofHtml}${imgsHtml}</div>`,
+            `<div class="trace-item"><div class="trace-top"><strong>2. (x·y·z)⊂Timeline(t) 순환 링 & 국소 경계 세분화</strong><span class="badge growth">복사 ${tr.payload_copies_during_rotate ?? '-'}회 · 롤백복원=${String(rb.exact_state_restored)}</span></div>` +
+            `<div class="kv">Hand-off(ms→s=${tr.handoff_ms_to_sec}, s→m=${tr.handoff_sec_to_min}) · 캐시재사용=${tr.cache_hits}/${tr.ticks_ingested} · 전역격자 폭증점: <strong>N=${sb.uniform_memory_explosion_N} (16GB)</strong> vs 국소경계 <strong>${loc1024.local_vram_mb ?? '-'}MB (${loc1024.memory_saving_ratio_pct ?? '-'}% 절감)</strong></div></div>`,
+            `<div class="trace-item"><div class="trace-top"><strong>3. 4축(크기·스케일·관계·원리) 공통정의 분별 & 3단면 자기 정렬</strong><span class="badge">미고정붕괴=${String(ufc.meaning_collapsed)} · DB미지정간선=${dbc.db_unspecified_edges ?? '-'}</span></div>` +
+            `<div class="kv">축별 판정(60초 vs 10진): 크기=<strong>${(ufc.contradictory_axis_verdicts || {}).magnitude}</strong>, 스케일=<strong>${(ufc.contradictory_axis_verdicts || {}).scale}</strong>, 관계=<strong>${(ufc.contradictory_axis_verdicts || {}).relation}</strong>, 원리=<strong>${(ufc.contradictory_axis_verdicts || {}).principle}</strong></div>` +
+            `<div class="kv">보존 공통관계: <strong>${(cdef.preserved_relations || []).join(', ')}</strong> · 3단면 정렬 완료: <strong>${String(a3.all_sections_aligned_after)}</strong> (직렬연산 ${orch.serialized_ops_count}회)</div></div>`,
+            (() => {
+              const udb = r.unified_correlation_db || {};
+              const pop = udb.populate || {};
+              const dm = pop.diff_matrix || {};
+              const uVid = ((udb.unseen_probes || {}).unseen_video_azeria || {});
+              const anc = uVid.closest_same_domain_anchor || {};
+              const xtwins = (uVid.cross_domain_isomorphic_matches || []).map((m) => `${m.anchor_domain}(분기:${m.divergence_start_axis})`).join(', ');
+              return `<div class="trace-item"><div class="trace-top"><strong>4. 통합 상관관계 DB (9도메인 · ${dm.entities_indexed ?? '-'}개체 · ${pop.constituent_correlations_count ?? '-'}상관 · ${dm.pairwise_diffs_indexed ?? '-'}쌍 4축분화)</strong><span class="badge growth">교차동형 ${dm.cross_domain_isomorphic_edges ?? '-'} · 미지정 ${pop.db_unspecified_edges ?? '-'}</span></div>` +
+                `<div class="kv">미지 영상(azeria) DB 감지: 최근접 <strong>${anc.entity_a || '-'}</strong> · 동일범위 <strong>${(anc.same_up_to_layers || []).join(' → ')}</strong> · 최초분기 <strong>${anc.divergence_start_axis || '-'}</strong></div>` +
+                `<div class="kv">변화층: <strong>${(anc.changed_constituents || []).join(', ') || '-'}</strong> · 불변층: <strong>${(anc.invariant_constituents || []).join(', ') || '-'}</strong> · 교차도메인 동형: <strong>${xtwins || '-'}</strong></div></div>`;
+            })(),
+            (() => {
+              const br = r.camera_3d_2d_bridge || {};
+              const si = r.si_ladder_and_4k8k_pipeline || {};
+              const vi = si.visible_interval_on_si_ladder || {};
+              const bs0 = (si.ffprobe_real_bitstreams || [])[0] || {};
+              const go = br.ocular_frustum_grounding || {};
+              const c6 = br.six_depth_cues_3d_calibration || {};
+              const q1 = c6.cue1_perspective_size_and_frustum || {};
+              const q3 = c6.cue3_motion_parallax_2d_to_3d_recovery || {};
+              const q4 = c6.cue4_texture_frequency_gradient || {};
+              const q5 = c6.cue5_aerial_perspective_attenuation || {};
+              const vlist = (br.external_2d_video_3d_inference || []).map((v) => `${v.label}(전경${v.depth_strata_pct?.foreground_near_pct}%/미지음영${v.depth_strata_pct?.depth_ambiguous_shadow_pct}%)`).join(' · ');
+              const img3d = br.proof_image_url ? `<div style="margin-top:6px;"><img src="${br.proof_image_url}?t=${Date.now()}" style="width:100%;max-width:680px;border:1px solid var(--border-strong);"></div>` : '';
+              return `<div class="trace-item"><div class="trace-top"><strong>5. 연속 SI 축척(10⁻¹⁸~10⁸m) · CIE 1931 적분 · 4K/8K 생성기전(ffprobe) · 3D↔2D 6단서</strong><span class="badge growth">개념접지 ${(go.bound_count || 0) + (si.external_concepts_bound || []).length}건 · 단서 ${c6.cues_verified_count ?? '-'}/6</span></div>` +
+                `<div class="kv">가시구간([3.8×10⁻⁷~7.0×10⁻⁷m] ⊂ 전자기 연속체, 주파수 ${(vi.coupled_frequency_hz || [])[0] ? `${(vi.coupled_frequency_hz[0]/1e12).toFixed(0)}~${(vi.coupled_frequency_hz[1]/1e12).toFixed(0)}THz` : '-'}) · 실비트스트림(${bs0.file || '-'}): <strong>${bs0.codec || '-'}/${bs0.pix_fmt || '-'}/${bs0.color_space || '-'} · P프레임=원본의 ${bs0.p_frame_pct_of_raw ?? '-'}%</strong></div>` +
+                `<div class="kv">원근(1920×1080=0.048°/px): 근거리 ${q1.near_box_2d_width_px}px(${q1.backprojected_near_width_m}m) vs 원거리 ${q1.far_box_2d_width_px}px(${q1.backprojected_far_width_m}m) · 2D→3D 시차 역복원: <strong>ρ=${q3.spearman_rank_corr_vs_true_3d} · 오차 ${q3.median_abs_error_m}m (${q3.median_rel_error_pct}%)</strong></div>` +
+                `<div class="kv">질감압축(원/근)=<strong>${q4.frequency_compression_ratio_far_over_near}×</strong> · 대기채도감쇠=<strong>${q5.aerial_chroma_attenuation_pct}%</strong> · 외부 2D영상 3D추론: <strong>${vlist || '-'}</strong></div>${img3d}</div>`;
+            })(),
+            (() => {
+              const al = r.active_alignment_and_language || {};
+              const lt = al.lang_true_then_converge || {};
+              const lf = al.lang_false_rejected || {};
+              const li = al.lang_irreducible_structure || {};
+              const trA = lt.active_alignment_trace || {};
+              const trI = li.active_alignment_trace || {};
+              const imgAl = al.proof_image_url ? `<div style="margin-top:6px;"><img src="${al.proof_image_url}?t=${Date.now()}" style="width:100%;max-width:680px;border:1px solid var(--border-strong);"></div>` : '';
+              return `<div class="trace-item"><div class="trace-top"><strong>6. 능동 다축 현실-동기화 탐색 & DB구동 한국어 명제↔실픽셀 진위 검증</strong><span class="badge growth">참명제=${String(lt.utterance_matches_reality_before)} · 거짓기각=${String(!lf.utterance_matches_reality_before)}</span></div>` +
+                `<div class="kv">사례 A("${lt.utterance || '-'}"): 탐색 ${(trA.steps_executed || []).length}스텝 → 수렴 <strong>${(trA.converged_axes || []).length}/5축 완료</strong> · 거짓명제("${lf.utterance || '-'}") 실픽셀 검증: <strong>${String(lf.utterance_matches_reality_before)}</strong></div>` +
+                `<div class="kv">사례 C("${li.utterance || '-'}"): 수렴 불가 축 정직 판별 <strong>${Object.keys(trI.irreducible_axes || {}).join(',') || '-'}</strong> (간섭롤백 ${trI.cross_axis_interferences_caught ?? 0}회)</div>${imgAl}</div>`;
+            })(),
+            (() => {
+              const sd = r.string_data_execution_grounding || {};
+              const fals = sd.db_deletion_falsification_proof || {};
+              const sep = sd.optical_separation_proofs || {};
+              const un = sd.unseen_concepts_acquired_and_executed || {};
+              const ul = sd.universal_unit_ladders || {};
+              const dec = sd.decimal_shift_observability || {};
+              const inv = sd.self_inventory_epistemic_boundary || {};
+              const unStr = Object.entries(un).map(([k, v]) => `${k}(${(v.verified_primitives || []).length}기저:${v.connection_status})`).join(' · ');
+              const f32ulp = (dec.ieee754_bit_level_observation || [])[0] || {};
+              const imgSd = sd.proof_image_url ? `<div style="margin-top:6px;"><img src="${sd.proof_image_url}?t=${Date.now()}" style="width:100%;max-width:680px;border:1px solid var(--border-strong);"></div>` : '';
+              return `<div class="trace-item"><div class="trace-top"><strong>7. 문자열↔실행 검증 (${sd.total_verified_executable_concepts_in_db ?? '-'}개념 · ${ul.ladders_verified_count ?? '-'}단위사다리 · 소수점관측 · 자기인벤토리)</strong><span class="badge ${fals.falsification_passed ? 'growth' : 'variable'}">DB삭제반증=${String(fals.falsification_passed)} · 미지정=${sd.db_unspecified_edges ?? '-'}</span></div>` +
+                `<div class="kv">단위승격사다리(${(ul.ladder_ids || []).join(', ')}): 시간DB삭제시=<strong>${fals.unit_ladder_time_during_delete || '-'}</strong> → 복구후=<strong>${fals.unit_ladder_time_after_restore || '-'}</strong> · MuJoCo질량관성=<strong>${String(ul.mujoco_mass_inertia_verified)}</strong> · Python컴파일=<strong>${ul.python_live_compile_summary?.ast_nodes ?? '-'}AST→${ul.python_live_compile_summary?.bytecode_instructions ?? '-'}op(${ul.python_live_compile_summary?.raw_vm_bytes ?? '-'}B)</strong></div>` +
+                `<div class="kv">소수점 변화 관측: IEEE-754 f32(1+1e-8) 비트변화=<strong>${String(f32ulp.f32_bit_changed_vs_1_0)}</strong>(f64=<strong>${String(f32ulp.f64_bit_changed_vs_1_0)}</strong>) · 미지복합: <strong>${unStr || '-'}</strong></div>` +
+                `<div class="kv">자기인벤토리 — 보유도구: <strong>${(inv.what_i_have_installed_tools || []).join(', ') || '-'}</strong> · 미보유(정직경계): <strong>${(inv.what_i_do_not_have_installed || []).join(', ') || '-'}</strong></div>` +
+                `<div class="kv">3D 광원이동 분리: 광원=<strong>${sep.mujoco_3d_light_moved_vs_base?.['광원'] || '-'}</strong> / 조도=<strong>${sep.mujoco_3d_light_moved_vs_base?.['조도'] || '-'}</strong> / 노출=<strong>${sep.mujoco_3d_light_moved_vs_base?.['노출'] || '-'}</strong> · 국소반사 vs 색온도: 반사=<strong>${sep.mujoco_3d_local_albedo_vs_base?.['반사'] || '-'}</strong> / 색온도=<strong>${sep.mujoco_3d_local_albedo_vs_base?.['색온도'] || '-'}</strong></div>${imgSd}</div>`;
+            })(),
+          ].join('');
+        } catch (err) {
+          if (box) box.innerHTML = `<div class="kv">docs/10 검증 실패: ${err}</div>`;
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+
+      document.getElementById('btnRunLangAlign')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnRunLangAlign');
+        const inp = document.getElementById('langAlignInput');
+        const sc = document.getElementById('langAlignScenario');
+        const box = document.getElementById('containmentWitnessBox');
+        const badge = document.getElementById('containmentBadge');
+        if (b) b.disabled = true;
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'language_align', utterance: inp ? inp.value : '', scenario: sc ? sc.value : 'forest_perturbed' }),
+          });
+          const data = await resp.json();
+          const res = data && data.result && data.result.result;
+          if (!res || !box) return;
+          const tr = res.active_alignment_trace || {};
+          const clsStr = (res.before_clause_verification || []).map((c) => `[${(c.grounded_axes || []).join('+')}:${c.claim}⇒${String(c.verified_against_reality)}]`).join(' ');
+          if (badge) {
+            badge.textContent = `언어대조=${String(res.utterance_matches_reality_before)} · 수렴 ${(tr.converged_axes || []).length}/5`;
+            badge.className = 'badge ' + (res.utterance_matches_reality_before ? 'growth' : 'variable');
+          }
+          box.insertAdjacentHTML('afterbegin',
+            `<div class="trace-item"><div class="trace-top"><strong>한국어 명제↔실픽셀 검증: "${res.utterance}"</strong><span class="badge ${res.utterance_matches_reality_before ? 'growth' : 'variable'}">현실일치=${String(res.utterance_matches_reality_before)}</span></div>` +
+            `<div class="kv">절별 실측 판정: <strong>${clsStr || '-'}</strong></div>` +
+            `<div class="kv">능동 탐색 후 수렴축: <strong>${(tr.converged_axes || []).join(', ') || '-'}</strong> · 수렴불가축: <strong>${Object.keys(tr.irreducible_axes || {}).join(', ') || '없음'}</strong></div></div>`
+          );
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+
+      document.getElementById('btnRunStringDataGround')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnRunStringDataGround');
+        const inp = document.getElementById('stringExecConceptInput');
+        const box = document.getElementById('containmentWitnessBox');
+        const badge = document.getElementById('containmentBadge');
+        if (b) b.disabled = true;
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'dynamic_cognitive_cycle', enqueue_concepts: inp ? inp.value : '', max_concepts_per_tick: 8, allow_live_web: true }),
+          });
+          const data = await resp.json();
+          const dc = data && data.result && data.result.result;
+          if (!dc || !box) return;
+          const probed = (dc.concepts_self_probed_this_tick || []).map((p) => `${p.concept_key}(${p.discovered_handle?.handle_type}:${p.connection_status})`).join(' · ');
+          const iso = dc.natural_providence_isomorphisms || {};
+          const dualStr = (iso.dual_plus2_minus2_conservation_links || []).map((pair) => pair.join('↔')).join(', ');
+          const mv = dc.multiscale_visual_extent_discernment || {};
+          const brs = (mv.differentiated_sub_branches || []).map((x) => `${x.branch_id} [${x.boundary_character}]`).join(' | ');
+          const imgMv = mv.proof_image_url ? `<div style="margin-top:6px;"><img src="${mv.proof_image_url}?t=${Date.now()}" style="width:100%;max-width:680px;border:1px solid var(--border-strong);"></div>` : '';
+          if (badge) {
+            badge.textContent = `자율탐구 ${(dc.concepts_self_probed_this_tick || []).length}건 · 자연섭리동형 ${iso.graph_isomorphic_edges ?? 0}링크`;
+            badge.className = 'badge growth';
+          }
+          box.insertAdjacentHTML('afterbegin',
+            `<div class="trace-item"><div class="trace-top"><strong>동적 자율 인지 틱 · 외부수식(SymPy/SciPy)↔실행 · 자연섭리 동형 분화</strong><span class="badge growth">미지정=${dc.db_unspecified_edges ?? '-'} · 잔여큐=${dc.remaining_pending_in_curiosity_queue ?? '-'}</span></div>` +
+            `<div class="kv">자율 실행 탐구 결과: <strong>${probed || '-'}</strong></div>` +
+            `<div class="kv">자연섭리 동형 링크(+2↔-2 보존쌍): <strong>${dualStr || '-'}</strong> (총 ${iso.graph_isomorphic_edges ?? 0}간선)</div>` +
+            `<div class="kv">공통줄기 동일영역: <strong>${mv.shared_trunk_same_region?.identical_area_pct ?? '-'}%</strong> · 자동 분화된 하위 갈래: <strong>${brs || '-'}</strong></div>${imgMv}</div>`
+          );
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+
+      document.getElementById('btnRunGoalDecompose')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnRunGoalDecompose');
+        const inp = document.getElementById('goalDecomposeInput');
+        const box = document.getElementById('containmentWitnessBox');
+        const badge = document.getElementById('containmentBadge');
+        if (b) b.disabled = true;
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'goal_decompose', goal: inp ? inp.value : '게임 엔진', max_components: 12, auto_probe_wave1_count: 4, allow_live_web: true }),
+          });
+          const data = await resp.json();
+          const gd = data && data.result && data.result.result;
+          if (!gd || !box) return;
+          const rd = gd.readiness_summary || {};
+          const gaps = gd.four_way_gap_analysis || {};
+          const dag = (gd.dependency_dag_curriculum || []).map((x) => `${x.step_index}.${x.component_key}`).join(' → ');
+          const w1 = (gd.wave1_autonomously_probed || []).map((w) => `${w.component_key}(${w.handle_type}:${w.connection_status})`).join(' · ');
+          const outB = (gaps.outside_host_hardware_or_compiler_boundary || []).map((x) => x.component).join(', ') || '없음';
+          if (badge) {
+            badge.textContent = `목표해체 ${rd.total_extracted_components ?? 0}요소 · 로컬기반 ${rd.local_substrate_coverage_pct ?? 0}%`;
+            badge.className = 'badge growth';
+          }
+          box.insertAdjacentHTML('afterbegin',
+            `<div class="trace-item"><div class="trace-top"><strong>상위 목표 자율 해체: "${gd.goal_topic}" (${gd.wiki_title} / ${gd.en_title || '-'})</strong><span class="badge growth">로컬기반 ${rd.local_substrate_coverage_pct ?? 0}% · 미지정=${gd.db_unspecified_edges ?? '-'}</span></div>` +
+            `<div class="kv">4갈래 결핍 분화: 보유+검증 <strong>${rd.have_code_and_verified_principle ?? 0}</strong> · 기반보유/원리필요 <strong>${rd.have_local_substrate_need_principle ?? 0}</strong> · 미보유/탐구가능 <strong>${rd.missing_both_locally_probeable ?? 0}</strong> · 호스트경계밖 <strong>${rd.outside_host_boundary ?? 0}</strong> (${outB})</div>` +
+            `<div class="kv">의존성 DAG 학습 순서: <strong>${dag || '-'}</strong></div>` +
+            `<div class="kv">1차 자율 탐구 실행 결과: <strong>${w1 || '-'}</strong></div></div>`
+          );
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+
+      document.getElementById('btnRunThoughtInterpret')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnRunThoughtInterpret');
+        const entInp = document.getElementById('deduceEntityInput');
+        const txtInp = document.getElementById('thoughtInterpretInput');
+        const box = document.getElementById('containmentWitnessBox');
+        const badge = document.getElementById('containmentBadge');
+        if (b) b.disabled = true;
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'thought_interpret', entity: entInp ? entInp.value : '', text: txtInp ? txtInp.value : '', allow_live_web: true }),
+          });
+          const data = await resp.json();
+          const ti = data && data.result && data.result.result;
+          if (!ti || !box) return;
+          const ed = ti.entity_deduction || {};
+          const di = ti.discourse_interpretation || {};
+          const inh = (ed.inherited_principles || []).map((p) => `${p.parent_principle}(${(p.inherited_si_wavelength_nm || [p.inherited_scale_property || '']).join ? (p.inherited_si_wavelength_nm || []).join('~') + 'nm' : p.inherited_scale_property})`).join(' + ');
+          const l3 = di.L3_teleological_convergence || {};
+          const l4 = di.L4_self_criterion_audit || {};
+          if (badge) {
+            badge.textContent = `연역:${ed.status || '-'} · 접지:${l4.grounded_concepts_matched_count ?? 0}`;
+            badge.className = 'badge growth';
+          }
+          box.insertAdjacentHTML('afterbegin',
+            `<div class="trace-item"><div class="trace-top"><strong>통합 사유 렌즈 · 원리 연역("${ed.entity_topic || '-'}") & 문맥/의도→과정→결과 해석</strong><span class="badge growth">미지정=${ed.db_unspecified_edges ?? 0}</span></div>` +
+            `<div class="kv">원리 연역 상속: <strong>${inh || '-'}</strong> · 형성과정: <strong>${(ed.causal_formation_process || []).join(', ') || '-'}</strong> · 실픽셀 대조(MuJoCo/Forest): <strong>${JSON.stringify(ed.live_pixel_cross_verification || {})}</strong></div>` +
+            `<div class="kv">L3 사유 수렴 구조 — 배제경로: <strong>${(l3.rejected_surface_paths || []).length}</strong> · 전제: <strong>${(l3.conditions_and_premises || []).length}</strong> · 목적: <strong>${(l3.intents_and_purposes || []).length}</strong> · 과정: <strong>${(l3.processes_and_mechanisms || []).length}</strong> · 결과: <strong>${(l3.convergent_outcomes || []).length}</strong></div>` +
+            `<div class="kv">L4 자기기준 대조: <strong>${l4.convergence_assessment || '-'}</strong></div></div>`
+          );
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+
+      document.getElementById('btnRunHumanCognitive')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnRunHumanCognitive');
+        const txtInp = document.getElementById('thoughtInterpretInput');
+        const box = document.getElementById('containmentWitnessBox');
+        const badge = document.getElementById('containmentBadge');
+        if (b) b.disabled = true;
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'human_cognitive', utterance: txtInp ? txtInp.value : '', run_multimodal_episodes: true, run_vf2_analogy: true }),
+          });
+          const data = await resp.json();
+          const hc = data && data.result && data.result.result;
+          if (!hc || !box) return;
+          const tomLast = ((hc.pragmatics_tom_trace || []).slice(-1)[0]) || {};
+          const homRes = (tomLast.L3_homonym_and_entity_resolutions || []).map((m) =>
+            m.resolved_sense_id
+              ? `${m.surface_word}→${m.resolved_sense_id}[${m.grounding_layer}]`
+              : `${m.surface_word}→음영경계(${(m.preserved_candidate_senses || []).join('/') || '미지'})`
+          ).join(' · ');
+          const sitSpaces = ((tomLast.L4_situation_model && tomLast.L4_situation_model.active_space) || []).map((s) => s.entity).join(', ');
+          const gpuW = tomLast.L4_gpu_fabric_resonance || {};
+          const gpuTop = (gpuW.resonating_nodes || []).slice(0, 4).map((n) => `${n.concept_id}(L${n.scale})`).join(', ');
+          const eps = (hc.multimodal_episodes || []).map((e) => `${e.source_media}(색:${e.signature?.dominant_db_cie1931_color}, AV동기:${e.signature?.visual_audio_spearman_sync}, 국소성:${e.signature?.mean_spatial_motion_locality_p95_over_mean})`).join(' · ');
+          const vf2 = hc.vf2_structural_analogies || {};
+          const hom = hc.digital_homeostasis || {};
+          if (badge) {
+            badge.textContent = `GPU파동:${gpuW.gpu_wave_ms ?? '-'}ms · 언어상태:${tomLast.pragmatic_logical_state || '-'}`;
+            badge.className = 'badge growth';
+          }
+          box.insertAdjacentHTML('afterbegin',
+            `<div class="trace-item"><div class="trace-top"><strong>통합 130K DB 스케일로터 · GTX 1060 GPU 파동 (${gpuW.gpu_wave_ms ?? '-'}ms)</strong><span class="badge growth">미지정=${vf2.db_unspecified_edges ?? 0} · 호흡=${hom.breathing_cadence_mode || '-'}</span></div>` +
+            `<div class="kv">1. L2~L5 심상·동음이의어·화용논리: 상태 <strong>${tomLast.pragmatic_logical_state || '-'}</strong> · 분별: <strong>${homRes || '-'}</strong> · L4활성공간: <strong>${sitSpaces || '없음'}</strong></div>` +
+            `<div class="kv">GPU 130K 파동 공명(${gpuW.mounted_nodes ?? 0}노드/${gpuW.mounted_edges ?? 0}엣지): <strong>${gpuTop || '-'}</strong></div>` +
+            `<div class="kv">해석된 속뜻: <strong>${tomLast.resolved_latent_meaning || '-'}</strong></div>` +
+            `<div class="kv">2. 다감각 시공간 사건 결합: <strong>${eps || '-'}</strong></div>` +
+            `<div class="kv">3. Gentner VF2 구조유비: <strong>${vf2.vf2_proven_analogies_count ?? 0}쌍</strong> · 4. 디지털 항상성: <strong>${hom.dominant_homeostatic_drive || '-'}</strong> (지시: ${hom.autonomous_action_directive || '-'})</div></div>`
+          );
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+
+      document.getElementById('btnRunCorrSense')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnRunCorrSense');
+        const inp = document.getElementById('corrProbeInput');
+        const box = document.getElementById('containmentWitnessBox');
+        const badge = document.getElementById('containmentBadge');
+        if (b) b.disabled = true;
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'correlation_sense', target: inp ? inp.value : '' }),
+          });
+          const data = await resp.json();
+          const s = data && data.result && data.result.sensing;
+          if (!s || !box) return;
+          const anc = s.closest_same_domain_anchor || {};
+          const xtwins = (s.cross_domain_isomorphic_matches || []).map((m) => `${m.anchor_domain}:${m.anchor_entity.split(':').slice(-1)[0]}[공통원리${(m.shared_principles || []).length},분기=${m.divergence_start_axis}]`).join(' · ');
+          if (badge) {
+            badge.textContent = `DB감지(${s.probe_domain}) · 분기=${anc.divergence_start_axis || '-'} · ${s.elapsed_ms}ms`;
+            badge.className = 'badge growth';
+          }
+          box.insertAdjacentHTML('afterbegin',
+            `<div class="trace-item"><div class="trace-top"><strong>상관DB 기준 즉석 감지: ${s.probe_entity} (${s.probe_domain})</strong><span class="badge growth">${s.db_entities_consulted}개체 대조 · ${s.elapsed_ms}ms</span></div>` +
+            `<div class="kv">최근접 기준: <strong>${anc.entity_a || '-'}</strong> · 동일 범위: <strong>${(anc.same_up_to_layers || []).join(' → ')}</strong> · 최초 분기축: <strong>${anc.divergence_start_axis || '-'}</strong></div>` +
+            `<div class="kv">변화 감지층: <strong>${(anc.changed_constituents || []).join(', ') || '없음'}</strong> · 불변 유지층: <strong>${(anc.invariant_constituents || []).join(', ') || '없음'}</strong></div>` +
+            `<div class="kv">타 도메인 원리·관계 동형: <strong>${xtwins || '없음'}</strong></div></div>`
+          );
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+
       document.getElementById('btnRunContainment')?.addEventListener('click', async () => {
         const b = document.getElementById('btnRunContainment');
         const sel = document.getElementById('containmentVideoSel');
@@ -1160,6 +1620,713 @@
             cvState = data.result;
             renderContainmentWitness(data.result);
           }
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+
+      // === 11. 4D (3D(x,y,z) x t) Hierarchical Volume-Rotor Game-Engine Scrubber ===
+      const w4dCanvas = document.getElementById('w4dCanvas');
+      const w4dCtx = w4dCanvas ? w4dCanvas.getContext('2d') : null;
+      const w4dState = {
+        frame: null,
+        branch: 'branch_A',
+        tick: 180,
+        playing: false,
+        timer: null,
+        yaw: 2.24,
+        pitch: 0.48,
+        dist: 11.2,
+        dragging: false,
+        lastX: 0,
+        lastY: 0,
+        busy: false,
+      };
+
+      function w4dQuatToMat(q) {
+        const [w, x, y, z] = q || [1, 0, 0, 0];
+        return [
+          [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+          [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+          [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+        ];
+      }
+      function w4dMatMulVec(M, v) {
+        return [
+          M[0][0] * v[0] + M[0][1] * v[1] + M[0][2] * v[2],
+          M[1][0] * v[0] + M[1][1] * v[1] + M[1][2] * v[2],
+          M[2][0] * v[0] + M[2][1] * v[1] + M[2][2] * v[2],
+        ];
+      }
+      function w4dProject(p) {
+        if (!w4dCanvas) return null;
+        const W = w4dCanvas.width, H = w4dCanvas.height;
+        const lx = 0.5, ly = 0.6, lz = 0.5;
+        const cy = Math.cos(w4dState.yaw), sy = Math.sin(w4dState.yaw);
+        const cp = Math.cos(w4dState.pitch), sp = Math.sin(w4dState.pitch);
+        const camX = lx + w4dState.dist * cp * cy;
+        const camY = ly + w4dState.dist * cp * sy;
+        const camZ = lz + w4dState.dist * sp;
+        const fx = lx - camX, fy = ly - camY, fz = lz - camZ;
+        const fn = Math.hypot(fx, fy, fz) || 1;
+        const F = [fx / fn, fy / fn, fz / fn];
+        const up0 = Math.abs(F[2]) > 0.98 ? [0, -1, 0] : [0, 0, 1];
+        const rx = F[1] * up0[2] - F[2] * up0[1];
+        const ry = F[2] * up0[0] - F[0] * up0[2];
+        const rz = F[0] * up0[1] - F[1] * up0[0];
+        const rn = Math.hypot(rx, ry, rz) || 1;
+        const R = [rx / rn, ry / rn, rz / rn];
+        const U = [
+          R[1] * F[2] - R[2] * F[1],
+          R[2] * F[0] - R[0] * F[2],
+          R[0] * F[1] - R[1] * F[0],
+        ];
+        const dx = p[0] - camX, dy = p[1] - camY, dz = p[2] - camZ;
+        const zc = dx * F[0] + dy * F[1] + dz * F[2];
+        if (zc < 0.2) return null;
+        const xc = dx * R[0] + dy * R[1] + dz * R[2];
+        const yc = dx * U[0] + dy * U[1] + dz * U[2];
+        const f = H * 1.12;
+        return [W * 0.5 + (xc / zc) * f, H * 0.5 - (yc / zc) * f, zc];
+      }
+      function w4dDrawBox(center, quat, hx, hy, hz, stroke, fill) {
+        const M = w4dQuatToMat(quat);
+        const signs = [
+          [-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
+          [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1],
+        ];
+        const pts = signs.map((s) => {
+          const r = w4dMatMulVec(M, [s[0] * hx, s[1] * hy, s[2] * hz]);
+          return w4dProject([center[0] + r[0], center[1] + r[1], center[2] + r[2]]);
+        });
+        if (pts.some((p) => !p)) return;
+        const edges = [
+          [0, 1], [1, 2], [2, 3], [3, 0],
+          [4, 5], [5, 6], [6, 7], [7, 4],
+          [0, 4], [1, 5], [2, 6], [3, 7],
+        ];
+        if (fill) {
+          const faces = [[4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+          w4dCtx.fillStyle = fill;
+          faces.forEach((fc) => {
+            w4dCtx.beginPath();
+            w4dCtx.moveTo(pts[fc[0]][0], pts[fc[0]][1]);
+            for (let i = 1; i < fc.length; i++) w4dCtx.lineTo(pts[fc[i]][0], pts[fc[i]][1]);
+            w4dCtx.closePath();
+            w4dCtx.fill();
+          });
+        }
+        w4dCtx.strokeStyle = stroke;
+        w4dCtx.lineWidth = 1.2;
+        w4dCtx.beginPath();
+        edges.forEach(([a, b]) => {
+          w4dCtx.moveTo(pts[a][0], pts[a][1]);
+          w4dCtx.lineTo(pts[b][0], pts[b][1]);
+        });
+        w4dCtx.stroke();
+      }
+      function w4dDrawScene() {
+        if (!w4dCtx || !w4dCanvas) return;
+        const W = w4dCanvas.width, H = w4dCanvas.height;
+        w4dCtx.fillStyle = '#05080F';
+        w4dCtx.fillRect(0, 0, W, H);
+        // Floor 3D grid (0Hz static coordinate plane)
+        w4dCtx.strokeStyle = 'rgba(56, 78, 112, 0.30)';
+        w4dCtx.lineWidth = 1;
+        for (let g = -5; g <= 5; g++) {
+          const a = w4dProject([g, -5, 0]), b = w4dProject([g, 5, 0]);
+          if (a && b) { w4dCtx.beginPath(); w4dCtx.moveTo(a[0], a[1]); w4dCtx.lineTo(b[0], b[1]); w4dCtx.stroke(); }
+          const c = w4dProject([-5, g, 0]), d = w4dProject([5, g, 0]);
+          if (c && d) { w4dCtx.beginPath(); w4dCtx.moveTo(c[0], c[1]); w4dCtx.lineTo(d[0], d[1]); w4dCtx.stroke(); }
+        }
+        const fr = w4dState.frame;
+        if (!fr) {
+          w4dCtx.fillStyle = '#94A3B8';
+          w4dCtx.font = '12px IBM Plex Mono, monospace';
+          w4dCtx.fillText('4D Volume-Rotor Engine 대기 중 — 위 실행 버튼을 누르세요', 20, 32);
+          return;
+        }
+        // Static L2 0Hz shell volumes
+        (fr.static_shell_t0 || []).forEach((st) => {
+          if (st.type === 'plane') return;
+          if (st.type === 'sphere') {
+            const pr = w4dProject(st.pos);
+            if (pr) {
+              w4dCtx.fillStyle = '#06B6D4';
+              w4dCtx.beginPath();
+              w4dCtx.arc(pr[0], pr[1], Math.max(4, (st.size[0] * H * 1.1) / pr[2]), 0, Math.PI * 2);
+              w4dCtx.fill();
+            }
+            return;
+          }
+          const isPillar = st.name === 'occlusion_pillar';
+          const isGlass = st.name === 'glass_partition';
+          const isRamp = st.name === 'launch_ramp';
+          const stroke = isPillar ? '#94A3B8' : isGlass ? '#22D3EE' : isRamp ? '#60A5FA' : 'rgba(100,116,139,0.45)';
+          const fill = isPillar ? 'rgba(51,65,85,0.42)' : isGlass ? 'rgba(34,211,238,0.16)' : isRamp ? 'rgba(59,130,246,0.22)' : null;
+          w4dDrawBox(st.pos, st.quat, st.size[0], st.size[1], st.size[2], stroke, fill);
+        });
+        // Observer -> Pillar shadow rays
+        if (fr.observer_pos) {
+          const op = fr.observer_pos;
+          const p0 = w4dProject(op);
+          const p1 = w4dProject([0.62, -1.02, 0.05]);
+          const p2 = w4dProject([-0.62, 0.22, 0.05]);
+          if (p0 && p1 && p2) {
+            w4dCtx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
+            w4dCtx.setLineDash([4, 3]);
+            w4dCtx.beginPath();
+            w4dCtx.moveTo(p0[0], p0[1]); w4dCtx.lineTo(p1[0], p1[1]);
+            w4dCtx.moveTo(p0[0], p0[1]); w4dCtx.lineTo(p2[0], p2[1]);
+            w4dCtx.stroke();
+            w4dCtx.setLineDash([]);
+          }
+        }
+        // Trails along t
+        const tr = fr.trails || {};
+        [['rolling_sphere', '#F43F5E'], ['agent_torso', '#10B981']].forEach(([k, col]) => {
+          const pts = tr[k] || [];
+          if (pts.length < 2) return;
+          w4dCtx.strokeStyle = col;
+          w4dCtx.lineWidth = 2;
+          w4dCtx.beginPath();
+          let started = false;
+          pts.forEach((pt) => {
+            const pr = w4dProject(pt);
+            if (!pr) return;
+            if (!started) { w4dCtx.moveTo(pr[0], pr[1]); started = true; } else { w4dCtx.lineTo(pr[0], pr[1]); }
+          });
+          w4dCtx.stroke();
+        });
+        // Dynamic L1 > L0 60Hz volumes
+        (fr.dynamic_volumes || []).forEach((dv) => {
+          const g0 = (dv.geoms || [])[0];
+          if (!g0) return;
+          const rgba = g0.rgba || [0.8, 0.8, 0.8, 1];
+          const rgbCss = `rgb(${Math.round(rgba[0] * 255)}, ${Math.round(rgba[1] * 255)}, ${Math.round(rgba[2] * 255)})`;
+          const fillCss = `rgba(${Math.round(rgba[0] * 255)}, ${Math.round(rgba[1] * 255)}, ${Math.round(rgba[2] * 255)}, 0.42)`;
+          if (g0.type === 'box') {
+            w4dDrawBox(dv.pos, dv.quat, g0.size[0], g0.size[1], g0.size[2], rgbCss, fillCss);
+          } else if (g0.type === 'cylinder') {
+            w4dDrawBox(dv.pos, dv.quat, g0.size[0], g0.size[0], g0.size[1], rgbCss, fillCss);
+          } else {
+            const pr = w4dProject(dv.pos);
+            if (pr) {
+              const rad = Math.max(4, (g0.size[0] * H * 1.12) / pr[2]);
+              w4dCtx.fillStyle = fillCss;
+              w4dCtx.strokeStyle = rgbCss;
+              w4dCtx.lineWidth = 1.8;
+              w4dCtx.beginPath();
+              w4dCtx.arc(pr[0], pr[1], rad, 0, Math.PI * 2);
+              w4dCtx.fill();
+              w4dCtx.stroke();
+            }
+          }
+        });
+        // Occlusion prediction band (unobserved phase kept — never null!)
+        if (fr.agent_occluded && fr.prediction_band) {
+          const pb = fr.prediction_band;
+          const c = [(pb.min[0] + pb.max[0]) * 0.5, (pb.min[1] + pb.max[1]) * 0.5, (pb.min[2] + pb.max[2]) * 0.5];
+          const h = [(pb.max[0] - pb.min[0]) * 0.5, (pb.max[1] - pb.min[1]) * 0.5, (pb.max[2] - pb.min[2]) * 0.5];
+          w4dDrawBox(c, [1, 0, 0, 0], h[0], h[1], h[2], '#E879F9', 'rgba(232, 121, 249, 0.16)');
+        }
+        // HUD
+        w4dCtx.fillStyle = '#E2E8F0';
+        w4dCtx.font = '11px IBM Plex Mono, monospace';
+        w4dCtx.fillText(
+          `${fr.branch_id} | t=${fr.t_s.toFixed(2)}s (tick ${fr.tick}/${fr.total_ticks}) | scrub_err=${fr.reconstruction_pos_error_m}m | contacts=${fr.active_contacts} | occluded=${fr.agent_occluded ? 'YES(예측띠보존)' : 'NO'}`,
+          10, 18
+        );
+      }
+
+      async function w4dScrub(branchId, tickVal) {
+        if (w4dState.busy) return;
+        w4dState.busy = true;
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'world_4d', op: 'scrub', branch_id: branchId, target_tick: Number(tickVal) }),
+          });
+          const data = await resp.json();
+          const res = data && data.result && data.result.result;
+          if (res && res.status === 'ok') {
+            w4dState.frame = res;
+            w4dState.branch = res.branch_id;
+            w4dState.tick = res.tick;
+            const lbl = document.getElementById('w4dTimeLabel');
+            if (lbl) lbl.textContent = `t = ${res.t_s.toFixed(2)}s (${res.tick} / ${res.total_ticks})`;
+            const sl = document.getElementById('w4dTickSlider');
+            if (sl) sl.value = String(res.tick);
+            const sel = document.getElementById('w4dBranchSel');
+            if (sel && Array.isArray(res.available_branches)) {
+              const curOpts = Array.from(sel.options).map((o) => o.value);
+              res.available_branches.forEach((bname) => {
+                if (!curOpts.includes(bname)) {
+                  const opt = document.createElement('option');
+                  opt.value = bname;
+                  opt.textContent = bname;
+                  sel.appendChild(opt);
+                }
+              });
+              sel.value = res.branch_id;
+            }
+            w4dDrawScene();
+          }
+        } finally {
+          w4dState.busy = false;
+        }
+      }
+
+      if (w4dCanvas) {
+        w4dCanvas.addEventListener('mousedown', (e) => { w4dState.dragging = true; w4dState.lastX = e.clientX; w4dState.lastY = e.clientY; });
+        window.addEventListener('mouseup', () => { w4dState.dragging = false; });
+        window.addEventListener('mousemove', (e) => {
+          if (!w4dState.dragging) return;
+          w4dState.yaw -= (e.clientX - w4dState.lastX) * 0.01;
+          w4dState.pitch = Math.max(0.08, Math.min(1.52, w4dState.pitch + (e.clientY - w4dState.lastY) * 0.01));
+          w4dState.lastX = e.clientX; w4dState.lastY = e.clientY;
+          w4dDrawScene();
+        });
+        w4dCanvas.addEventListener('wheel', (e) => {
+          e.preventDefault();
+          w4dState.dist = Math.max(4.5, Math.min(20.0, w4dState.dist + (e.deltaY > 0 ? 0.6 : -0.6)));
+          w4dDrawScene();
+        }, { passive: false });
+        w4dDrawScene();
+      }
+
+      document.querySelectorAll('.w4d-cam-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.w4d-cam-btn').forEach((x) => x.classList.remove('active'));
+          btn.classList.add('active');
+          const mode = btn.getAttribute('data-cam');
+          if (mode === 'front') { w4dState.yaw = 2.24; w4dState.pitch = 0.48; w4dState.dist = 11.2; }
+          else if (mode === 'side') { w4dState.yaw = 1.57; w4dState.pitch = 0.16; w4dState.dist = 11.6; }
+          else if (mode === 'top') { w4dState.yaw = 1.57; w4dState.pitch = 1.50; w4dState.dist = 12.6; }
+          w4dDrawScene();
+        });
+      });
+
+      document.getElementById('w4dTickSlider')?.addEventListener('input', (e) => {
+        w4dScrub(w4dState.branch, Number(e.target.value));
+      });
+      document.getElementById('w4dBranchSel')?.addEventListener('change', (e) => {
+        w4dState.branch = e.target.value;
+        w4dScrub(w4dState.branch, w4dState.tick);
+      });
+      document.getElementById('btnW4dPlay')?.addEventListener('click', () => {
+        const b = document.getElementById('btnW4dPlay');
+        w4dState.playing = !w4dState.playing;
+        if (b) b.textContent = w4dState.playing ? '⏸ 정지' : '▶ 재생';
+        if (w4dState.playing) {
+          w4dState.timer = setInterval(() => {
+            if (!w4dState.playing) return;
+            const nextT = (w4dState.tick + 4) % 301;
+            w4dScrub(w4dState.branch, nextT);
+          }, 90);
+        } else if (w4dState.timer) {
+          clearInterval(w4dState.timer);
+          w4dState.timer = null;
+        }
+      });
+
+      document.getElementById('btnW4dFullRun')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnW4dFullRun');
+        const badge = document.getElementById('w4dBadge');
+        const box = document.getElementById('w4dMetricsBox');
+        if (b) b.disabled = true;
+        if (badge) badge.textContent = '실물리 4D 계산 중...';
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'world_4d', op: 'full_verify', tick: 180, branch_tick: 90 }),
+          });
+          const data = await resp.json();
+          const r = data && data.result && data.result.result;
+          if (!r || !box) return;
+          const sim = r.simulate || {};
+          const cmp = sim.delta_ring_compression || {};
+          const sc = r.scrub_audit || {};
+          const aud = sc.roundtrip_audit || {};
+          const br = r.branch || {};
+          const div = br.causal_divergence || {};
+          const mv = r.multiview || {};
+          if (badge) {
+            badge.textContent = `무손실오차=${aud.max_pos_error_m ?? '-'}m · 압축=${cmp.vs_full_scene_dump_savings_pct ?? '-'}%`;
+            badge.className = 'badge growth';
+          }
+          const imgHtml = mv.proof_image_url ? `<div style="margin-top:6px;"><img src="${mv.proof_image_url}?t=${Date.now()}" style="width:100%;max-width:740px;border:1px solid var(--border-strong);"></div>` : '';
+          box.innerHTML =
+            `<div class="trace-item"><div class="trace-top"><strong>${sim.engine || 'MuJoCo 4D Volume-Rotor'}</strong><span class="badge growth">DB미지정=${br.db_unspecified_edges ?? 0}</span></div>` +
+            `<div class="kv">델타 링 압축: <strong>${cmp.delta_ring_total_bytes ?? '-'} B</strong> vs 전체덤프 ${cmp.naive_full_scene_dump_bytes ?? '-'} B (<strong>${cmp.vs_full_scene_dump_savings_pct ?? '-'}% 절감</strong> · 2D 1080p 대비 <strong>${cmp.vs_2d_1080p_compression_ratio_x ?? '-'}×</strong> · 정적 0Hz 생략 ${cmp.static_0hz_skipped_volume_ticks ?? 0}회)</div>` +
+            `<div class="kv">왕복 R/R⁻¹ 스크럽 검증 (${(aud.sequence_ticks || []).join('→')}): 최대 위치오차 <strong>${aud.max_pos_error_m ?? '-'} m</strong> · 최대 회전오차 <strong>${aud.max_quat_error_deg ?? '-'}°</strong> (무손실=${String(aud.lossless_verified)})</div>` +
+            `<div class="kv">t=1.50s 600N 인과 분기 (접두사 0..89 제로카피 공유): branch_A 상단상자 Z=<strong>${div.crate_top_z_parent_t3s_m ?? '-'}m(붕괴)</strong> vs branch_B Z=<strong>${div.crate_top_z_branch_t3s_m ?? '-'}m(직립유지)</strong> · 구체 분기거리 <strong>${mv.sphere_sep_m ?? '-'} m</strong></div>${imgHtml}</div>`;
+          await w4dScrub('branch_B', 180);
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+
+      document.getElementById('btnW4dBranchHere')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnW4dBranchHere');
+        const tickNow = Math.max(10, Math.min(280, Number(w4dState.tick || 90)));
+        const newName = `branch_t${tickNow}`;
+        if (b) b.disabled = true;
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              mode: 'world_4d',
+              op: 'branch',
+              parent_branch: w4dState.branch || 'branch_A',
+              branch_tick: tickNow,
+              target_body: 'rolling_sphere',
+              force_xyz: [-80, -580, 140],
+              duration_ticks: 6,
+              new_branch_id: newName,
+            }),
+          });
+          const data = await resp.json();
+          const res = data && data.result && data.result.result;
+          if (res && res.status === 'ok') {
+            await w4dScrub(newName, Math.min(300, tickNow + 90));
+          }
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+
+      document.getElementById('btnW4dPbrRun')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnW4dPbrRun');
+        const box = document.getElementById('w4dMetricsBox');
+        const badge = document.getElementById('w4dBadge');
+        if (b) b.disabled = true;
+        if (badge) badge.textContent = 'Blender 5.3 실사 PBR 바인딩 중...';
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'world_4d', op: 'render_pbr_blender', tick: Number(w4dState.tick || 180) }),
+          });
+          const data = await resp.json();
+          const r = data && data.result && data.result.result;
+          if (!r || !box) return;
+          const bm = r.scale_rotor_pbr_benchmark || {};
+          if (badge) { badge.textContent = `PBR LOD 감축=${bm.poly_reduction_pct ?? '-'}% · PSNR=${bm.psnr_db ?? '-'}dB`; badge.className = 'badge growth'; }
+          const imgHtml = r.proof_image_url ? `<div style="margin-top:6px;"><img src="${r.proof_image_url}?t=${Date.now()}" style="width:100%;max-width:740px;border:1px solid var(--border-strong);"></div>` : '';
+          box.insertAdjacentHTML('afterbegin',
+            `<div class="trace-item"><div class="trace-top"><strong>Blender ${bm.blender_version || '5.3'} 실사 포토그래메트리 PBR × 4D 델타 링</strong><span class="badge growth">폴리곤 ${bm.poly_reduction_pct ?? '-'}% 감축 · ${bm.speedup_x ?? '-'}× · PSNR ${bm.psnr_db ?? '-'}dB</span></div>` +
+            `<div class="kv">원본 LOD0 <strong>${bm.raw_lod0_polys ?? '-'}</strong> polys (${bm.raw_lod0_render_ms ?? '-'}ms) → 스케일로터 내재화 LOD <strong>${bm.internalized_lod_polys ?? '-'}</strong> polys (${bm.internalized_lod_render_ms ?? '-'}ms) · 2K HDRI/Normal 유지</div>` +
+            `<div class="kv">직결된 외부 실사 에셋: <strong>${(r.external_real_assets_bound || []).join(' · ')}</strong></div>${imgHtml}</div>`
+          );
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+
+      document.getElementById('btnW4dThoughtRun')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnW4dThoughtRun');
+        const box = document.getElementById('w4dMetricsBox');
+        const badge = document.getElementById('w4dBadge');
+        if (b) b.disabled = true;
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'world_4d', op: 'multi_thought', tick: Number(w4dState.tick || 180) }),
+          });
+          const data = await resp.json();
+          const r = data && data.result && data.result.result;
+          if (!r || !box) return;
+          if (badge) { badge.textContent = `다중사고 ${(r.parallel_thought_branches || []).length}분기 · L4 승격 완료`; badge.className = 'badge growth'; }
+          const ps = (r.parallel_thought_branches || []).map((p) => `<div class="kv"><strong>${p.persona_name} [${p.role}]</strong> (${p.goal_attainment_status}): ${p.predicted_future_outcome}</div>`).join('');
+          const nar = (r.narrative_creation_process && r.narrative_creation_process.L1_realized_multi_paragraph_story) || '';
+          box.insertAdjacentHTML('afterbegin',
+            `<div class="trace-item"><div class="trace-top"><strong>다중사고 · 4인 페르소나 반사실 분기 & 4계층 서사 창작 과정</strong><span class="badge growth">승격=${r.promoted_l4_unit_id || '-'} · 미지정=${r.db_unspecified_edges ?? 0}</span></div>` +
+            ps + `<div class="kv" style="margin-top:6px; white-space:pre-line; border-top:1px solid var(--border-hair); padding-top:6px;">${nar}</div></div>`
+          );
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+
+      document.getElementById('btnW4dOssRun')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnW4dOssRun');
+        const box = document.getElementById('w4dMetricsBox');
+        if (b) b.disabled = true;
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'world_4d', op: 'oss_deconstruct' }),
+          });
+          const data = await resp.json();
+          const r = data && data.result && data.result.result;
+          if (!r || !box) return;
+          const items = (r.deconstructions || []).map((d) =>
+            `<div class="kv"><strong>${d.engine_key}</strong> (${d.files_parsed}파일 / ${d.total_loc_parsed} LOC): 병목=[${d.t_now_flat_bottleneck}] ⇒ 치환=[${d.t_future_branch_B_scale_replacement}]</div>`
+          ).join('');
+          box.insertAdjacentHTML('afterbegin',
+            `<div class="trace-item"><div class="trace-top"><strong>로컬 오픈소스(Jolt / Godot / Three.js) 스케일 계층 해체 & 원리 치환 분기</strong><span class="badge growth">미지정=${r.db_unspecified_edges ?? 0}</span></div>${items}</div>`
+          );
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+
+      document.getElementById('btnW4dGateRun')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnW4dGateRun');
+        const inp = document.getElementById('w4dGatePacketInput');
+        const box = document.getElementById('w4dMetricsBox');
+        const badge = document.getElementById('w4dBadge');
+        if (b) b.disabled = true;
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'world_4d', op: 'vertical_gate_protocol', packet_text: inp ? inp.value : '' }),
+          });
+          const data = await resp.json();
+          const r = data && data.result && data.result.result;
+          if (!r || !box) return;
+          const lim = r.closure_and_staging_limits || {};
+          const cust = r.custom_packet_result || {};
+          const vc = r.vertical_chain_L0_to_L3 || {};
+          if (badge) { badge.textContent = `고정점닫힘=${String(lim.all_cases_fixed_point_closed)} · 완충=${lim.staging_buffer_filled}/${lim.staging_buffer_capacity}`; badge.className = 'badge growth'; }
+          const imgHtml = r.proof_image_url ? `<div style="margin-top:6px;"><img src="${r.proof_image_url}?t=${Date.now()}" style="width:100%;max-width:740px;border:1px solid var(--border-strong);"></div>` : '';
+          const rows = (r.L4_logic_gate_protocol_suite || []).map((x) =>
+            `<div class="kv">• "${x.packet}" ⇒ <strong>${x.protocol_outcome}</strong> (${x.closure_cycles}주기 닫힘 · ${(x.deviation_3d && x.deviation_3d.how_mode) || '완충격리'})</div>`
+          ).join('');
+          box.insertAdjacentHTML('afterbegin',
+            `<div class="trace-item"><div class="trace-top"><strong>§3+§12 수직 논리게이트 프로토콜 망 (Kiwi=0% · 가중치행렬=0%)</strong><span class="badge growth">미지정=${r.db_unspecified_edges ?? 0} · L0→L4</span></div>` +
+            `<div class="kv">L0→L3a 캐리 넘김: <strong>0xFF + 1 → ${vc.L1_to_L3a_number_carry_handoff?.lower_byte_after} (carry=${vc.L1_to_L3a_number_carry_handoff?.upper_byte_carry_handoff})</strong> · L3d 레이마칭 사과 파장: <strong>${vc.L3d_live_sdf_raymarch_sensory_bits?.apple_mean_wavelength_nm ?? '-'}nm</strong> (${vc.L3d_live_sdf_raymarch_sensory_bits?.device || '-'})</div>` +
+            `<div class="kv">입력 패킷("${cust.packet || '-'}"): <strong>${cust.protocol_outcome || '-'}</strong> · 활성 레일: <strong>${(cust.active_rails_after || []).join(', ')}</strong></div>` +
+            rows + imgHtml + `</div>`
+          );
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+
+      document.getElementById('btnW4dNestedRotorRun')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnW4dNestedRotorRun');
+        const box = document.getElementById('w4dMetricsBox');
+        const badge = document.getElementById('w4dBadge');
+        if (b) b.disabled = true;
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'world_4d', op: 'nested_fractal_rotor' }),
+          });
+          const data = await resp.json();
+          const r = data && data.result && data.result.result;
+          if (!r || !box) return;
+          const iso = (r.four_axis_cross_realm_isomorphism && r.four_axis_cross_realm_isomorphism.hardware_vs_mujoco3d_axes) || {};
+          if (badge) { badge.textContent = `4영역 R⁻¹ 무손실=${String(r.all_4_realms_exact_R_inv_restored)} · 원리축=${iso.principle || '-'}`; badge.className = 'badge growth'; }
+          const tdRows = (r.top_down_containment_solar_shift_trace || []).map((x) =>
+            `<div class="kv">• [상위 L3=${x.L3_solar_phase}] 하위 L1 사과(자체비트 불변=${String(x.L1_own_apple_bit_unchanged)}) ⇒ <strong>${x.L1_apple_verdict}</strong> · 팔꿈치(60°=${x.L1_elbow_60deg_movable_bit}, -35°이탈=${x.L1_elbow_neg35deg_locked_bit})</div>`
+          ).join('');
+          const imgHtml = r.proof_image_url ? `<div style="margin-top:6px;"><img src="${r.proof_image_url}?t=${Date.now()}" style="width:100%;max-width:740px;border:1px solid var(--border-strong);"></div>` : '';
+          box.insertAdjacentHTML('afterbegin',
+            `<div class="trace-item"><div class="trace-top"><strong>중첩 동심·기어형 프랙탈 스케일 로터 4영역 동형 통합 (단일 t 막대기 배제)</strong><span class="badge growth">미지정=${r.db_unspecified_edges ?? 0} · ${r.elapsed_ms}ms</span></div>` +
+            `<div class="kv">4대 기준축 동형 검증(하드웨어 수직사슬 vs MuJoCo 3D): 원리=<strong>${iso.principle}</strong> · 관계성=<strong>${iso.relation}</strong> · 양=<strong>${iso.magnitude}</strong> · 스케일=<strong>${iso.scale}</strong></div>` +
+            tdRows + imgHtml + `</div>`
+          );
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+      // === 12. Real External Video Live Perturbation & Self-Rewiring Associative Bit-Gate Studio ===
+      let extBusy = false;
+      function renderExtBitStrip(r) {
+        const el = document.getElementById('extBitStrip');
+        if (!el || !r) return;
+        const names = r.bit_names_catalog || [];
+        const baseI = r.bits_base_int || 0;
+        const liveI = r.bits_live_int || 0;
+        const chips = names.map((nm, i) => {
+          const b0 = (baseI >> i) & 1;
+          const b1 = (liveI >> i) & 1;
+          let bg = '#0D121C', fg = '#475569', bd = '#1E293B';
+          if (b0 !== b1) {
+            bg = b1 ? 'rgba(245,158,11,0.22)' : 'rgba(244,63,94,0.22)';
+            fg = b1 ? '#FDE68A' : '#FDA4AF';
+            bd = b1 ? '#F59E0B' : '#F43F5E';
+          } else if (b1) {
+            bg = 'rgba(16,185,129,0.18)'; fg = '#A7F3D0'; bd = '#10B981';
+          }
+          return `<span style="display:inline-block;margin:1px 2px;padding:1px 4px;border:1px solid ${bd};background:${bg};color:${fg};">${i}:${nm}=${b1}${b0 !== b1 ? (b1 ? '↑' : '↓') : ''}</span>`;
+        }).join('');
+        el.innerHTML = `<div>base=<strong>${r.bits_base_hex}</strong> → live=<strong>${r.bits_live_hex}</strong> · 상태=<strong>${r.status_mode}</strong> · 최근접 연상기억=<strong>${r.closest_associative_world_now}</strong> · 누적 자가배선 게이트=<strong>${r.total_learned_gates}개</strong> (${r.elapsed_ms}ms)</div><div style="margin-top:4px;">${chips}</div>`;
+      }
+
+      async function runExtLivePerturb() {
+        if (extBusy) return;
+        extBusy = true;
+        try {
+          const vid = document.getElementById('extVideoSel')?.value || 'forest_river';
+          const swap = document.getElementById('extSwapSel')?.value || '';
+          const fidx = Number(document.getElementById('extFrameSl')?.value || 18);
+          const isc = Number(document.getElementById('extIllumSl')?.value || 100) / 100.0;
+          const occRaw = Number(document.getElementById('extOccSl')?.value || -10);
+          const occX = occRaw < 0 ? -1.0 : occRaw / 100.0;
+          const iv = document.getElementById('extIllumVal'); if (iv) iv.textContent = isc.toFixed(2) + '×';
+          const ov = document.getElementById('extOccVal'); if (ov) ov.textContent = occX < 0 ? '없음' : occX.toFixed(2);
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'world_4d', op: 'ext_reality_perturb', video_id: vid, frame_idx: fidx, illum_scale: isc, swap_light_from: swap, occluder_x: occX, return_preview_b64: true }),
+          });
+          const data = await resp.json();
+          const r = data && data.result && data.result.result;
+          if (!r || r.status !== 'ok') return;
+          if (r.previews) {
+            const io = document.getElementById('extImgOrig'); if (io && r.previews.orig_jpg_b64) io.src = r.previews.orig_jpg_b64;
+            const il = document.getElementById('extImgLive'); if (il && r.previews.live_jpg_b64) il.src = r.previews.live_jpg_b64;
+            const idf = document.getElementById('extImgDiff'); if (idf && r.previews.diff_heat_jpg_b64) idf.src = r.previews.diff_heat_jpg_b64;
+          }
+          renderExtBitStrip(r);
+          const badge = document.getElementById('extLiveBadge');
+          if (badge) { badge.textContent = `${r.status_mode} · 게이트 ${r.total_learned_gates}개`; badge.className = 'badge ' + (r.gate_event ? 'variable' : 'growth'); }
+          const logBox = document.getElementById('extLiveLogBox');
+          if (logBox) {
+            const ge = r.gate_event ? `[${r.gate_event.action}: ${r.gate_event.gate_id} #${r.gate_event.reinforce_count}]` : '[변화 없음: AND 불변]';
+            logBox.insertAdjacentHTML('afterbegin',
+              `<div class="trace-item"><div class="trace-top"><strong>${r.video_id} f=${r.frame_idx} | 교란=${r.perturbation}</strong><span class="badge">${ge}</span></div>` +
+              `<div class="kv">비트 전이: ${r.bits_base_hex} → ${r.bits_live_hex} · OFF=[${(r.turned_off_names || []).join(', ') || '-'}] · ON=[${(r.turned_on_names || []).join(', ') || '-'}] · 최근접 연상=<strong>${r.closest_associative_world_now}</strong></div></div>`
+            );
+          }
+        } finally {
+          extBusy = false;
+        }
+      }
+
+      ['extVideoSel', 'extSwapSel', 'extFrameSl', 'extIllumSl', 'extOccSl'].forEach((id) => {
+        document.getElementById(id)?.addEventListener('change', runExtLivePerturb);
+      });
+
+      document.getElementById('btnExtLearnRun')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnExtLearnRun');
+        const logBox = document.getElementById('extLiveLogBox');
+        const badge = document.getElementById('extLiveBadge');
+        if (b) b.disabled = true;
+        if (badge) badge.textContent = '실영상 0→N 자가학습 중...';
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'world_4d', op: 'ext_reality_learn', reset_memory: true }),
+          });
+          const data = await resp.json();
+          const r = data && data.result && data.result.result;
+          if (!r || !logBox) return;
+          const gg = r.gates_growth || {};
+          if (badge) { badge.textContent = `게이트 자가성장 ${gg.before_learning}→${gg.after_3_unseen_videos}개`; badge.className = 'badge growth'; }
+          const unRows = (r.unseen_external_generalization || []).map((u) =>
+            `<div class="kv">• 미지 실영상 <strong>${u.unseen_video_id}</strong> → 연상매칭=<strong>${u.closest_associative_anchor}</strong> (AND ${u.shared_AND_bits_count}b / XOR ${u.novel_XOR_bits_count}b) · 최적화 <strong>${u.optimization_full_4frame_ms}ms → ${u.optimization_assoc_delta_ms}ms (${u.optimization_speedup_x}×)</strong> · 정적재사용 ${u.static_0hz_reused_area_pct}% · 자가배선=${u.self_wired_gate_id}</div>`
+          ).join('');
+          logBox.insertAdjacentHTML('afterbegin',
+            `<div class="trace-item"><div class="trace-top"><strong>외부 실영상 4편 자가학습 + 미지 실영상 3편 연상기억 최적화</strong><span class="badge growth">게이트 ${gg.before_learning}→${gg.after_4_train_videos_and_interventions}→${gg.after_3_unseen_videos} · 미지정=${r.db_unspecified_edges}</span></div>${unRows}</div>`
+          );
+          await runExtLivePerturb();
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+
+      document.getElementById('btnExtHierRun')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnExtHierRun');
+        const logBox = document.getElementById('extLiveLogBox');
+        const badge = document.getElementById('extLiveBadge');
+        if (b) b.disabled = true;
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'world_4d', op: 'discover_external_hierarchy', video_id: document.getElementById('extVideoSel')?.value || 'forest_river', unseen_video_id: 'azeria' }),
+          });
+          const data = await resp.json();
+          const r = data && data.result && data.result.result;
+          if (!r || !logBox) return;
+          const ps = r.protocol_summary || {};
+          if (badge) { badge.textContent = `역전·무관계 반증기각=${String(ps.all_4_fake_hierarchies_rejected)} · 미지영상일치=${String(ps.unseen_video_matches_train_video_order)}`; badge.className = 'badge growth'; }
+          const wk = r.source_1_ko_wikipedia_empirical_hierarchies || {};
+          const wkHtml = Object.entries(wk).map(([k, v]) =>
+            `<div class="kv">• 위키(${k}): 발견층위=<strong>${JSON.stringify(v.discovered_layers_bottom_to_top)}</strong> · 무관계 침입자 기각=<strong>${JSON.stringify(v.rejected_unrelated_intruders)}</strong></div>`
+          ).join('');
+          const flHtml = (r.falsification_tests_must_reject || []).map((f) =>
+            `<div class="kv">• 반증 [${f.claim}] ⇒ <strong>${f.verdict}</strong> (${f.reason})</div>`
+          ).join('');
+          const vd = r.source_2_real_video_asymmetric_scale_discovery || {};
+          const cd = r.source_3_real_oss_codebase_dependency_hierarchy || {};
+          logBox.insertAdjacentHTML('afterbegin',
+            `<div class="trace-item"><div class="trace-top"><strong>외부현실 3원천(위키132K · 실영상 · 오픈소스) 비대칭 계층 자동 발견 & 역전·무관계 반증</strong><span class="badge growth">미지정=${r.db_unspecified_edges} · ${r.elapsed_ms}ms</span></div>` +
+            wkHtml +
+            `<div class="kv">• 실영상 비대칭 전파 발견(학습): <strong>${JSON.stringify(vd.train_video?.discovered_hierarchy_micro_to_macro)}</strong> · 미지영상(azeria): <strong>${JSON.stringify(vd.unseen_video?.discovered_hierarchy_micro_to_macro)}</strong></div>` +
+            `<div class="kv">• 실오픈소스(${cd.total_real_files_parsed}파일) 의존층위: <strong>${JSON.stringify(cd.discovered_layers_foundation_to_top)}</strong> (고립파일 ${cd.rejected_isolated_files_count}개 억지결합 배제)</div>` +
+            flHtml + `</div>`
+          );
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+
+      document.getElementById('btnExtIsoTransferRun')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnExtIsoTransferRun');
+        const logBox = document.getElementById('extLiveLogBox');
+        const badge = document.getElementById('extLiveBadge');
+        if (b) b.disabled = true;
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'world_4d', op: 'causal_isomorphism_transfer' }),
+          });
+          const data = await resp.json();
+          const r = data && data.result && data.result.result;
+          if (!r || !logBox) return;
+          const rc = r.blind_reclassification_by_executable_law || {};
+          if (badge) { badge.textContent = `3계열 실행재현·동형전이=${String(r.all_3_families_reproduced_ablated_transferred_and_rejected_controls)}`; badge.className = 'badge growth'; }
+          logBox.insertAdjacentHTML('afterbegin',
+            `<div class="trace-item"><div class="trace-top"><strong>원인→과정→결과 실행 재현 · 원인 제거 반증 · 블라인드 동형성 전이 (${r.elapsed_ms}ms)</strong><span class="badge growth">미지정=${r.db_unspecified_edges}</span></div>` +
+            `<div class="kv">1. 경계넘김 원리 재분류: <strong>${(rc.Class_1_Boundary_Promotion_Law || []).join(' ≡ ')}</strong> (비트8b R=256 → 시계 R=60 전이 100% 재현 · 캐리절단 반증 붕괴 · 마찰음성대조 기각)</div>` +
+            `<div class="kv">2. 복원파동 원리 재분류: <strong>${(rc.Class_2_Restoring_Wave_Law || []).join(' ≡ ')}</strong> (MuJoCo 3D 용수철 → 실음향 .wav 전이 재현 · 강성제거 반증 붕괴 · 자유낙하 기각)</div>` +
+            `<div class="kv">3. 광원×반사율 원리 재분류: <strong>${(rc.Class_3_Multiplicative_Optical_Law || []).join(' ≡ ')}</strong> (숲 실영상 → 미지 인조이 실영상 전이 · 무작위 노이즈 기각)</div>` +
+            `<div class="kv">기각된 비동형 음성대조군: <strong>${(rc.Rejected_Non_Isomorphic_Controls || []).join(', ')}</strong></div></div>`
+          );
+        } finally {
+          if (b) b.disabled = false;
+        }
+      });
+
+      document.getElementById('btnExtPurposeSynthRun')?.addEventListener('click', async () => {
+        const b = document.getElementById('btnExtPurposeSynthRun');
+        const logBox = document.getElementById('extLiveLogBox');
+        const badge = document.getElementById('extLiveBadge');
+        if (b) b.disabled = true;
+        try {
+          const resp = await fetch('/api/unified-scene-state/step', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mode: 'world_4d', op: 'purpose_synthesis' }),
+          });
+          const data = await resp.json();
+          const r = data && data.result && data.result.result;
+          if (!r || !logBox) return;
+          const s1 = r.synthesis_1_executable_code || {};
+          const s2 = r.synthesis_2_3d_mujoco_mechanic || {};
+          const s3 = r.synthesis_3_real_video_recomposition || {};
+          if (badge) { badge.textContent = `목적창조 3영역 달성=${String(r.all_3_purpose_creations_achieved)}`; badge.className = 'badge growth'; }
+          logBox.insertAdjacentHTML('afterbegin',
+            `<div class="trace-item"><div class="trace-top"><strong>목적기반 자율 창조·실행 검증·원인 역추적 자가수정 (${r.elapsed_ms}ms)</strong><span class="badge growth">미지정=${r.db_unspecified_edges}</span></div>` +
+            `<div class="kv">1. 실행 코드 자가생성 (${(s1.closed_loop_revision_trials || []).length}시행 수렴): ${(s1.closed_loop_revision_trials || []).map((t) => `T${t.trial}[${t.purpose_achieved ? 'PASS' : 'FAIL→수정'}: ${t.causal_diagnosis}]`).join(' ⇒ ')}</div>` +
+            `<div class="kv">2. 3D MuJoCo 메커니즘 자가설계 (${(s2.closed_loop_revision_trials || []).length}시행 수렴): ${(s2.closed_loop_revision_trials || []).map((t) => `T${t.trial}(${t.ramp_angle_deg}°)[${t.purpose_achieved ? 'PASS' : 'FAIL→경사각수정'}]`).join(' ⇒ ')}</div>` +
+            `<div class="kv">3. 실외부 영상 연속 재조합 .mp4 (${s3.frames_synthesized}프레임 / ${s3.file_bytes}B): 조도 ${(s3.lum_start_to_end || []).join('→')} · 공간구조보존 최소상관 ${s3.min_spatial_structure_corr}</div></div>`
+          );
         } finally {
           if (b) b.disabled = false;
         }

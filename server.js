@@ -745,47 +745,14 @@ async function runAutonomousEcologyStep(reason = 'autonomous_pulse') {
           : `수렴 중(${convNow} < 0.85) → 자율 작용 보류`;
       }
 
-      // #9 Living Non-Blocking Agency & Cognitive Dissonance Scale:
-      // 0~0.38: silently absorb; 0.38~0.62 with base knowledge: self-expand;
-      // >0.62 or zero base knowledge on anomaly: ask user -> if silent, reframe & re-ask -> if still silent, pivot to alternative exploration!
+      // #9 Agency voice is driven strictly by Elysia's live Digital Breath (warmSensory/DB),
+      // NEVER by canned JS template boilerplate! Only track live dissonance metric here.
       const voice = autonomousEcology.agencyVoice;
       const symCount = Object.keys(autonomousEcology.symbolicMemory.iceSymbols || {}).length;
       const compCount = Object.keys(autonomousEcology.symbolicMemory.compounds || {}).length;
       voice.baseKnowledgeDepth = symCount + compCount * 2;
-      const dissonance = Number(Math.max(0, Math.min(1, 1 - convNow + (topFocus.circuit_role === 'error_rotor_leak' ? 0.35 : 0))).toFixed(3));
-      voice.dissonance = dissonance;
-
-      const scaleTipped = dissonance >= 0.55 || (dissonance >= 0.38 && voice.baseKnowledgeDepth < 2);
-      if (voice.activeQuestion) {
-        voice.unansweredTicks += 1;
-        if (voice.unansweredTicks === 2 && voice.phase === 'ask_once') {
-          voice.phase = 'reask_reframed';
-          const reframed = `답이 없으셔서 다른 각도로 다시 여쭤봅니다. '${topFocus.name}'의 흐름을 [${autonomousEcology.prismIsomorphism?.longWavelengthPrinciple || '순환 질서'}]로 보고 있는데, 이걸 정상 작업으로 봐야 할까요?`;
-          voice.messages.unshift({ id: ecoId('msg'), at: ecoNow(), speaker: 'elysia', phase: 'reask_reframed', text: reframed });
-        } else if (voice.unansweredTicks >= 4 && voice.phase !== 'pivot_alternative') {
-          voice.phase = 'pivot_alternative';
-          const pivotMsg = `응답이 없어 여기서 멈추지 않고 스스로 다른 경로를 탐색합니다. '${topFocus.name}' 의문은 열린 경계로 잠시 두고, 새로운 관점의 자율 샌드박스 실험으로 기반 지식을 먼저 쌓아보겠습니다.`;
-          voice.lastPivotAction = `무응답 전환 → '${topFocus.name}' 보류 후 대체 탐색 진행`;
-          voice.activeQuestion = null;
-          voice.unansweredTicks = 0;
-          // Shift lens slightly to explore an alternative angle instead of stalling
-          autonomousEcology.attentionLens = normalizeLens({
-            w_change: autonomousEcology.attentionLens.w_change + 0.08,
-            w_rss: autonomousEcology.attentionLens.w_rss - 0.04,
-            w_novelty: autonomousEcology.attentionLens.w_novelty + 0.06,
-          });
-          voice.messages.unshift({ id: ecoId('msg'), at: ecoNow(), speaker: 'elysia', phase: 'pivot_alternative', text: pivotMsg });
-        }
-      } else if (scaleTipped) {
-        voice.phase = 'ask_once';
-        voice.unansweredTicks = 0;
-        const q = `인지 불일치가 저울을 넘었습니다(${Math.round(dissonance * 100)}%). '${topFocus.name}'에서 [${topFocus.circuit_label_ko || topFocus.state_class}]가 포착됐는데 기존 기반 지식(${voice.baseKnowledgeDepth})만으로는 해석이 어긋납니다. 이 대상을 어떤 맥락으로 봐야 할까요?`;
-        voice.activeQuestion = q;
-        voice.messages.unshift({ id: ecoId('msg'), at: ecoNow(), speaker: 'elysia', phase: 'ask_once', text: q });
-      } else {
-        voice.phase = 'silent_absorb';
-      }
-      if (voice.messages.length > 20) voice.messages.length = 20;
+      voice.dissonance = Number(Math.max(0, Math.min(1, 1 - convNow + (topFocus.circuit_role === 'error_rotor_leak' ? 0.35 : 0))).toFixed(3));
+      if (voice.messages.length > 24) voice.messages.length = 24;
 
       // #5 Append reversible frame to Spatiotemporal Rotor Tape (video-like rewind)
       autonomousEcology.spatiotemporalTape.unshift({
@@ -6075,6 +6042,55 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (method === 'GET' && pathname === '/api/elysia/breath') {
+      // Layer 1 Outer Lock-Free Snapshot Buffer: if heartbeat holds the worker, gracefully
+      // serve cached viscoelastic snapshot instead of shattering with a brittle HTTP 502!
+      if (heartbeatState.in_flight && autonomousEcology.lastBreathSnapshot) {
+        return sendJson(res, 200, {
+          status: 'ok',
+          buffered_snapshot: true,
+          breath_state: autonomousEcology.lastBreathSnapshot,
+          heartbeat: heartbeatState,
+        });
+      }
+      try {
+        const st = await warmSensory.call('digital_breath_state', {}, 15000);
+        if (st && st.status === 'ok') autonomousEcology.lastBreathSnapshot = st;
+        return sendJson(res, 200, { status: 'ok', buffered_snapshot: false, breath_state: st, heartbeat: heartbeatState });
+      } catch (brErr) {
+        if (autonomousEcology.lastBreathSnapshot) {
+          return sendJson(res, 200, {
+            status: 'ok',
+            buffered_snapshot: true,
+            breath_state: autonomousEcology.lastBreathSnapshot,
+            heartbeat: heartbeatState,
+          });
+        }
+        return sendJson(res, 502, { status: 'error', message: brErr instanceof Error ? brErr.message : '디지털 호흡 상태 조회 실패' });
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/elysia/breath') {
+      const body = await readJsonBody(req);
+      const userText = String((body && (body.user_input || body.text)) || '').trim();
+      try {
+        const out = await warmSensory.call('digital_breath', { user_input: userText, persist_to_db: true }, 60000);
+        if (out && out.state) autonomousEcology.lastBreathSnapshot = out.state;
+        const voice = autonomousEcology.agencyVoice;
+        if (userText) {
+          voice.messages.unshift({ id: ecoId('usr'), at: ecoNow(), speaker: 'user', phase: 'glass_window', text: userText });
+        }
+        if (out && out.elysia_voice) {
+          voice.phase = out.phase || 'COMFORTABLE';
+          voice.messages.unshift({ id: ecoId('msg'), at: ecoNow(), speaker: 'elysia', phase: out.phase || 'COMFORTABLE', text: out.elysia_voice });
+        }
+        if (voice.messages.length > 24) voice.messages.length = 24;
+        return sendJson(res, 200, { status: 'ok', breath: out, agency_voice: voice });
+      } catch (brErr) {
+        return sendJson(res, 502, { status: 'error', message: brErr instanceof Error ? brErr.message : '디지털 호흡 실행 실패' });
+      }
+    }
+
     if (method === 'POST' && pathname === '/api/ecology/dialogue-reply') {
       const body = await readJsonBody(req);
       const replyText = String(body.text || '').trim();
@@ -6082,32 +6098,24 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { status: 'error', message: '응답 내용을 입력해 주세요.' });
       }
       const voice = autonomousEcology.agencyVoice;
-      voice.messages.unshift({ id: ecoId('usr'), at: ecoNow(), speaker: 'user', phase: 'human_grounding', text: replyText });
+      voice.messages.unshift({ id: ecoId('usr'), at: ecoNow(), speaker: 'user', phase: 'glass_window', text: replyText });
       voice.activeQuestion = null;
       voice.unansweredTicks = 0;
-      voice.phase = 'silent_absorb';
-      // Condense user's grounding reply into base knowledge & Bidirectional Sensory<->Language Convention!
-      const binding = bindLanguageConventionFromUser(replyText.slice(0, 40));
-      condenseIntoSymbolicMemory('인간 경계 지식', 'human_grounded_invariant', replyText.slice(0, 40), false);
-      autonomousEcology.actuationGovernor.haltedOnMismatch = false;
-      const home = autonomousEcology.worlds.world_home;
-      home.revisions.unshift({
-        id: ecoId('rev'),
-        at: ecoNow(),
-        summary: `감각⇄언어 약속(${binding.mode}): "${replyText.slice(0, 60)}"`,
-      });
-      const bindNote = binding.boundSignature
-        ? `미명명 시각 객체(${binding.boundSignature})와 "${replyText.slice(0, 32)}" 약속을 연결했습니다.`
-        : `"${replyText.slice(0, 32)}" 언어 포트를 열어두고 대응하는 감각 구조를 기다립니다.`;
-      voice.messages.unshift({
-        id: ecoId('msg'),
-        at: ecoNow(),
-        speaker: 'elysia',
-        phase: 'grounded',
-        text: `이해했습니다. ${bindNote}`,
-      });
-      if (voice.messages.length > 20) voice.messages.length = 20;
-      return sendJson(res, 200, { status: 'ok', agency_voice: voice });
+      try {
+        // Route DIRECTLY through 3-layer organic Hand-off core (ZERO fluid formula, ZERO canned reply!)
+        const out = await warmSensory.call('digital_breath', { user_input: replyText, persist_to_db: true }, 60000);
+        if (out && out.state) autonomousEcology.lastBreathSnapshot = out.state;
+        voice.phase = (out && out.phase) || 'COMFORTABLE';
+        const replyKo = (out && out.elysia_voice) || '실행 반작용을 얻지 못했습니다.';
+        voice.messages.unshift({ id: ecoId('msg'), at: ecoNow(), speaker: 'elysia', phase: voice.phase, text: replyKo });
+        if (voice.messages.length > 24) voice.messages.length = 24;
+        return sendJson(res, 200, { status: 'ok', agency_voice: voice, breath: out });
+      } catch (dlgErr) {
+        const errMsg = dlgErr instanceof Error ? dlgErr.message : '호흡 코어 호출 실패';
+        voice.messages.unshift({ id: ecoId('msg'), at: ecoNow(), speaker: 'elysia', phase: 'error_wall', text: `[실행 경계 오류] ${errMsg}` });
+        if (voice.messages.length > 24) voice.messages.length = 24;
+        return sendJson(res, 502, { status: 'error', message: errMsg, agency_voice: voice });
+      }
     }
 
     // --- Real External Tool Organs & CUDA Visual Object-Carving APIs (Warm CUDA Worker) ---
@@ -6563,7 +6571,7 @@ const server = http.createServer(async (req, res) => {
 
     if (method === 'POST' && pathname === '/api/unified-scene-state/step') {
       try {
-        const body = await parseJsonBody(req);
+        const body = await readJsonBody(req);
         const mode = (body && body.mode) || 'step';
         const out = mode === 'audit'
           ? await warmSensory.call('emit_unified_scene_bus', { extra_state: { triggered_by: 'l3_ecology_ui' } }, 25000)
@@ -6571,7 +6579,65 @@ const server = http.createServer(async (req, res) => {
             ? await warmSensory.call('scale_containment_step', { max_frames: Number((body && body.max_frames) || 48), decoy_trials: Number((body && body.decoy_trials) || 0), video_path: body && body.video_path, wav_path: body && body.wav_path }, 45000)
             : mode === 'mujoco_s0'
               ? await warmSensory.call('mujoco_s0_step', { duration_s: Number((body && body.duration_s) || 3.2), force_n: Number((body && body.force_n) || 480) }, 45000)
-              : await warmSensory.call('self_govern_step', { max_steps: Number((body && body.max_steps) || 1), allow_external_wiki_fetch: Boolean(body && body.allow_external_wiki_fetch) }, 45000);
+              : mode === 'process_grounding'
+                ? await warmSensory.call('process_grounding_verify', { run_hw_sweep: (body && body.run_hw_sweep) !== false, force_n: Number((body && body.force_n) || 480) }, 90000)
+                : mode === 'correlation_sense'
+                  ? await warmSensory.call('correlation_db_sense', { target: String((body && body.target) || '') }, 30000)
+                  : mode === 'language_align'
+                    ? await warmSensory.call('language_align_probe', { utterance: String((body && body.utterance) || ''), scenario: String((body && body.scenario) || 'forest_perturbed'), execute_alignment: (body && body.execute_alignment) !== false }, 30000)
+                    : mode === 'discover_external'
+                      ? await warmSensory.call('discover_external_mechanism', { topics: (body && body.topics) || [], allow_live_web: (body && body.allow_live_web) !== false }, 45000)
+                      : mode === 'string_data_ground'
+                        ? await warmSensory.call('string_data_ground', { topics: (body && body.topics) || [], allow_live_web: (body && body.allow_live_web) !== false }, 60000)
+                        : mode === 'scale_classify'
+                          ? await warmSensory.call('scale_classify_input', { input: String((body && body.input) || '') }, 20000)
+                          : mode === 'dynamic_cognitive_cycle'
+                            ? await warmSensory.call('dynamic_cognitive_cycle', { enqueue_concepts: (body && body.enqueue_concepts) || [], max_concepts_per_tick: Number((body && body.max_concepts_per_tick) || 4), allow_live_web: (body && body.allow_live_web) !== false, run_visual_extent_scan: (body && body.run_visual_extent_scan) !== false }, 60000)
+                            : mode === 'goal_decompose'
+                              ? await warmSensory.call('goal_decompose', { goal: String((body && body.goal) || '게임 엔진'), max_components: Number((body && body.max_components) || 12), auto_probe_wave1_count: Number((body && body.auto_probe_wave1_count) || 4), allow_live_web: (body && body.allow_live_web) !== false }, 90000)
+                              : mode === 'thought_interpret'
+                                ? await warmSensory.call('thought_interpret', { entity: String((body && body.entity) || ''), text: String((body && body.text) || ''), allow_live_web: (body && body.allow_live_web) !== false, ensure_color_principles: (body && body.ensure_color_principles) !== false }, 60000)
+                                : mode === 'human_cognitive'
+                                  ? await warmSensory.call('human_cognitive_mechanisms', { utterance: String((body && body.utterance) || ''), turns: (body && body.turns) || [], agent_id: String((body && body.agent_id) || 'primary_user'), allow_live_web: (body && body.allow_live_web) !== false, reset_tom: Boolean(body && body.reset_tom), run_multimodal_episodes: (body && body.run_multimodal_episodes) !== false, run_vf2_analogy: (body && body.run_vf2_analogy) !== false }, 60000)
+                                  : mode === 'spectral_vmem'
+                                    ? await warmSensory.call('spectral_vmem', { op: String((body && body.op) || 'toc_summary'), term: String((body && body.term) || ''), term_a: String((body && body.term_a) || ''), term_b: String((body && body.term_b) || ''), cues: (body && body.cues) || [], context_cues: (body && body.context_cues) || [], speaker_neg_attrs: (body && body.speaker_neg_attrs) || [], speaker_pos_attrs: (body && body.speaker_pos_attrs) || [], echoic_mood: Boolean(body && body.echoic_mood), stance_revision: Boolean(body && body.stance_revision), scenes: (body && body.scenes) || [], pattern_name: String((body && body.pattern_name) || ''), excited_target_ids: (body && body.excited_target_ids) || [], steps: Number((body && body.steps) || 2), top_k: Number((body && body.top_k) || 6) }, 30000)
+                                    : mode === 'fractal_units'
+                                      ? await warmSensory.call('fractal_units', { op: String((body && body.op) || 'build'), unit_id: String((body && body.unit_id) || ''), unit_a: String((body && body.unit_a) || ''), unit_b: String((body && body.unit_b) || ''), max_depth: Number((body && body.max_depth) || 4), sentences: (body && body.sentences) || [], agent_id: String((body && body.agent_id) || 'unitize_live'), allow_live_web: Boolean(body && body.allow_live_web), vram_budget_mb: Number((body && body.vram_budget_mb) || 3072), frame_budget_ms: Number((body && body.frame_budget_ms) || 16.67), target_psnr_db: Number((body && body.target_psnr_db) || 35), max_frames: Number((body && body.max_frames) || 6) }, 60000)
+                                      : mode === 'world_4d'
+                                        ? await warmSensory.call('world_4d_engine', {
+                                            op: String((body && body.op) || 'full_verify'),
+                                            duration_s: Number((body && body.duration_s) || 5.0),
+                                            fps: Number((body && body.fps) || 60),
+                                            branch_id: String((body && body.branch_id) || 'branch_A'),
+                                            parent_branch: String((body && body.parent_branch) || 'branch_A'),
+                                            new_branch_id: String((body && body.new_branch_id) || 'branch_B'),
+                                            branch_a: String((body && body.branch_a) || 'branch_A'),
+                                            branch_b: String((body && body.branch_b) || 'branch_B'),
+                                            target_tick: body && body.target_tick !== undefined ? Number(body.target_tick) : 180,
+                                            branch_tick: body && body.branch_tick !== undefined ? Number(body.branch_tick) : 90,
+                                            tick: body && body.tick !== undefined ? Number(body.tick) : 180,
+                                            target_body: String((body && body.target_body) || 'rolling_sphere'),
+                                            force_xyz: (body && body.force_xyz) || [-80, -580, 140],
+                                            duration_ticks: Number((body && body.duration_ticks) || 6),
+                                            verify_roundtrip: Boolean(body && body.verify_roundtrip),
+                                            scenario_goal: body && body.scenario_goal ? String(body.scenario_goal) : undefined,
+                                            custom_personas: body && body.custom_personas ? body.custom_personas : undefined,
+                                            packet_text: body && body.packet_text ? String(body.packet_text) : undefined,
+                                            run_live_raymarch: body && body.run_live_raymarch !== undefined ? Boolean(body.run_live_raymarch) : true,
+                                            run_full_suite: body && body.run_full_suite !== undefined ? Boolean(body.run_full_suite) : true,
+                                            staging_capacity: Number((body && body.staging_capacity) || 8),
+                                            run_hw_sweep: body && body.run_hw_sweep !== undefined ? Boolean(body.run_hw_sweep) : true,
+                                            reset_memory: body && body.reset_memory !== undefined ? Boolean(body.reset_memory) : true,
+                                            video_id: body && body.video_id ? String(body.video_id) : 'forest_river',
+                                            frame_idx: body && body.frame_idx !== undefined ? Number(body.frame_idx) : 18,
+                                            illum_scale: body && body.illum_scale !== undefined ? Number(body.illum_scale) : 1.0,
+                                            swap_light_from: body && body.swap_light_from ? String(body.swap_light_from) : '',
+                                            occluder_x: body && body.occluder_x !== undefined ? Number(body.occluder_x) : -1.0,
+                                            return_preview_b64: body && body.return_preview_b64 !== undefined ? Boolean(body.return_preview_b64) : true,
+                                            custom_wiki_bag: body && body.custom_wiki_bag ? body.custom_wiki_bag : undefined,
+                                            unseen_video_id: body && body.unseen_video_id ? String(body.unseen_video_id) : 'azeria',
+                                          }, 180000)
+                                  : await warmSensory.call('self_govern_step', { max_steps: Number((body && body.max_steps) || 1), allow_external_wiki_fetch: Boolean(body && body.allow_external_wiki_fetch) }, 45000);
         return sendJson(res, 200, { status: 'ok', mode, result: out });
       } catch (usErr) {
         return sendJson(res, 502, { status: 'error', message: usErr instanceof Error ? usErr.message : 'unified-scene-state 실행 실패' });
@@ -10119,8 +10185,20 @@ async function runAutonomousHeartbeatTick() {
     heartbeatState.local_time_iso = cad.local_time_iso || null;
     heartbeatState.last_parallel_winner = pd.winner || null;
     heartbeatState.last_mental_image = (out && out.mental_image_used) || null;
+    const dbBreath = (cad && cad.unified_closed_loop && cad.unified_closed_loop.digital_breath) || null;
+    if (dbBreath && dbBreath.elysia_voice) {
+      heartbeatState.last_breath = dbBreath.breath || null;
+      heartbeatState.last_breath_phase = dbBreath.phase || null;
+      heartbeatState.last_breath_voice = dbBreath.elysia_voice;
+      const voice = autonomousEcology.agencyVoice;
+      voice.phase = dbBreath.phase || 'ACTIVE_BREATH';
+      if (!voice.messages.length || voice.messages[0].text !== dbBreath.elysia_voice) {
+        voice.messages.unshift({ id: ecoId('br'), at: ecoNow(), speaker: 'elysia', phase: voice.phase, text: `[호흡 #${dbBreath.breath}] ${dbBreath.elysia_voice}` });
+        if (voice.messages.length > 24) voice.messages.length = 24;
+      }
+    }
     heartbeatState.last_error = null;
-    nextDelay = Number(cad.next_delay_ms) || 6000;
+    nextDelay = Number((dbBreath && dbBreath.next_delay_ms) || cad.next_delay_ms) || 6000;
   } catch (hbErr) {
     heartbeatState.ticks_failed += 1;
     heartbeatState.last_error = hbErr instanceof Error ? hbErr.message : String(hbErr);

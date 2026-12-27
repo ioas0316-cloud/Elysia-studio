@@ -3821,6 +3821,654 @@ def _run_mujoco_s0_cycle(payload: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+_WARM_SDF_SENSOR: Any = None
+
+
+def _encode_wavelength_preview_png(arrs: Dict[str, Any], out_w: int = 128, out_h: int = 76) -> Optional[str]:
+    """Encodes lightweight S3 distance-wavelength + luminance + occlusion/crease skeleton PNG."""
+    import base64
+    wl_rgb = arrs.get("wavelength_rgb")
+    lum = arrs.get("luminance")
+    occ = arrs.get("occlusion_mask")
+    crs = arrs.get("crease_mask")
+    if wl_rgb is None or lum is None:
+        return None
+    # Modulate spectral wavelength color by raymarched luminance; keep unobserved shadow dark
+    vis = np.clip(wl_rgb * (0.35 + 0.65 * lum[..., None]), 0.0, 1.0)
+    if crs is not None:
+        vis[crs] = np.clip(vis[crs] * 0.5 + np.array([0.95, 0.95, 0.35], dtype=np.float32) * 0.5, 0.0, 1.0)
+    if occ is not None:
+        vis[occ] = np.array([1.0, 0.28, 0.85], dtype=np.float32)
+    bgr = (vis[:, :, ::-1] * 255.0).astype(np.uint8)
+    if bgr.shape[1] != out_w or bgr.shape[0] != out_h:
+        bgr = cv2.resize(bgr, (out_w, out_h), interpolation=cv2.INTER_NEAREST)
+    ok, buf = cv2.imencode(".png", bgr)
+    if not ok:
+        return None
+    return "data:image/png;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
+
+
+def _run_process_grounding_verify(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Executes the full docs/10 Unified Process Grounding & 4-Axis Common-Definition audit
+    on REAL MuJoCo S0 physics + GTX 1060 CUDA hardware + elysia_concept_rotors.db:
+      1) SDFWavelengthRaymarchSensor: distance->wavelength (700..380nm), 4-stage chained visual
+         attributes, camera-shift parallax revealing occluded subject_box, and honest GTX 1060 sweep.
+      2) Timeline3DSpacetimeRing: (x,y,z) subset Timeline(t) zero-copy ring + Hand-off + reusable
+         unit cache + adaptive octree local boundary subdivision vs uniform O(N^3) explosion.
+      3) FourAxisCommonDefDiscernment: strict 4-axis (magnitude/scale/relation/principle) separation,
+         explicit unfixed-axis meaning collapse, cross-domain common vs non-common definitions,
+         and 3-cross-section self-alignment (containment / shared junction / tempo & direction).
+      4) ThinScaleOrchestrator: single-entry serialization, GTX 1060 survival boundary check,
+         and exact checkpoint/rollback verification on a deliberate invariant violation.
+    """
+    global _WARM_SDF_SENSOR
+    import mujoco
+    from core.physics.predictive_processing import (
+        ActiveRealityAlignmentExplorer,
+        CameraFrustum3DTo2DBridge,
+        ContinuousSIScaleLadderAndExternalDiscovery,
+        ExistingFrameCausalMemoryIngestor,
+        FourAxisCommonDefDiscernment,
+        GroundedLanguageProcessBridge,
+        SDFWavelengthRaymarchSensor,
+        StringDataExecutionScaleEngine,
+        ThinScaleOrchestrator,
+        Timeline3DSpacetimeRing,
+        UnifiedRelationalCorrelationDB,
+    )
+
+    t0 = time.perf_counter()
+    force_n = float(np.clip(float(payload.get("force_n") or 480.0), 200.0, 1000.0))
+    run_hw_sweep = bool(payload.get("run_hw_sweep", True))
+    orch = ThinScaleOrchestrator(vram_soft_limit_mb=2500.0, target_tick_ms=16.67)
+
+    # 1. Real MuJoCo S0 rigid-body scene (ground, rough pillar, smooth glass, occluded subject_box, sphere)
+    mjcf = """
+    <mujoco model="elysia_docs10_process_grounding">
+      <option timestep="0.0166667" gravity="0 0 -9.81" integrator="implicitfast"/>
+      <worldbody>
+        <geom name="ground" type="plane" size="20 20 0.1" pos="0 0 0" friction="0.04 0.002 0.0005"/>
+        <geom name="static_pillar" type="box" size="0.55 0.25 0.9" pos="0.0 1.2 0.9"/>
+        <geom name="glass_partition" type="box" size="0.65 0.06 0.9" pos="1.75 1.2 0.9"/>
+        <body name="subject_body" pos="0.0 3.0 0.45">
+          <freejoint/>
+          <geom name="subject_box" type="box" size="0.40 0.40 0.45" mass="30.0" friction="0.04 0.002 0.0005"/>
+        </body>
+        <body name="reference_sphere_body" pos="-1.7 1.6 0.45">
+          <geom name="reference_sphere" type="sphere" size="0.45"/>
+        </body>
+      </worldbody>
+    </mujoco>
+    """
+    model = mujoco.MjModel.from_xml_string(mjcf)
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+
+    # 2. Primary Raymarching Wavelength Sensor (with CUDAGraph on GTX 1060)
+    with _ORGAN_GPU_LOCK:
+        if _WARM_SDF_SENSOR is None:
+            _WARM_SDF_SENSOR = SDFWavelengthRaymarchSensor(prefer_cuda=True)
+        sensor = _WARM_SDF_SENSOR
+        scene0 = sensor.extract_scene_from_mujoco(model, data)
+        cam_a = sensor.render_sense_frame(
+            scene0,
+            cam_pos=(0.0, -2.4, 0.95),
+            cam_target=(0.0, 1.8, 0.75),
+            width=160,
+            height=96,
+            max_steps=32,
+            return_arrays=True,
+        )
+        cam_b = sensor.render_sense_frame(
+            scene0,
+            cam_pos=(-2.1, -1.6, 0.95),
+            cam_target=(0.0, 2.2, 0.65),
+            width=160,
+            height=96,
+            max_steps=32,
+            return_arrays=True,
+        )
+        preview_a = _encode_wavelength_preview_png(cam_a.pop("arrays", {}))
+        preview_b = _encode_wavelength_preview_png(cam_b.pop("arrays", {}))
+
+    cam_a_geoms = cam_a["stage2_to_4_chained_attributes"]["per_geom_chain"]
+    cam_b_geoms = cam_b["stage2_to_4_chained_attributes"]["per_geom_chain"]
+    parallax_verified = bool(
+        ("subject_box" not in cam_a_geoms)
+        and int(cam_b_geoms.get("subject_box", {}).get("ray_count", 0)) >= 50
+    )
+
+    # 3. (x,y,z) subset Timeline(t) Ring + ThinScaleOrchestrator serialization & rollback test
+    ring = Timeline3DSpacetimeRing(slot_count=12, handoff_delta_threshold=0.04)
+    subj_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "subject_body")
+    scene_moved = None
+    for tick in range(36):
+        in_imp = (10 <= tick < 16)
+        data.xfrc_applied[subj_id, :] = 0.0
+        if in_imp:
+            data.xfrc_applied[subj_id, 0] = force_n
+        mujoco.mj_step(model, data)
+        if tick == 14:
+            scene_moved = sensor.extract_scene_from_mujoco(model, data)
+        pos = tuple(float(x) for x in data.xpos[subj_id])
+        sig = "impulse_active" if in_imp else ("steady_pre" if tick < 10 else "glide_post")
+        orch.serialize_op(
+            ring.ingest_3d_section,
+            sim_t_s=tick * float(model.opt.timestep),
+            bodies_xyz={"subject_body": pos},
+            boundary_signature=sig,
+            shock_active=in_imp,
+        )
+
+    with _ORGAN_GPU_LOCK:
+        gtx1060_sweep = sensor.benchmark_gtx1060_limits(scene0, moved_scene=scene_moved) if run_hw_sweep else None
+        causal_layer_bench = sensor.benchmark_causal_layer_invariance(scene0, scene_moved or scene0, width=640, height=360) if run_hw_sweep else None
+        # Native already-existing frame cross-section causal memory + zero-cut 5-layer knowledge decomposition & recombination
+        native_frame_mem: Dict[str, Any] = {"live_monitor_1080p": [], "real_video": []}
+        compositional_knowledge: Dict[str, Any] = {}
+        mon_first_bgr = None
+        try:
+            if mss is not None:
+                ing_m = ExistingFrameCausalMemoryIngestor(prefer_cuda=True)
+                with mss.mss() as sct:
+                    mon = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
+                    for mi in range(4):
+                        shot = np.asarray(sct.grab(mon))  # native contiguous BGRA 1920x1080, zero CPU copy
+                        if mi == 0:
+                            mon_first_bgr = shot[:, :, :3].copy()
+                        native_frame_mem["live_monitor_1080p"].append(ing_m.ingest_frame_rgb(shot, source_label="windows_live_monitor"))
+        except Exception as _me:
+            native_frame_mem["live_monitor_error"] = str(_me)
+        try:
+            ws_root = THIS_DIR.parents[2]
+            vp_dance = ws_root / "data/open_sandbox/youtube_multimodal/dance_fullbody/couple_dance_clip.mp4"
+            vp_forest = ws_root / "data/open_sandbox/youtube_multimodal/nature_env/forest_river_clip.mp4"
+            vp_aurora = ws_root / "data/open_sandbox/youtube_multimodal/6QFu454c1CM/lf_kinematic_aurora_3panel.mp4"
+            ing_k = ExistingFrameCausalMemoryIngestor(prefer_cuda=True)
+
+            def _read_moving_pair(vpath: Path, start_idx: int = 12):
+                c = cv2.VideoCapture(str(vpath))
+                c.set(cv2.CAP_PROP_POS_FRAMES, start_idx)
+                ok0, f0 = c.read()
+                if not ok0:
+                    c.release()
+                    return None, None
+                f_next = f0
+                # Scan up to 12 frames ahead to grab a genuinely moving frame pair (skipping duplicate frames)
+                for _ in range(12):
+                    ok1, f1 = c.read()
+                    if not ok1:
+                        break
+                    f_next = f1
+                    if float(np.mean(np.abs(f1.astype(np.float32) - f0.astype(np.float32)))) > 4.5:
+                        break
+                c.release()
+                return f0, f_next
+
+            if vp_dance.exists():
+                cap_v = cv2.VideoCapture(str(vp_dance))
+                ing_v = ExistingFrameCausalMemoryIngestor(prefer_cuda=True)
+                for _ in range(5):
+                    ok_v, fr_v = cap_v.read()
+                    if not ok_v:
+                        break
+                    native_frame_mem["real_video"].append(ing_v.ingest_frame_rgb(fr_v, source_label=vp_dance.name))
+                cap_v.release()
+
+                d0, d1 = _read_moving_pair(vp_dance, start_idx=18)
+                n0, _ = _read_moving_pair(vp_forest, start_idx=24) if vp_forest.exists() else (None, None)
+                a0, _ = _read_moving_pair(vp_aurora, start_idx=24) if vp_aurora.exists() else (None, None)
+                if d0 is not None and d1 is not None:
+                    k_d0 = ing_k.decompose_frame_knowledge(d0, "dance_t0")
+                    k_d1 = ing_k.decompose_frame_knowledge(d1, "dance_t_active")
+                    coupling_d = ing_k.analyze_causal_coupling(k_d0, k_d1)
+                    decomposed_list = [k_d0["summary"]]
+                    recomb_summary: Dict[str, Any] = {}
+                    proof_rel_url = None
+                    if n0 is not None:
+                        k_n0 = ing_k.decompose_frame_knowledge(n0, "forest_river_t0")
+                        decomposed_list.append(k_n0["summary"])
+                        rc_dn = ing_k.recombine_knowledge_layers(k_d0, k_n0)
+                        imgs = rc_dn.pop("images_rgb", {})
+                        recomb_summary["dance_x_forest"] = rc_dn
+                        # Save compact 2x3 side-by-side visual proof PNG (zero re-rendering recombination witness)
+                        try:
+                            out_dir = ws_root / "data/open_sandbox/contrast_verification"
+                            out_dir.mkdir(parents=True, exist_ok=True)
+                            proof_p = out_dir / "causal_knowledge_recombination_proof.png"
+                            def _tile(rgb_f: np.ndarray, lbl: str) -> np.ndarray:
+                                bgr_u = (np.clip(rgb_f[:, :, ::-1], 0.0, 1.0) * 255.0).astype(np.uint8)
+                                bgr_u = cv2.resize(bgr_u, (320, 180), interpolation=cv2.INTER_AREA)
+                                cv2.putText(bgr_u, lbl, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (0, 0, 0), 3, cv2.LINE_AA)
+                                cv2.putText(bgr_u, lbl, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (255, 255, 255), 1, cv2.LINE_AA)
+                                return bgr_u
+                            recon_lossless = np.clip(k_d0["albedo"] * k_d0["illumination"] + k_d0["texture_micro"], 0.0, 1.0)
+                            row1 = np.hstack([
+                                _tile(imgs["source_a"], "Source A (Dance)"),
+                                _tile(imgs["source_b"], "Source B (Forest)"),
+                                _tile(recon_lossless, f"Zero-Cut Roundtrip ({k_d0['summary']['zero_cut_roundtrip_psnr_db']}dB)"),
+                            ])
+                            row2 = np.hstack([
+                                _tile(imgs["recomb_lighting"], "Recomb: A + B Lighting"),
+                                _tile(imgs["recomb_chroma"], "Recomb: A + B Chroma(a*,b*)"),
+                                _tile(imgs["recomb_texture"], "Recomb: A + B Micro-Texture"),
+                            ])
+                            cv2.imwrite(str(proof_p), np.vstack([row1, row2]))
+                            proof_rel_url = "/data/open_sandbox/contrast_verification/causal_knowledge_recombination_proof.png"
+                        except Exception:
+                            pass
+                    if a0 is not None:
+                        k_a0 = ing_k.decompose_frame_knowledge(a0, "aurora_night_t0")
+                        decomposed_list.append(k_a0["summary"])
+                        rc_da = ing_k.recombine_knowledge_layers(k_d0, k_a0)
+                        rc_da.pop("images_rgb", None)
+                        recomb_summary["dance_x_aurora"] = rc_da
+                    compositional_knowledge = {
+                        "decomposed_sources": decomposed_list,
+                        "causal_co_motion_coupling": coupling_d,
+                        "cross_source_recombinations": recomb_summary,
+                        "proof_image_url": proof_rel_url,
+                    }
+        except Exception as _ve:
+            native_frame_mem["real_video_error"] = str(_ve)
+
+    rollback_guard = orch.checkpoint_and_guard(
+        ring.fabric,
+        mutate_fn=lambda: (ring.fabric.rotate("t_ms", 3), ring.fabric.rotate("t_sec", 2), {"violated": True})[-1],
+        invariant_ok_fn=lambda res: not res.get("violated", False),
+    )
+    subdiv_bench = ring.benchmark_uniform_vs_local_subdivision()
+    hw_survival = orch.check_hardware_survival(last_step_ms=float(cam_b["elapsed_ms"]))
+
+    # 4. 4-Axis Separation + Unfixed-Axis Collapse + Cross-Domain Common Defs + 3-Section Self-Alignment
+    proc_time = {
+        "id": "time_60s_to_1min",
+        "magnitude": 60.0,
+        "layer": "L1",
+        "unit_bundle": "s->min",
+        "relation_topology": ["cyclic_child_in_parent", "shared_carry_junction", "order_preserving_handoff"],
+        "operational_principles": ["boundary_overflow_promotes_parent", "reversible_offset_shift", "lower_trace_preserved"],
+        "domain_specific_condition": "radix_60_base_second_clock",
+    }
+    proc_num = {
+        "id": "decimal_10_carry",
+        "magnitude": 10.0,
+        "layer": "L0",
+        "unit_bundle": "10^0->10^1",
+        "relation_topology": ["cyclic_child_in_parent", "shared_carry_junction", "order_preserving_handoff"],
+        "operational_principles": ["boundary_overflow_promotes_parent", "reversible_offset_shift", "lower_trace_preserved"],
+        "domain_specific_condition": "radix_10_positional_carry",
+    }
+    proc_ring = {
+        "id": "ring_12_slot_handoff",
+        "magnitude": 12.0,
+        "layer": "L2",
+        "unit_bundle": "t_ms->t_sec",
+        "relation_topology": ["cyclic_child_in_parent", "shared_carry_junction", "order_preserving_handoff"],
+        "operational_principles": ["boundary_overflow_promotes_parent", "reversible_offset_shift", "lower_trace_preserved"],
+        "domain_specific_condition": "slot_count_12_delta_threshold_0.04m",
+    }
+    proc_logic = {
+        "id": "cmos_voltage_to_bit_gate",
+        "magnitude": 1.8,
+        "layer": "L0",
+        "unit_bundle": "V->bit",
+        "relation_topology": ["cyclic_child_in_parent", "shared_carry_junction", "order_preserving_handoff"],
+        "operational_principles": ["boundary_overflow_promotes_parent", "lower_trace_preserved"],
+        "domain_specific_condition": "physical_mosfet_threshold_1.8V_hysteresis",
+    }
+    unfixed_collapse = FourAxisCommonDefDiscernment.compare_without_fixed_axis(proc_time, proc_num)
+    four_axes = {
+        ax: FourAxisCommonDefDiscernment.compare_on_axis(proc_time, proc_num, ax)
+        for ax in FourAxisCommonDefDiscernment.VALID_AXES
+    }
+    common_vs_non_common = FourAxisCommonDefDiscernment.discern_common_vs_domain_specific(
+        [proc_time, proc_num, proc_ring, proc_logic]
+    )
+    three_sections = FourAxisCommonDefDiscernment.align_three_sections(
+        child_val=3.45,
+        parent_bounds=(0.0, 3.0),
+        ring_fabric=ring.fabric,
+        child_tempo_hz=120.0,
+        parent_tempo_hz=60.0,
+        direction_sign=-1,
+    )
+
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    # 5. Persist concise verified witness node + typed edges in elysia_concept_rotors.db (0 untyped edges!)
+    db_commit: Dict[str, Any] = {"committed": False}
+    try:
+        now_ts = time.time()
+        conn = _live_open_db()
+        try:
+            wid = "process_grounding:docs10_verified"
+            w_payload = {
+                "schema": "Docs10ProcessGroundingWitness.v1",
+                "mujoco_version": str(mujoco.__version__),
+                "cuda_device": cam_a["device"],
+                "cuda_graph_replayed": bool(cam_b.get("cuda_graph_replayed")),
+                "parallax_subject_revealed": parallax_verified,
+                "first_drop_below_60hz": (gtx1060_sweep or {}).get("first_frame_drop_below_60hz"),
+                "first_drop_below_30hz": (gtx1060_sweep or {}).get("first_frame_drop_below_30hz"),
+                "first_drop_60hz_hierarchical_reproj": (gtx1060_sweep or {}).get("first_drop_60hz_hierarchical_reproj"),
+                "first_drop_60hz_hierarchical_delta": (gtx1060_sweep or {}).get("first_drop_60hz_hierarchical_delta"),
+                "timeline_ring_handoffs": {"ms_to_sec": ring.handoff_ms_to_sec, "sec_to_min": ring.handoff_sec_to_min},
+                "rollback_exact_restored": bool(rollback_guard.get("exact_state_restored")),
+                "uniform_memory_explosion_N": subdiv_bench.get("uniform_memory_explosion_N"),
+                "unfixed_axis_meaning_collapsed": bool(unfixed_collapse.get("meaning_collapsed")),
+                "three_sections_aligned": bool(three_sections.get("all_sections_aligned_after")),
+                "elapsed_ms": round(elapsed_ms, 2),
+            }
+            conn.execute(
+                """
+                INSERT INTO concept_rotors (
+                    concept_id, scale, kind, payload_json, updated_at,
+                    canonical_modality, canonical_scale, compartment_id,
+                    barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score
+                ) VALUES (?, 3, 'process_grounding_witness', ?, ?, 'M1_Visual_Physical', 3, 2, 7, 0, 2, ?, 0.0)
+                ON CONFLICT(concept_id) DO UPDATE SET
+                    payload_json = excluded.payload_json,
+                    updated_at = excluded.updated_at,
+                    last_accessed_at = excluded.last_accessed_at
+                """,
+                (wid, json.dumps(w_payload, ensure_ascii=False), now_ts, now_ts),
+            )
+            edges_w = 0
+            if _live_ensure_edge(
+                conn, "아상:시스템관측자아", wid, "observer_verifies_process_grounding",
+                "constraint_boundary", "asymmetric_one_way", "docs10_process_grounding.v1", now_ts,
+                residual_note={"parallax_verified": parallax_verified, "rollback_restored": rollback_guard.get("exact_state_restored")},
+            ):
+                edges_w += 1
+            if _live_ensure_edge(
+                conn, wid, "self_criteria:scale_containment_baseline", "process_witness_anchors_scale_criteria",
+                "tension_coupling", "asymmetric_bidirectional", "docs10_process_grounding.v1", now_ts,
+            ):
+                edges_w += 1
+            # Persist discovered 5-layer optical-causal links (illumination <-> albedo <-> texture <-> mobility) as typed edges
+            for lk in ((compositional_knowledge.get("causal_co_motion_coupling") or {}).get("discovered_causal_links") or []):
+                s_cid = f"causal_layer:{lk['src']}"
+                d_cid = f"causal_layer:{lk['dst']}"
+                for _cid, _lbl in ((s_cid, lk["src"]), (d_cid, lk["dst"])):
+                    conn.execute(
+                        """
+                        INSERT INTO concept_rotors (
+                            concept_id, scale, kind, payload_json, updated_at,
+                            canonical_modality, canonical_scale, compartment_id,
+                            barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score
+                        ) VALUES (?, 2, 'causal_knowledge_layer', ?, ?, 'M1_Visual_Physical', 2, 2, 7, 0, 2, ?, 0.0)
+                        ON CONFLICT(concept_id) DO UPDATE SET
+                            updated_at = excluded.updated_at,
+                            last_accessed_at = excluded.last_accessed_at
+                        """,
+                        (_cid, json.dumps({"layer": _lbl, "spec": "docs/10"}, ensure_ascii=False), now_ts, now_ts),
+                    )
+                if _live_ensure_edge(
+                    conn, s_cid, d_cid, str(lk["rel"]),
+                    "tension_coupling", "asymmetric_one_way", "zero_cut_5layer_causal_knowledge.v1", now_ts,
+                    residual_note={k: v for k, v in lk.items() if k not in ("src", "rel", "dst")},
+                ):
+                    edges_w += 1
+            _live_record_transition(
+                conn=conn,
+                subject_id=wid,
+                transition_kind="docs10_process_grounding_verify",
+                before_state={"cam_a_subject_visible": "subject_box" in cam_a_geoms},
+                changed_elements={
+                    "cam_b_subject_rays": int(cam_b_geoms.get("subject_box", {}).get("ray_count", 0)),
+                    "handoff_ms_to_sec": ring.handoff_ms_to_sec,
+                    "rollback_undone_steps": rollback_guard.get("undone_steps"),
+                },
+                relation_delta={"edges_written": edges_w, "common_relations": len(common_vs_non_common["common_definitions"]["preserved_relations"])},
+                convergence_path=["mujoco_s0", "sdf_wavelength_raymarch", "timeline_3d_ring", "four_axis_common_def", wid],
+                after_state={"parallax_verified": parallax_verified, "all_sections_aligned": three_sections["all_sections_aligned_after"]},
+                basis_protocol={"spec": "docs/10_PROCESS_GROUNDING_AND_4AXIS_COMMON_DEF_SPEC.md", "thin_orchestrator_ops": orch.serialized_ops_count},
+                absence_phase={"cam_a_unobserved_ratio": cam_a["stage1_primary_skeleton"]["unobserved_shadow_ratio"], "unobserved_phase_kept": True},
+                now_ts=now_ts,
+                timescale_band="T1_sec",
+            )
+            conn.commit()
+            unspec = int(conn.execute(
+                "SELECT COUNT(*) FROM synapse_edges WHERE dependency_kind IS NULL OR trim(dependency_kind) = '' OR dependency_kind = 'unspecified'"
+            ).fetchone()[0])
+            db_commit = {"committed": True, "witness_id": wid, "edges_written": edges_w, "db_unspecified_edges": unspec}
+        finally:
+            conn.close()
+    except Exception as exc:
+        db_commit = {"committed": False, "error": str(exc)}
+
+    # 6. Ground Ocular/Frustum/Pixel External Knowledge + 3D<->2D 6-Cue Calibration + External 2D Video Depth Inference
+    camera_3d_2d_bridge: Dict[str, Any] = {}
+    try:
+        ws_root_db = THIS_DIR.parents[2]
+        g_ocular = CameraFrustum3DTo2DBridge.ground_ocular_and_frustum_concepts_in_db(_DEFAULT_DB_PATH)
+        with _ORGAN_GPU_LOCK:
+            cal_6 = CameraFrustum3DTo2DBridge.calibrate_six_depth_cues_in_3d_world(prefer_cuda=True)
+        cal_arr = cal_6.pop("_arrays", {})
+        v_infs = []
+        v_forest_arr = None
+        v_dance_arr = None
+        for v_lbl, v_rel, v_st in (
+            ("forest_river", "data/open_sandbox/youtube_multimodal/nature_env/forest_river_clip.mp4", 24),
+            ("couple_dance", "data/open_sandbox/youtube_multimodal/dance_fullbody/couple_dance_clip.mp4", 18),
+            ("azeria_clip", "data/open_sandbox/youtube_multimodal/azeria/azeria_clip.mp4", 20),
+        ):
+            vp_i = ws_root_db / v_rel
+            if vp_i.exists():
+                vi = CameraFrustum3DTo2DBridge.infer_3d_depth_structure_from_2d_video(vp_i, v_lbl, start_idx=v_st)
+                arr_i = vi.pop("_arrays", {})
+                if v_lbl == "forest_river":
+                    v_forest_arr = (arr_i, vi)
+                elif v_lbl == "couple_dance":
+                    v_dance_arr = (arr_i, vi)
+                v_infs.append(vi)
+        depth_proof_url = None
+        if cal_arr and v_forest_arr and v_dance_arr:
+            try:
+                out_dir = ws_root_db / "data/open_sandbox/contrast_verification"
+                out_dir.mkdir(parents=True, exist_ok=True)
+                dp_path = out_dir / "3d_to_2d_depth_bridge_proof.png"
+                def _dtile(rgb_f: np.ndarray, lbl: str) -> np.ndarray:
+                    bu = (np.clip(rgb_f[:, :, ::-1], 0.0, 1.0) * 255.0).astype(np.uint8)
+                    bu = cv2.resize(bu, (320, 180), interpolation=cv2.INTER_AREA)
+                    cv2.putText(bu, lbl, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (0, 0, 0), 3, cv2.LINE_AA)
+                    cv2.putText(bu, lbl, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (255, 255, 255), 1, cv2.LINE_AA)
+                    return bu
+                _, zt_wl = SDFWavelengthRaymarchSensor._distance_to_wavelength_rgb_np(cal_arr["z_true"], cal_arr["hit_mask"], d_near=2.0, d_far=14.0)
+                _, zr_wl = SDFWavelengthRaymarchSensor._distance_to_wavelength_rgb_np(cal_arr["z_recovered"], cal_arr["valid_2d"], d_near=2.0, d_far=14.0)
+                rho_v = cal_6["cue3_motion_parallax_2d_to_3d_recovery"]["spearman_rank_corr_vs_true_3d"]
+                r1 = np.hstack([
+                    _dtile(cal_arr["rgb_left"], "3D World -> Flat 2D Camera Frame"),
+                    _dtile(zt_wl, "MuJoCo True 3D Depth (Red=Near)"),
+                    _dtile(zr_wl, f"2D-Only Parallax Z_hat (rho={rho_v})"),
+                ])
+                r2 = np.hstack([
+                    _dtile(v_forest_arr[0]["rgb0"], "External 2D: Forest River"),
+                    _dtile(v_forest_arr[0]["wavelength_depth_rgb"], f"Forest 3D Depth (Amb={v_forest_arr[1]['depth_strata_pct']['depth_ambiguous_shadow_pct']}%)"),
+                    _dtile(v_dance_arr[0]["wavelength_depth_rgb"], f"Dance 3D Depth (Wall Amb={v_dance_arr[1]['depth_strata_pct']['depth_ambiguous_shadow_pct']}%)"),
+                ])
+                bar_d = np.tile(np.linspace(2.0, 14.0, 960, dtype=np.float32)[None, :], (24, 1))
+                _, bar_rgb = SDFWavelengthRaymarchSensor._distance_to_wavelength_rgb_np(bar_d, np.ones_like(bar_d, dtype=bool), d_near=2.0, d_far=14.0)
+                bar_bgr = (bar_rgb[:, :, ::-1] * 255.0).astype(np.uint8)
+                cv2.putText(bar_bgr, "700nm Red(Near) -> Orange -> Yellow -> Green -> Cyan -> Blue -> Indigo -> 380nm Violet(Far)", (12, 17), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 0), 3, cv2.LINE_AA)
+                cv2.putText(bar_bgr, "700nm Red(Near) -> Orange -> Yellow -> Green -> Cyan -> Blue -> Indigo -> 380nm Violet(Far)", (12, 17), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1, cv2.LINE_AA)
+                cv2.imwrite(str(dp_path), np.vstack([r1, r2, bar_bgr]))
+                depth_proof_url = "/data/open_sandbox/contrast_verification/3d_to_2d_depth_bridge_proof.png"
+            except Exception:
+                pass
+        camera_3d_2d_bridge = {
+            "ocular_frustum_grounding": g_ocular,
+            "six_depth_cues_3d_calibration": cal_6,
+            "external_2d_video_3d_inference": v_infs,
+            "proof_image_url": depth_proof_url,
+        }
+    except Exception as _be:
+        camera_3d_2d_bridge = {"error": str(_be)}
+
+    # 6.5. Continuous SI Logarithmic Scale Ladder (10^-18..10^+8m), CIE 1931 Integral & 4K/8K Generating Pipeline (ffprobe + Wiki)
+    si_ladder_and_4k8k: Dict[str, Any] = {}
+    try:
+        ws_root_si = THIS_DIR.parents[2]
+        si_ladder_and_4k8k = ContinuousSIScaleLadderAndExternalDiscovery.ground_si_ladder_and_4k8k_pipeline_in_db(
+            _DEFAULT_DB_PATH, ws_root=ws_root_si, allow_live_web=False,
+        )
+    except Exception as _se:
+        si_ladder_and_4k8k = {"error": str(_se)}
+
+    # 6.6. Unified String <-> External Info <-> Data-Scale Execution, Unit Ladders, Decimal Shift & Self-Inventory
+    string_data_exec_out: Dict[str, Any] = {}
+    try:
+        ws_root_sde = THIS_DIR.parents[2]
+        default_ext_ko = Path(r"C:\Users\USER\.gemini\antigravity\brain\bea9142a-28bc-446e-ad5d-d869aed234c1\scratch\external_ko_string_scale_concepts.json")
+        string_data_exec_out = StringDataExecutionScaleEngine.run_full_string_data_execution_suite(
+            _DEFAULT_DB_PATH,
+            ws_root=ws_root_sde,
+            external_concepts_json_path=default_ext_ko if default_ext_ko.exists() else None,
+            allow_live_web=False,
+        )
+    except Exception as _sde:
+        string_data_exec_out = {"error": str(_sde)}
+
+    # 7. Populate Unified Cross-Domain Correlation DB across all 9 real workspace domains & probe unseen inputs!
+    unified_corr_db_out: Dict[str, Any] = {}
+    try:
+        ws_root_db = THIS_DIR.parents[2]
+        corr_db = UnifiedRelationalCorrelationDB(_DEFAULT_DB_PATH)
+        pop_res = corr_db.populate_real_workspace_domains(
+            ws_root_db,
+            causal_layer_bench=causal_layer_bench,
+            cam_b_stats=cam_b,
+            live_monitor_bgr=mon_first_bgr,
+        )
+        unseen_probes: Dict[str, Any] = {}
+        vp_u = ws_root_db / "data/open_sandbox/youtube_multimodal/azeria/azeria_clip.mp4"
+        if vp_u.exists():
+            pv, _ = corr_db.extract_video_profile(vp_u, "probe:unseen_video:azeria_clip", start_idx=20)
+            unseen_probes["unseen_video_azeria"] = corr_db.sense_and_differentiate_via_db(pv)
+        wp_u = ws_root_db / "data/open_sandbox/youtube_multimodal/azeria/playable/voice_viela_raw.wav"
+        if wp_u.exists():
+            pa, _ = corr_db.extract_audio_profile(wp_u, "probe:unseen_audio:voice_viela")
+            unseen_probes["unseen_audio_viela"] = corr_db.sense_and_differentiate_via_db(pa)
+        cp_u = ws_root_db / "L1_causal_core/memory_vmem/organ_nervous_system.py"
+        if cp_u.exists():
+            pc, _ = corr_db.extract_code_profile(cp_u, "probe:unseen_code:organ_nervous_system")
+            unseen_probes["unseen_code_organ_nervous"] = corr_db.sense_and_differentiate_via_db(pc)
+        pl, _ = corr_db.extract_language_profile("스케일계층원리와 상관관계 데이터베이스", "probe:unseen_language:scale_corr_db")
+        unseen_probes["unseen_language"] = corr_db.sense_and_differentiate_via_db(pl)
+        unified_corr_db_out = {"populate": pop_res, "unseen_probes": unseen_probes}
+    except Exception as _ce:
+        unified_corr_db_out = {"error": str(_ce)}
+
+    # 8. Active Closed-Loop Multi-Axis Reality Alignment + Grounded Korean Language-to-Reality Verification
+    active_alignment_and_language: Dict[str, Any] = {}
+    try:
+        if v_forest_arr and v_dance_arr:
+            forest_rgb = v_forest_arr[0]["rgb0"]
+            dance_rgb = v_dance_arr[0]["rgb0"]
+            lab_f = cv2.cvtColor(forest_rgb, cv2.COLOR_RGB2LAB)
+            lab_p = lab_f.copy()
+            m_l = float(lab_p[..., 0].mean())
+            lab_p[..., 0] = np.clip((lab_p[..., 0] - m_l) * 0.52 + (m_l + 22.0), 0.0, 100.0)
+            forest_pert = cv2.bilateralFilter(np.clip(cv2.cvtColor(lab_p, cv2.COLOR_LAB2RGB), 0.0, 1.0), d=9, sigmaColor=0.14, sigmaSpace=9.0)
+
+            lt_true = GroundedLanguageProcessBridge.verify_and_act_on_utterance(
+                "색채는 맞는데 명암과 조도와 질감이 다르다", forest_pert, forest_rgb, execute_alignment=True
+            )
+            lt_false = GroundedLanguageProcessBridge.verify_and_act_on_utterance(
+                "질감은 맞는데 색채가 다르다", forest_pert, forest_rgb, execute_alignment=False
+            )
+            lt_irred = GroundedLanguageProcessBridge.verify_and_act_on_utterance(
+                "형태와 구조가 달라서 색채만으로는 같아지지 않는다", dance_rgb, forest_rgb, execute_alignment=True
+            )
+            al_a = ActiveRealityAlignmentExplorer.explore_and_align(forest_pert, forest_rgb, max_iters=8)
+            al_a_rgb = al_a.pop("_aligned_rgb")
+            al_c = ActiveRealityAlignmentExplorer.explore_and_align(dance_rgb, forest_rgb, max_iters=8)
+            al_c_rgb = al_c.pop("_aligned_rgb")
+            align_proof_url = None
+            try:
+                out_dir = THIS_DIR.parents[2] / "data/open_sandbox/contrast_verification"
+                out_dir.mkdir(parents=True, exist_ok=True)
+                def _atile(rgb_f: np.ndarray, lbl: str) -> np.ndarray:
+                    bu = (np.clip(rgb_f[:, :, ::-1], 0.0, 1.0) * 255.0).astype(np.uint8)
+                    bu = cv2.resize(bu, (320, 180), interpolation=cv2.INTER_AREA)
+                    cv2.putText(bu, lbl, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 0), 3, cv2.LINE_AA)
+                    cv2.putText(bu, lbl, (8, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1, cv2.LINE_AA)
+                    return bu
+                p_al = np.vstack([
+                    np.hstack([
+                        _atile(forest_pert, "Case A Init: Chroma OK, Light/Tex OFF"),
+                        _atile(al_a_rgb, f"Case A Converged ({len(al_a['converged_axes'])}/5 OK)"),
+                        _atile(forest_rgb, "Case A Target: Real Forest"),
+                    ]),
+                    np.hstack([
+                        _atile(dance_rgb, "Case C Init: Real Dance"),
+                        _atile(al_c_rgb, f"Case C Optical OK, Struct Irreducible"),
+                        _atile(forest_rgb, "Case C Target: Real Forest"),
+                    ]),
+                ])
+                cv2.imwrite(str(out_dir / "active_alignment_and_7band_proof.png"), p_al)
+                align_proof_url = "/data/open_sandbox/contrast_verification/active_alignment_and_7band_proof.png"
+            except Exception:
+                pass
+            active_alignment_and_language = {
+                "lang_true_then_converge": lt_true,
+                "lang_false_rejected": lt_false,
+                "lang_irreducible_structure": lt_irred,
+                "proof_image_url": align_proof_url,
+            }
+    except Exception as _ae:
+        active_alignment_and_language = {"error": str(_ae)}
+
+    return {
+        "status": "ok",
+        "mode": "process_grounding",
+        "spec": "docs/10_PROCESS_GROUNDING_AND_4AXIS_COMMON_DEF_SPEC.md",
+        "mujoco_version": str(mujoco.__version__),
+        "elapsed_ms": round(elapsed_ms, 2),
+        "raymarch_wavelength": {
+            "cam_a_occluded": cam_a,
+            "cam_b_parallax_revealed": cam_b,
+            "parallax_subject_revealed": parallax_verified,
+            "preview_cam_a_png": preview_a,
+            "preview_cam_b_png": preview_b,
+            "gtx1060_limits": gtx1060_sweep,
+            "causal_layer_invariance_640x360": causal_layer_bench,
+            "existing_frame_causal_memory": native_frame_mem,
+            "compositional_knowledge_5layer": compositional_knowledge,
+        },
+        "camera_3d_2d_bridge": camera_3d_2d_bridge,
+        "si_ladder_and_4k8k_pipeline": si_ladder_and_4k8k,
+        "string_data_execution_grounding": string_data_exec_out,
+        "active_alignment_and_language": active_alignment_and_language,
+        "unified_correlation_db": unified_corr_db_out,
+        "timeline_3d_ring": {
+            "ticks_ingested": 36,
+            "handoff_ms_to_sec": ring.handoff_ms_to_sec,
+            "handoff_sec_to_min": ring.handoff_sec_to_min,
+            "subdivided_ticks": ring.subdivided_ticks,
+            "coarse_ticks": ring.coarse_ticks,
+            "cache_hits": ring.cache_hits,
+            "cache_misses": ring.cache_misses,
+            "payload_copies_during_rotate": int(ring.fabric.payload_copies_during_rotate),
+            "invariants": ring.fabric.verify_invariants(),
+            "subdivision_benchmark": subdiv_bench,
+        },
+        "four_axis_discernment": {
+            "unfixed_axis_collapse": unfixed_collapse,
+            "four_axis_verdicts": four_axes,
+            "common_vs_non_common": common_vs_non_common,
+            "three_section_self_alignment": three_sections,
+        },
+        "thin_orchestrator": {
+            "serialized_ops_count": orch.serialized_ops_count,
+            "rollback_guard_test": rollback_guard,
+            "hardware_survival": hw_survival,
+        },
+        "db_commit": db_commit,
+    }
+
+
 def _run_discover_relations_cycle(payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     Replaces the prior self-confirming formula test (removed 1/r^2, r/343, [-2,-1,1])
@@ -5073,6 +5721,451 @@ def handle_action(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         return _run_scale_containment_cycle(payload)
     if action == "mujoco_s0_step":
         return _run_mujoco_s0_cycle(payload)
+    if action == "process_grounding_verify":
+        return _run_process_grounding_verify(payload)
+    if action == "correlation_db_sense":
+        from core.physics.predictive_processing import UnifiedRelationalCorrelationDB
+        ws_root_cs = THIS_DIR.parents[2]
+        corr_db = UnifiedRelationalCorrelationDB(_DEFAULT_DB_PATH)
+        target_str = str(payload.get("target") or "").strip()
+        if not target_str:
+            target_str = "data/open_sandbox/youtube_multimodal/azeria/azeria_clip.mp4"
+        cand_path = Path(target_str) if Path(target_str).is_absolute() else (ws_root_cs / target_str)
+        if cand_path.exists() and cand_path.is_file():
+            ext = cand_path.suffix.lower()
+            if ext in (".mp4", ".webm", ".avi", ".mov", ".mkv"):
+                prof, _ = corr_db.extract_video_profile(cand_path, f"probe:video:{cand_path.stem}", start_idx=12)
+            elif ext == ".wav":
+                prof, _ = corr_db.extract_audio_profile(cand_path, f"probe:audio:{cand_path.stem}")
+            elif ext in (".py", ".js", ".ts", ".cu", ".cpp", ".h", ".hpp", ".html"):
+                prof, _ = corr_db.extract_code_profile(cand_path, f"probe:code:{cand_path.name}")
+            else:
+                txt = cand_path.read_text(encoding="utf-8", errors="ignore")[:512]
+                prof, _ = corr_db.extract_language_profile(txt, f"probe:text:{cand_path.name}", str(cand_path.as_posix()))
+        else:
+            prof, _ = corr_db.extract_language_profile(target_str, "probe:language:user_input", "live_user_probe")
+        res_s = corr_db.sense_and_differentiate_via_db(prof)
+        return {"status": "ok", "mode": "correlation_sense", "probe_profile": prof, "sensing": res_s}
+    if action == "language_align_probe":
+        from core.physics.predictive_processing import GroundedLanguageProcessBridge
+        ws_root_la = THIS_DIR.parents[2]
+        utterance = str(payload.get("utterance") or "색채는 맞는데 명암과 조도와 질감이 다르다").strip()
+        scenario = str(payload.get("scenario") or "forest_perturbed")
+        vp_f = ws_root_la / "data/open_sandbox/youtube_multimodal/nature_env/forest_river_clip.mp4"
+        vp_d = ws_root_la / "data/open_sandbox/youtube_multimodal/dance_fullbody/couple_dance_clip.mp4"
+        def _grab_rgb(p_v: Path, fi: int) -> np.ndarray:
+            c = cv2.VideoCapture(str(p_v))
+            c.set(cv2.CAP_PROP_POS_FRAMES, fi)
+            ok, fr = c.read()
+            c.release()
+            fr = cv2.resize(fr, (320, 180), interpolation=cv2.INTER_AREA)
+            return np.clip(fr[:, :, ::-1].astype(np.float32) / 255.0, 0.0, 1.0)
+        target_rgb = _grab_rgb(vp_f, 24)
+        if scenario == "dance_vs_forest":
+            curr_rgb = _grab_rgb(vp_d, 18)
+        else:
+            lab_f = cv2.cvtColor(target_rgb, cv2.COLOR_RGB2LAB)
+            lab_p = lab_f.copy()
+            ml = float(lab_p[..., 0].mean())
+            lab_p[..., 0] = np.clip((lab_p[..., 0] - ml) * 0.52 + (ml + 22.0), 0.0, 100.0)
+            curr_rgb = cv2.bilateralFilter(np.clip(cv2.cvtColor(lab_p, cv2.COLOR_LAB2RGB), 0.0, 1.0), d=9, sigmaColor=0.14, sigmaSpace=9.0)
+        res_la = GroundedLanguageProcessBridge.verify_and_act_on_utterance(
+            utterance, curr_rgb, target_rgb, execute_alignment=bool(payload.get("execute_alignment", True))
+        )
+        return {"status": "ok", "mode": "language_align", "scenario": scenario, "result": res_la}
+    if action == "discover_external_mechanism":
+        from core.physics.predictive_processing import ContinuousSIScaleLadderAndExternalDiscovery
+        ws_root_ex = THIS_DIR.parents[2]
+        topics_raw = payload.get("topics") or []
+        if isinstance(topics_raw, str):
+            topics_list = [t.strip() for t in topics_raw.split(",") if t.strip()]
+        else:
+            topics_list = [str(t).strip() for t in topics_raw if str(t).strip()]
+        out_ex = ContinuousSIScaleLadderAndExternalDiscovery.ground_si_ladder_and_4k8k_pipeline_in_db(
+            _DEFAULT_DB_PATH,
+            ws_root=ws_root_ex,
+            allow_live_web=bool(payload.get("allow_live_web", True)),
+            custom_topics=topics_list,
+        )
+        return {"status": "ok", "mode": "discover_external", "result": out_ex}
+    if action == "string_data_ground":
+        from core.physics.predictive_processing import StringDataExecutionScaleEngine
+        ws_root_sd = THIS_DIR.parents[2]
+        topics_raw = payload.get("topics") or []
+        if isinstance(topics_raw, str):
+            topics_list = [t.strip() for t in topics_raw.split(",") if t.strip()]
+        else:
+            topics_list = [str(t).strip() for t in topics_raw if str(t).strip()]
+        default_ext_ko = Path(r"C:\Users\USER\.gemini\antigravity\brain\bea9142a-28bc-446e-ad5d-d869aed234c1\scratch\external_ko_string_scale_concepts.json")
+        out_sd = StringDataExecutionScaleEngine.run_full_string_data_execution_suite(
+            _DEFAULT_DB_PATH,
+            ws_root=ws_root_sd,
+            external_concepts_json_path=default_ext_ko if default_ext_ko.exists() else None,
+            allow_live_web=bool(payload.get("allow_live_web", True)),
+            extra_topics=topics_list,
+        )
+        return {"status": "ok", "mode": "string_data_ground", "result": out_sd}
+    if action == "scale_classify_input":
+        from core.physics.predictive_processing import StringDataExecutionScaleEngine
+        raw_in = str(payload.get("input") or "").strip()
+        cls_out = StringDataExecutionScaleEngine.classify_external_input_by_db_scale(raw_in, db_path=_DEFAULT_DB_PATH)
+        return {"status": "ok", "mode": "scale_classify", "result": cls_out}
+    if action == "dynamic_cognitive_cycle":
+        from core.physics.predictive_processing import StringDataExecutionScaleEngine
+        ws_root_dc = THIS_DIR.parents[2]
+        enq_raw = payload.get("enqueue_concepts") or []
+        if isinstance(enq_raw, str):
+            enq_list = [t.strip() for t in enq_raw.split(",") if t.strip()]
+        else:
+            enq_list = [str(t).strip() for t in enq_raw if str(t).strip()]
+        if enq_list:
+            StringDataExecutionScaleEngine.enqueue_unknown_concepts(_DEFAULT_DB_PATH, enq_list, trigger="api_or_ui_inquiry")
+        ext_mc = Path(r"C:\Users\USER\.gemini\antigravity\brain\bea9142a-28bc-446e-ad5d-d869aed234c1\scratch\external_ko_math_code_concepts.json")
+        dc_out = StringDataExecutionScaleEngine.run_live_autonomous_cognitive_tick(
+            db_path=_DEFAULT_DB_PATH,
+            ws_root=ws_root_dc,
+            max_concepts_per_tick=int(payload.get("max_concepts_per_tick") or 4),
+            allow_live_web=bool(payload.get("allow_live_web", True)),
+            external_cache_json=ext_mc if ext_mc.exists() else None,
+            run_visual_extent_scan=bool(payload.get("run_visual_extent_scan", True)),
+        )
+        return {"status": "ok", "mode": "dynamic_cognitive_cycle", "result": dc_out}
+    if action == "goal_decompose":
+        from core.physics.predictive_processing import StringDataExecutionScaleEngine
+        ws_root_gd = THIS_DIR.parents[2]
+        goal_topic = str(payload.get("goal") or "게임 엔진").strip()
+        gd_out = StringDataExecutionScaleEngine.decompose_and_induce_goal_curriculum(
+            goal_topic=goal_topic,
+            db_path=_DEFAULT_DB_PATH,
+            ws_root=ws_root_gd,
+            max_components=int(payload.get("max_components") or 12),
+            auto_probe_wave1_count=int(payload.get("auto_probe_wave1_count") or 4),
+            allow_live_web=bool(payload.get("allow_live_web", True)),
+        )
+        return {"status": "ok", "mode": "goal_decompose", "result": gd_out}
+    if action == "thought_interpret":
+        from core.physics.predictive_processing import StringDataExecutionScaleEngine
+        ws_root_ti = THIS_DIR.parents[2]
+        # Ensure CIE 1931 spectral color bands are grounded in DB before deduction unless explicitly testing deletion
+        if bool(payload.get("ensure_color_principles", True)):
+            StringDataExecutionScaleEngine.ground_spectral_color_principles_from_cie1931(_DEFAULT_DB_PATH)
+        out_ti: Dict[str, Any] = {"status": "ok"}
+        entity = str(payload.get("entity") or "").strip()
+        if entity:
+            out_ti["entity_deduction"] = StringDataExecutionScaleEngine.deduce_unseen_entity_from_grounded_principles(
+                entity_topic=entity,
+                db_path=_DEFAULT_DB_PATH,
+                ws_root=ws_root_ti,
+                allow_live_web=bool(payload.get("allow_live_web", True)),
+            )
+        text = str(payload.get("text") or "").strip()
+        if text:
+            out_ti["discourse_interpretation"] = StringDataExecutionScaleEngine.interpret_discourse_by_scale_logic(
+                text=text, db_path=_DEFAULT_DB_PATH, ws_root=ws_root_ti
+            )
+        return {"status": "ok", "mode": "thought_interpret", "result": out_ti}
+    if action == "human_cognitive_mechanisms":
+        from core.physics.predictive_processing import StringDataExecutionScaleEngine
+        ws_root_hc = THIS_DIR.parents[2]
+        out_hc: Dict[str, Any] = {"status": "ok"}
+        # 1) Pragmatics & Theory of Mind (supports single utterance or multi-turn list)
+        turns_in = payload.get("turns") or []
+        utt_single = str(payload.get("utterance") or "").strip()
+        if utt_single and not turns_in:
+            turns_in = [utt_single]
+        if turns_in:
+            tom_trace = []
+            fab_hc = _get_warm_fabric()
+            if fab_hc._gpu_edge_src is None:
+                fab_hc.mount_zero_copy_mmap_and_gpu()
+            for idx_t, t_str in enumerate(turns_in):
+                tom_trace.append(StringDataExecutionScaleEngine.interpret_pragmatic_intent_with_tom(
+                    utterance=str(t_str), db_path=_DEFAULT_DB_PATH, ws_root=ws_root_hc,
+                    agent_id=str(payload.get("agent_id") or "primary_user"),
+                    reset_model=bool(payload.get("reset_tom", False) and idx_t == 0),
+                    allow_live_web=bool(payload.get("allow_live_web", True)),
+                    fabric=fab_hc,
+                ))
+            out_hc["pragmatics_tom_trace"] = tom_trace
+        # 2) Embodied Synchronized Multimodal Episode Binding on real workspace .mp4s with real audio
+        if bool(payload.get("run_multimodal_episodes", True)):
+            eps = []
+            for rel_v in (
+                "data/open_sandbox/youtube_multimodal/dance_fullbody/couple_dance_clip.mp4",
+                "data/open_sandbox/youtube_multimodal/azeria/azeria_clip.mp4",
+            ):
+                vp = ws_root_hc / rel_v
+                if vp.exists():
+                    eps.append(StringDataExecutionScaleEngine.bind_multimodal_spatiotemporal_episode(vp, _DEFAULT_DB_PATH))
+            out_hc["multimodal_episodes"] = eps
+        # 3) Gentner Exact VF2 Cross-Domain Structural Analogy
+        if bool(payload.get("run_vf2_analogy", True)):
+            out_hc["vf2_structural_analogies"] = StringDataExecutionScaleEngine.execute_cross_domain_structural_analogy(_DEFAULT_DB_PATH)
+        # 4) Digital Homeostasis & Intrinsic Drive State
+        out_hc["digital_homeostasis"] = StringDataExecutionScaleEngine.compute_digital_homeostatic_drive(_DEFAULT_DB_PATH, ws_root_hc)
+        return {"status": "ok", "mode": "human_cognitive", "result": out_hc}
+    if action == "spectral_vmem":
+        fab_sv = _get_warm_fabric()
+        if not getattr(fab_sv, "_toc_ready", False):
+            fab_sv.mount_spectral_vmem_toc()
+        op = str(payload.get("op") or "toc_summary")
+        if op == "toc_jump":
+            return {"status": "ok", "mode": "spectral_vmem", "result": fab_sv.toc_jump(str(payload.get("term") or ""))}
+        if op == "combine":
+            return {"status": "ok", "mode": "spectral_vmem", "result": fab_sv.combine_and_predict_spectral(str(payload.get("term_a") or ""), str(payload.get("term_b") or ""), steps=int(payload.get("steps") or 2), top_k=int(payload.get("top_k") or 6))}
+        if op == "contrast":
+            return {"status": "ok", "mode": "spectral_vmem", "result": fab_sv.contrast_principles_spectral(str(payload.get("term_a") or ""), str(payload.get("term_b") or ""), steps=int(payload.get("steps") or 2), top_k=int(payload.get("top_k") or 5))}
+        if op == "pattern_bank_summary":
+            return {"status": "ok", "mode": "spectral_vmem", "result": fab_sv.compile_pattern_of_patterns_gpu()}
+        if op == "flash_ignite":
+            return {"status": "ok", "mode": "spectral_vmem", "result": fab_sv.flash_ignite_scene(
+                cues=list(payload.get("cues") or []),
+                context_cues=list(payload.get("context_cues") or []),
+                speaker_neg_attrs=list(payload.get("speaker_neg_attrs") or []),
+                speaker_pos_attrs=list(payload.get("speaker_pos_attrs") or []),
+                echoic_mood=bool(payload.get("echoic_mood", False)),
+                stance_revision=bool(payload.get("stance_revision", False)),
+                top_k=int(payload.get("top_k") or 8),
+            )}
+        if op == "flash_batch":
+            t_b0 = time.perf_counter()
+            outs_b = []
+            for sc in (payload.get("scenes") or []):
+                outs_b.append(fab_sv.flash_ignite_scene(
+                    cues=list(sc.get("cues") or []),
+                    context_cues=list(sc.get("context_cues") or []),
+                    speaker_neg_attrs=list(sc.get("speaker_neg_attrs") or []),
+                    speaker_pos_attrs=list(sc.get("speaker_pos_attrs") or []),
+                    echoic_mood=bool(sc.get("echoic_mood", False)),
+                    stance_revision=bool(sc.get("stance_revision", False)),
+                    top_k=int(sc.get("top_k") or 6),
+                ))
+            return {"status": "ok", "mode": "spectral_vmem", "result": {
+                "batch_count": len(outs_b),
+                "batch_total_ms": round((time.perf_counter() - t_b0) * 1000.0, 3),
+                "scenes": outs_b,
+            }}
+        if op == "crystallize_pattern":
+            return {"status": "ok", "mode": "spectral_vmem", "result": fab_sv.crystallize_emergent_super_pattern(
+                pattern_name=str(payload.get("pattern_name") or ""),
+                cues=list(payload.get("cues") or []),
+                excited_target_ids=list(payload.get("excited_target_ids") or []),
+            )}
+        return {"status": "ok", "mode": "spectral_vmem", "result": fab_sv.mount_spectral_vmem_toc()}
+    if action == "fractal_units":
+        fab_fu = _get_warm_fabric()
+        op = str(payload.get("op") or "build")
+        if op == "build":
+            return {"status": "ok", "mode": "fractal_units", "result": fab_fu.build_unified_fractal_unit_hierarchy()}
+        if op == "zoom_in":
+            return {"status": "ok", "mode": "fractal_units", "result": fab_fu.zoom_in_unit(str(payload.get("unit_id") or "unit:system:L6:elysia_unified_fractal_organism"), max_depth=int(payload.get("max_depth") or 4))}
+        if op == "zoom_out":
+            return {"status": "ok", "mode": "fractal_units", "result": fab_fu.zoom_out_unit(str(payload.get("unit_id") or ""), max_depth=int(payload.get("max_depth") or 8))}
+        if op == "cross_realm":
+            return {"status": "ok", "mode": "fractal_units", "result": fab_fu.trace_cross_realm_unit_bridge(str(payload.get("unit_a") or ""), str(payload.get("unit_b") or ""))}
+        if op == "unitize_sentences":
+            return {"status": "ok", "mode": "fractal_units", "result": fab_fu.unitize_sentences_into_discourse_unit(
+                sentences=list(payload.get("sentences") or []),
+                agent_id=str(payload.get("agent_id") or "unitize_live"),
+                allow_live_web=bool(payload.get("allow_live_web", False)),
+            )}
+        if op == "iso_hetero":
+            return {"status": "ok", "mode": "fractal_units", "result": fab_fu.discern_iso_and_heteromorphic_units()}
+        if op == "recompose_4k":
+            return {"status": "ok", "mode": "fractal_units", "result": fab_fu.solve_recomposition_under_fixed_boundary(
+                vram_budget_mb=float(payload.get("vram_budget_mb") or 3072.0),
+                frame_budget_ms=float(payload.get("frame_budget_ms") or 16.67),
+                target_psnr_db=float(payload.get("target_psnr_db") or 35.0),
+                max_frames=int(payload.get("max_frames") or 6),
+            )}
+        if op == "scale_residual_4k":
+            return {"status": "ok", "mode": "fractal_units", "result": fab_fu.decompose_multiscale_hierarchical_residual(
+                max_frames=int(payload.get("max_frames") or 6),
+            )}
+        if op == "deconstruct_premises":
+            return {"status": "ok", "mode": "fractal_units", "result": fab_fu.deconstruct_premise_and_reframe_constraints()}
+        return {"status": "ok", "mode": "fractal_units", "result": fab_fu.build_unified_fractal_unit_hierarchy()}
+    if action == "world_4d_engine":
+        fab_4d = _get_warm_fabric()
+        op = str(payload.get("op") or "full_verify")
+        if op == "simulate":
+            return {"status": "ok", "mode": "world_4d", "result": fab_4d.simulate_world_4d_baseline(
+                duration_s=float(payload.get("duration_s") or 5.0),
+                fps=int(payload.get("fps") or 60),
+            )}
+        if op == "scrub":
+            return {"status": "ok", "mode": "world_4d", "result": fab_4d.scrub_world_4d(
+                branch_id=str(payload.get("branch_id") or "branch_A"),
+                target_tick=int(payload.get("target_tick") if payload.get("target_tick") is not None else 180),
+                verify_roundtrip=bool(payload.get("verify_roundtrip", False)),
+            )}
+        if op == "branch":
+            fxyz = payload.get("force_xyz") or [-80.0, -580.0, 140.0]
+            if not isinstance(fxyz, (list, tuple)) or len(fxyz) < 3:
+                fxyz = [-80.0, -580.0, 140.0]
+            return {"status": "ok", "mode": "world_4d", "result": fab_4d.branch_world_4d(
+                parent_branch=str(payload.get("parent_branch") or "branch_A"),
+                branch_tick=int(payload.get("branch_tick") if payload.get("branch_tick") is not None else 90),
+                target_body=str(payload.get("target_body") or "rolling_sphere"),
+                force_xyz=(float(fxyz[0]), float(fxyz[1]), float(fxyz[2])),
+                duration_ticks=int(payload.get("duration_ticks") or 6),
+                new_branch_id=str(payload.get("new_branch_id") or "branch_B"),
+            )}
+        if op == "render_multiview":
+            return {"status": "ok", "mode": "world_4d", "result": fab_4d.render_world_4d_multiview(
+                branch_a=str(payload.get("branch_a") or "branch_A"),
+                branch_b=str(payload.get("branch_b") or "branch_B"),
+                tick=int(payload.get("tick") if payload.get("tick") is not None else 180),
+            )}
+        if op == "multi_thought":
+            return {"status": "ok", "mode": "world_4d", "result": fab_4d.simulate_multi_thought_and_narrative_4d(
+                scenario_goal=str(payload.get("scenario_goal") or "상단 유물(DamagedHelmet) 보존 및 폐색 구역 인원 안전·사실 정합 유지"),
+                branch_tick=int(payload.get("branch_tick") if payload.get("branch_tick") is not None else 90),
+                eval_tick=int(payload.get("tick") if payload.get("tick") is not None else 180),
+                custom_personas=payload.get("custom_personas"),
+            )}
+        if op == "oss_deconstruct":
+            return {"status": "ok", "mode": "world_4d", "result": fab_4d.deconstruct_oss_and_branch_replacement(
+                pbr_benchmark=payload.get("pbr_benchmark"),
+            )}
+        if op == "render_pbr_blender":
+            return {"status": "ok", "mode": "world_4d", "result": fab_4d.render_world_4d_photoreal_pbr_blender(
+                branch_a=str(payload.get("branch_a") or "branch_A"),
+                branch_b=str(payload.get("branch_b") or "branch_B"),
+                tick=int(payload.get("tick") if payload.get("tick") is not None else 180),
+            )}
+        if op == "vertical_gate_protocol":
+            return {"status": "ok", "mode": "world_4d", "result": fab_4d.run_vertical_logic_gate_protocol(
+                packet_text=payload.get("packet_text"),
+                run_live_raymarch=bool(payload.get("run_live_raymarch", True)),
+                run_full_suite=bool(payload.get("run_full_suite", True)),
+                staging_capacity=int(payload.get("staging_capacity") or 8),
+            )}
+        if op == "nested_fractal_rotor":
+            return {"status": "ok", "mode": "world_4d", "result": fab_4d.run_nested_fractal_rotor_unification(
+                solar_shift_test=bool(payload.get("solar_shift_test", True)),
+            )}
+        if op == "ext_reality_learn":
+            return {"status": "ok", "mode": "world_4d", "result": fab_4d.learn_and_rewire_from_external_reality(
+                reset_memory=bool(payload.get("reset_memory", True)),
+            )}
+        if op == "ext_reality_perturb":
+            return {"status": "ok", "mode": "world_4d", "result": fab_4d.live_perturb_external_reality(
+                video_id=str(payload.get("video_id") or "forest_river"),
+                frame_idx=int(payload.get("frame_idx") if payload.get("frame_idx") is not None else 18),
+                illum_scale=float(payload.get("illum_scale") if payload.get("illum_scale") is not None else 1.0),
+                swap_light_from=str(payload.get("swap_light_from") or ""),
+                occluder_x=float(payload.get("occluder_x") if payload.get("occluder_x") is not None else -1.0),
+                return_preview_b64=bool(payload.get("return_preview_b64", True)),
+            )}
+        if op == "discover_external_hierarchy":
+            return {"status": "ok", "mode": "world_4d", "result": fab_4d.discover_and_protocolize_hierarchy_from_external_reality(
+                custom_wiki_bag=payload.get("custom_wiki_bag"),
+                video_id=str(payload.get("video_id") or "forest_river"),
+                unseen_video_id=str(payload.get("unseen_video_id") or "azeria"),
+            )}
+        if op == "causal_isomorphism_transfer":
+            return {"status": "ok", "mode": "world_4d", "result": fab_4d.prove_causal_reproduction_and_isomorphism_transfer()}
+        if op == "purpose_synthesis":
+            return {"status": "ok", "mode": "world_4d", "result": fab_4d.synthesize_for_purpose_from_causal_laws(
+                target_freq_hz=float(payload.get("target_freq_hz") or 2.5),
+                target_decay_by_2s_ratio=float(payload.get("target_decay_by_2s_ratio") or 0.5),
+                video_frames=int(payload.get("video_frames") or 24),
+            )}
+        if op == "scale_dim_differentiate":
+            return {"status": "ok", "mode": "world_4d", "result": fab_4d.differentiate_concept_across_0d_to_4d_scales()}
+        if op == "polymorphic_bits":
+            return {"status": "ok", "mode": "world_4d", "result": fab_4d.prove_polymorphic_bit_and_scale_folding()}
+        if op == "discern_0d_4d_extents":
+            return {"status": "ok", "mode": "world_4d", "result": fab_4d.discern_extent_of_point_line_plane_volume_spacetime()}
+        if op == "verify_5row_checklist":
+            # Unified §11 5-Row GTX 1060 Hardware-Limit Verification Checklist:
+            # Rows 1-4 reuse existing _run_process_grounding_verify; Row 5 runs §3+§12 vertical logic-gate protocol!
+            rows_1_to_4 = _run_process_grounding_verify({
+                "run_hw_sweep": bool(payload.get("run_hw_sweep", True)),
+                "force_n": float(payload.get("force_n") or 480.0),
+            })
+            row_5 = fab_4d.run_vertical_logic_gate_protocol(
+                packet_text=payload.get("packet_text"),
+                run_live_raymarch=True,
+                run_full_suite=True,
+                staging_capacity=int(payload.get("staging_capacity") or 8),
+            )
+            return {
+                "status": "ok",
+                "mode": "world_4d",
+                "result": {
+                    "rows_1_to_4_process_grounding": rows_1_to_4,
+                    "row_5_vertical_logic_gate_protocol": row_5,
+                },
+            }
+        if op == "full_universal":
+            sim_r = fab_4d.simulate_world_4d_baseline(
+                duration_s=float(payload.get("duration_s") or 5.0),
+                fps=int(payload.get("fps") or 60),
+            )
+            branch_r = fab_4d.branch_world_4d(
+                parent_branch="branch_A",
+                branch_tick=int(payload.get("branch_tick") if payload.get("branch_tick") is not None else 90),
+                target_body=str(payload.get("target_body") or "rolling_sphere"),
+                force_xyz=(-80.0, -580.0, 140.0),
+                duration_ticks=6,
+                new_branch_id="branch_B",
+            )
+            pbr_r = fab_4d.render_world_4d_photoreal_pbr_blender(
+                branch_a="branch_A",
+                branch_b="branch_B",
+                tick=int(payload.get("tick") if payload.get("tick") is not None else 180),
+            )
+            thought_r = fab_4d.simulate_multi_thought_and_narrative_4d(
+                scenario_goal=str(payload.get("scenario_goal") or "상단 유물(DamagedHelmet) 보존 및 폐색 구역 인원 안전·사실 정합 유지"),
+                branch_tick=int(payload.get("branch_tick") if payload.get("branch_tick") is not None else 90),
+                eval_tick=int(payload.get("tick") if payload.get("tick") is not None else 180),
+                custom_personas=payload.get("custom_personas"),
+            )
+            oss_r = fab_4d.deconstruct_oss_and_branch_replacement(
+                pbr_benchmark=pbr_r.get("scale_rotor_pbr_benchmark") if isinstance(pbr_r, dict) else None,
+            )
+            return {
+                "status": "ok",
+                "mode": "world_4d",
+                "result": {
+                    "simulate": sim_r,
+                    "branch": branch_r,
+                    "photoreal_pbr": pbr_r,
+                    "multi_thought_narrative": thought_r,
+                    "oss_deconstruction": oss_r,
+                },
+            }
+        # Default "full_verify": simulate -> bidirectional scrub audit -> 600N branch -> 3-camera multiview render
+        sim_r = fab_4d.simulate_world_4d_baseline(
+            duration_s=float(payload.get("duration_s") or 5.0),
+            fps=int(payload.get("fps") or 60),
+        )
+        scrub_r = fab_4d.scrub_world_4d(branch_id="branch_A", target_tick=180, verify_roundtrip=True)
+        branch_r = fab_4d.branch_world_4d(
+            parent_branch="branch_A",
+            branch_tick=int(payload.get("branch_tick") if payload.get("branch_tick") is not None else 90),
+            target_body=str(payload.get("target_body") or "rolling_sphere"),
+            force_xyz=(-80.0, -580.0, 140.0),
+            duration_ticks=6,
+            new_branch_id="branch_B",
+        )
+        mv_r = fab_4d.render_world_4d_multiview(
+            branch_a="branch_A",
+            branch_b="branch_B",
+            tick=int(payload.get("tick") if payload.get("tick") is not None else 180),
+        )
+        return {
+            "status": "ok",
+            "mode": "world_4d",
+            "result": {
+                "simulate": sim_r,
+                "scrub_audit": scrub_r,
+                "branch": branch_r,
+                "multiview": mv_r,
+            },
+        }
     if action == "scale_fold_route":
         ws_root = THIS_DIR.parents[2]
         fab = _get_warm_fabric()
@@ -5194,6 +6287,29 @@ def handle_action(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
                 max_steps=int(payload.get("max_steps") or 1),
                 persist_to_db=bool(payload.get("persist_to_db", True)),
             )
+    if action == "digital_breath":
+        fab = _get_warm_fabric()
+        with _ORGAN_GPU_LOCK:
+            return fab.breathe_digital_life(
+                user_input=str(payload.get("user_input") or ""),
+                persist_to_db=bool(payload.get("persist_to_db", True)),
+            )
+    if action == "digital_breath_state":
+        fab = _get_warm_fabric()
+        return fab.get_digital_breath_state()
+    if action == "ingest_external_text":
+        fab = _get_warm_fabric()
+        return fab.ingest_external_korean_text_to_hierarchy(
+            title=str(payload.get("title") or "external_text"),
+            text=str(payload.get("text") or ""),
+            source_kind=str(payload.get("source_kind") or "external_live_input"),
+        )
+    if action == "observe_desktop_windows":
+        fab = _get_warm_fabric()
+        return fab.observe_desktop_multimodal_windows(
+            max_windows=payload.get("max_windows"),
+            persist_to_db=bool(payload.get("persist_to_db", True)),
+        )
     if action == "backfill_edge_relations":
         fab = _get_warm_fabric()
         return fab.classify_and_backfill_edge_relations(
@@ -6083,10 +7199,12 @@ def handle_action(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
                 else:
                     cadence["autonomous_gap_inquiry"] = dict(_inq_dial.get("cached_summary") or {}, cached_by_dial=True)
                     _skipped_dials.append("gap_inquiry")
-            # Unified self-governing option-field step (replaces manual hardcoded branch sequence!)
+            # Unified Digital Breath + Boundary-Criterion Living Loop (runs inside every live heartbeat!)
             _unified_loop: Dict[str, Any] = {"actions_triggered": [], "dials_skipped_locked": _skipped_dials}
+            _breath_out: Dict[str, Any] = {}
             if bool(payload.get("run_unified_loops", True)):
                 with _ORGAN_GPU_LOCK:
+                    _breath_out = fab.breathe_digital_life(user_input="", persist_to_db=True)
                     _gov = fab.run_self_governing_step(
                         allow_external_wiki_fetch=bool(payload.get("allow_external_wiki_fetch", False)),
                         max_steps=int(payload.get("max_gov_steps") or 1),
@@ -6094,11 +7212,20 @@ def handle_action(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
                     )
                 _gov_tr = _gov.get("trace") or []
                 _unified_loop["actions_triggered"] = [t["chosen_option"] for t in _gov_tr if t.get("chosen_option")]
+                _unified_loop["digital_breath"] = {
+                    "breath": _breath_out.get("breath"),
+                    "phase": _breath_out.get("phase"),
+                    "elysia_voice": _breath_out.get("elysia_voice"),
+                    "episode": _breath_out.get("episode"),
+                    "next_delay_ms": _breath_out.get("next_delay_ms"),
+                }
                 _unified_loop["self_governing"] = {
                     "steps_executed": _gov.get("steps_executed"),
                     "final_orientation_axes": _gov.get("final_orientation_axes"),
                     "trace": _gov_tr,
                 }
+                if _breath_out.get("next_delay_ms"):
+                    cadence["next_delay_ms"] = int(_breath_out["next_delay_ms"])
                 with _NERVE_LOCK:
                     _EFFERENT_DIRECTIVE["last_unified_actions"] = list(_unified_loop["actions_triggered"])
             cadence["unified_closed_loop"] = _unified_loop
