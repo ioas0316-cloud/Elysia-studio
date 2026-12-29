@@ -6304,6 +6304,35 @@ def handle_action(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
             text=str(payload.get("text") or ""),
             source_kind=str(payload.get("source_kind") or "external_live_input"),
         )
+    if action == "reconstruct_subject_3d":
+        from blender_organ import BlenderRealOrgan
+        org = BlenderRealOrgan()
+        return org.reconstruct_subject_3d_closed_loop(
+            image_path=str(payload.get("image_path") or ""),
+            out_dir=payload.get("out_dir"),
+            subject_name=str(payload.get("subject_name") or "subject_3d"),
+        )
+    if action == "sec18_19_motion_probe":
+        fab = _get_warm_fabric()
+        return fab.run_sec18_19_rotor_and_motion_boundary_proof(
+            persist_to_db=bool(payload.get("persist_to_db", True)),
+        )
+    if action == "sec17_deformation_probe":
+        fab = _get_warm_fabric()
+        return fab.run_sec17_reference_frame_tension_unification(
+            persist_to_db=bool(payload.get("persist_to_db", True)),
+        )
+    if action == "four_axis_boundary_probe":
+        fab = _get_warm_fabric()
+        with _ORGAN_GPU_LOCK:
+            return fab.run_four_axis_boundary_and_rotorization(
+                probe_media=bool(payload.get("probe_media", True)),
+                probe_raymarch=bool(payload.get("probe_raymarch", True)),
+                probe_external_arch=bool(payload.get("probe_external_arch", True)),
+                probe_dynamic_motion=bool(payload.get("probe_dynamic_motion", True)),
+                probe_tdmpc2_world_model=bool(payload.get("probe_tdmpc2_world_model", False)),
+                persist_to_db=bool(payload.get("persist_to_db", True)),
+            )
     if action == "observe_desktop_windows":
         fab = _get_warm_fabric()
         return fab.observe_desktop_multimodal_windows(
@@ -8328,6 +8357,23 @@ def handle_action(action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         if isinstance(_loop_out, dict):
             _loop_out["circulatory_bus"] = _live_bus
         return _loop_out
+    if action == "live_monitor_projection":
+        from core.physics.predictive_processing import LiveMonitorTopDownProjectionEngine
+        n_frames = max(4, min(8, int(payload.get("n_frames") or 4)))
+        interval_s = max(0.04, min(0.5, float(payload.get("interval_s") or 0.14)))
+        persist = bool(payload.get("persist_to_db", True))
+        mon_cap = LiveMonitorTopDownProjectionEngine.capture_live_windows_monitor(n_frames=n_frames, interval_s=interval_s)
+        res = LiveMonitorTopDownProjectionEngine.project_and_learn_from_live_sequence(
+            mon_cap["frames_rgb"],
+            source_label=str(payload.get("source_label") or "windows_live_monitor"),
+            active_window_meta=mon_cap["active_window"],
+            persist_to_db=persist,
+        )
+        return {
+            "status": "ok",
+            "capture": {k: v for k, v in mon_cap.items() if k != "frames_rgb"},
+            "projection": {k: v for k, v in res.items() if k != "_vis"},
+        }
     return {"status": "error", "message": f"Unknown warm worker action: {action}"}
 
 

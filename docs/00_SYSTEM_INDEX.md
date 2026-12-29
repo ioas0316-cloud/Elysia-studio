@@ -21,7 +21,8 @@
 | **07** | [`07_HUMAN_BODY_HIERARCHY_ORGAN_BLUEPRINT.md`](./07_HUMAN_BODY_HIERARCHY_ORGAN_BLUEPRINT.md) | **인간 육신 6계층 ↔ 엘리시아 디지털 기관 정본 도면** — 기관 소화 막(`OrganNervePacket`) · 날것 수치 상향 차단 · 이기종 주기 신경다발 |
 | **08** | [`08_MASTER_4AXIS_ISOMORPHIC_SPEC.md`](./08_MASTER_4AXIS_ISOMORPHIC_SPEC.md) | **엘리시아 통합 아키텍처 최종 마스터 명세서 (원문 정본)** — 4축 재조합 구조 · 전 스케일 동형 연결 원리 · §3.3 평면화 차단 검증표 + §4 실측 대조 |
 | **09** | [`09_SCALE_ROTOR_CONTAINMENT_SPEC.md`](./09_SCALE_ROTOR_CONTAINMENT_SPEC.md) | **스케일 로터 계층 포섭 · 일관성 동기화 통합 마스터 명세서** — `L0⊂L1⊂L2⊂L3⊂L4⊂L5` 상향 포섭 번호 정본(§06과 역전 해소), 단위 축(`s·m·B·frame`), 호흡/다중 궤적/음영 경계, Exp A~I · `CoherenceSyncChain` 통합 |
-| **10** | [`10_PROCESS_GROUNDING_AND_4AXIS_COMMON_DEF_SPEC.md`](./10_PROCESS_GROUNDING_AND_4AXIS_COMMON_DEF_SPEC.md) | **통합 과정 인식 · 가상세계 접지 및 다중 영역 공통 정의 명세서** — 레이마칭 거리-파장 1차 시각 센서·연쇄 속성, `(x·y·z)⊂t` 타임라인 교차 고리·국소 세분화, 4대 기준축(`양·스케일·관계성·원리`)·공통/비공통 정의, 얇은 조율자, GTX 1060 4대 실험 |
+| **10** | [`10_PROCESS_GROUNDING_AND_4AXIS_COMMON_DEF_SPEC.md`](./10_PROCESS_GROUNDING_AND_4AXIS_COMMON_DEF_SPEC.md) | **통합 과정 인식 · 가상세계 접지 및 다중 영역 공통 정의 명세서 (§1~§21 정본)** — 레이마칭 1차 시각 센서, 4대 기준축(`양·스케일·관계성·원리`), §12 논리게이트 망, §14 중첩 프랙탈 로터, §15 유기적 3층위, §16~§19 시간맹 극복, §20 3D 시공간·42시점 궤도·7대 3D 역학 로터, **§21 단일 시공간 결속 그래디언트 로터(`κ`)·4대 구조/인과 델타·능동 소스 탐색·파기 루프** |
+| **11** | [`11_ELYSIA_WORLD_SCALE_ROTOR_ARCHITECTURE.md`](./11_ELYSIA_WORLD_SCALE_ROTOR_ARCHITECTURE.md) | **Elysia Scale Rotor Architecture (1~15절 상세 통합본)** — 로우파워 공리, 수평 다중 로터, 기회비용 정산, 대격변 시즌제, 물질·상성·인챈트, 마법 원리/매체(진법·연기·연단·부적), 장르 지층 계보, 가문 계승·듀얼 지식, 성좌형 5대 독트린 자율 위임 |
 | **헌법** | [`AGENTS.md`](../AGENTS.md) | 실행 규칙 (실세계 자원 직접 투입, 단일 통합 코어, 원본 기전 선행 분석, 무꼼수·실측 보고) |
 
 ---

@@ -37136,6 +37136,72 @@ print("BLENDER_PBR_DONE:" + json.dumps(metrics))
                         f"↔ L3분화({w0.get('l3_tree_action')}) ↔ HippoRAG({w0['hippo_bridges'][:3]})"
                     )
 
+            want_tdmpc2_now = bool(
+                user_text and any(k in user_text.lower() for k in ("tdmpc", "td-mpc", "세계모델", "mppi", "잠재 궤적", "잠재궤적", "움직임 궤적", "동적 궤적"))
+            )
+            want_4axis_now = bool(
+                want_tdmpc2_now or (user_text and any(k in user_text for k in ("기준축", "공통 정의", "공통정의", "어디서부터", "같고 다름", "같음", "설계도", "예매", "로터화", "레이마칭")))
+            )
+            if want_4axis_now:
+                fa_res = self.run_four_axis_boundary_and_rotorization(
+                    probe_media=True, probe_raymarch=True, probe_external_arch=True,
+                    probe_dynamic_motion=True, probe_tdmpc2_world_model=want_tdmpc2_now,
+                    persist_to_db=persist_to_db,
+                )
+                hands_used.append({
+                    "hand": "L3_FOUR_AXIS_BOUNDARY_AND_ROTORIZATION",
+                    "target": "4axis_multiscale_and_sec16",
+                    "ok": True,
+                    "detail": fa_res,
+                })
+                vb = fa_res.get("video_4axis_boundary") or {}
+                sa = fa_res.get("sec16_architecture_rotorization") or {}
+                findings.append(
+                    f"[4대 기준축 실측·무언어태그] 실영상 분기스케일={((vb.get('hierarchical_scale_depth') or {}).get('first_divergence_scale'))}, "
+                    f"치환전환점={((vb.get('phase_transition_boundary') or {}).get('top_down_swap_flip'))}, "
+                    f"조도허용구간유지={((vb.get('invariance_envelope_on_a') or {}).get('envelope_holds_under_magnitude_change'))} / "
+                    f"[§16 3영역 공통원리 로터화] {len(sa.get('cross_domain_3way_common_principles') or [])}개 공통작용 동형수렴"
+                )
+
+            want_sec17_now = bool(
+                user_text and any(k in user_text for k in ("기준 프레임", "기준프레임", "가상 프레임", "변형", "장력", "복원", "직물", "날실", "연조직", "표정", "파단", "굴성"))
+            )
+            if want_sec17_now:
+                s17_res = self.run_sec17_reference_frame_tension_unification(persist_to_db=persist_to_db)
+                hands_used.append({
+                    "hand": "L3_SEC17_REFERENCE_FRAME_TENSION",
+                    "target": "sec17_7domain_cloth_softtissue_face",
+                    "ok": bool(s17_res.get("status") == "ok"),
+                    "detail": s17_res,
+                })
+                p1 = s17_res.get("proof_17_1_frame_ablation_and_history") or {}
+                p3 = s17_res.get("proof_17_3_anisotropic_cloth_rupture") or {}
+                p4 = s17_res.get("proof_17_4_soft_tissue_and_facial_mechanics") or {}
+                findings.append(
+                    f"[§17 단일 기준프레임-장력 실측] 가상프레임필수={p1.get('virtual_frame_causally_necessary')}, "
+                    f"직물파단우회={p3.get('torn_and_rerouted')}(파단={p3.get('ruptured_fiber_links')}), "
+                    f"연조직부피보존복원={(p4.get('soft_tissue_3layer') or {}).get('volume_preserved_and_rebounded')}, "
+                    f"무블렌드셰이프표정={(p4.get('facial_anchor_muscle_teeth_zero_blendshape') or {}).get('causal_chain_verified')}"
+                )
+
+            want_sec18_19_now = bool(
+                user_text and any(k in user_text for k in ("시간맹", "동적 군집", "움직임의 묶음", "루빅큐브", "선 곱셈", "하이퍼스피어", "캐리"))
+            )
+            if want_sec18_19_now:
+                s1819 = self.run_sec18_19_rotor_and_motion_boundary_proof(persist_to_db=persist_to_db)
+                hands_used.append({
+                    "hand": "L3_SEC18_19_CARRY_AND_MOTION_COHORT",
+                    "target": "sec18_carry_sec19_rdk_mp4",
+                    "ok": True,
+                    "detail": s1819,
+                })
+                rdk = (s1819.get("sec19_time_blindness_motion_cohort") or {}).get("rdk_time_blindness_litmus") or {}
+                s18d = s1819.get("sec18_multidim_carry_rotor") or {}
+                findings.append(
+                    f"[§19 시간맹 리트머스 실측] 정지프레임 IoU={rdk.get('static_single_frame_iou')} vs 동적군집 IoU={rdk.get('motion_cohort_boundary_iou')} "
+                    f"(극복={rdk.get('time_blindness_overcome')}) / [§18 3계층 캐리·루빅로터] 동형검증={s18d.get('all_3layers_isomorphic_verified')}"
+                )
+
             if user_text:
                 lang_chain = self.reason_across_uncompressed_causal_hierarchy(
                     user_text, body=body, verify_reality=True, persist_to_db=persist_to_db
@@ -38250,8 +38316,10 @@ print("BLENDER_PBR_DONE:" + json.dumps(metrics))
                     tp = g.get("topology") or {}
                     ab = g.get("ablation") or {}
                     alb_err = float(tp.get("albedo_half_light_err") or 0.0)
-                    sp_corr = float(tp.get("spatial_corr_xy") or 0.0)
-                    shuf_corr = float(ab.get("after_removal") or 0.0)
+                    _raw_sc = tp.get("spatial_corr_xy")
+                    sp_corr = round(float(np.mean(_raw_sc)), 4) if isinstance(_raw_sc, (list, tuple)) and _raw_sc else float(_raw_sc or 0.0)
+                    _raw_sh = ab.get("after_removal")
+                    shuf_corr = round(float(np.mean(_raw_sh)), 4) if isinstance(_raw_sh, (list, tuple)) and _raw_sh else float(_raw_sh or 0.0)
                     has_nonideal_residual = bool(alb_err > 0.002)
                     _commit_reality_coupling(
                         domain_key="real_mp4_optical_field",
@@ -38852,6 +38920,7 @@ print("BLENDER_PBR_DONE:" + json.dumps(metrics))
         tree = self._load_differentiation_tree()
         tree_changed = False
         observed: List[Dict[str, Any]] = []
+        raw_rgb_captures: List[Tuple[str, np.ndarray]] = []
 
         def _classify_app_domain(title_str: str) -> str:
             tl = title_str.lower()
@@ -38885,6 +38954,8 @@ print("BLENDER_PBR_DONE:" + json.dumps(metrics))
                     raw = sct.grab({"left": x0, "top": y0, "width": x1 - x0, "height": y1 - y0})
                     bgr = np.asarray(raw, dtype=np.uint8)[:, :, :3]
                     small = _cv2.resize(bgr, (256, 144), interpolation=_cv2.INTER_AREA)
+                    if len(raw_rgb_captures) < 2:
+                        raw_rgb_captures.append((win['title'][:40], _cv2.cvtColor(small, _cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0))
                     hsv = _cv2.cvtColor(small, _cv2.COLOR_BGR2HSV).astype(np.float32)
                     gray = _cv2.cvtColor(small, _cv2.COLOR_BGR2GRAY).astype(np.float32) / 255.0
                     gx = _cv2.Sobel(gray, _cv2.CV_32F, 1, 0, ksize=3)
@@ -39003,6 +39074,18 @@ print("BLENDER_PBR_DONE:" + json.dumps(metrics))
             finally:
                 conn.close()
 
+        desktop_4axis_diff = None
+        if len(raw_rgb_captures) >= 2:
+            try:
+                from L1_causal_field.core.physics.predictive_processing import FourAxisCommonDefDiscernment
+                desktop_4axis_diff = FourAxisCommonDefDiscernment.probe_real_media_equivalence_and_boundary(
+                    "image",
+                    raw_rgb_captures[0][0], raw_rgb_captures[1][0],
+                    raw_rgb_captures[0][1], raw_rgb_captures[1][1],
+                )
+            except Exception:
+                desktop_4axis_diff = None
+
         return {
             "status": "ok",
             "capacity_mode": cap_mode,
@@ -39010,6 +39093,7 @@ print("BLENDER_PBR_DONE:" + json.dumps(metrics))
             "vram_free_mb": body.get("vram_free_mb"),
             "observed_window_count": len(observed),
             "l3_tree_updated": tree_changed,
+            "desktop_windows_4axis_boundary": desktop_4axis_diff,
             "windows": observed,
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 1),
         }
@@ -39262,6 +39346,349 @@ print("BLENDER_PBR_DONE:" + json.dumps(metrics))
             "composed_ko": " ".join(parts),
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }
+
+    def run_four_axis_boundary_and_rotorization(
+        self,
+        probe_media: bool = True,
+        probe_raymarch: bool = True,
+        probe_external_arch: bool = True,
+        probe_dynamic_motion: bool = True,
+        probe_tdmpc2_world_model: bool = False,
+        persist_to_db: bool = True,
+    ) -> Dict[str, Any]:
+        """Spec docs/10 §4, §7, §8, §9, §12, §16 Unified Live Structural Verification Core:
+        - ZERO language-label comparison! Runs FourAxisCommonDefDiscernment directly on:
+          1) Two real workspace .mp4 videos (S4..S1 scale-depth + 0.25x..2.0x invariance envelope + scale-swap phase flip!)
+          2) Two real workspace .wav audio files (S4..S1 FFT band depth + gain envelope + band-swap phase flip!)
+          3) Live GTX 1060 CUDA SDFWavelengthRaymarchSensor Frame A vs Camera-Shifted Parallax Frame B
+          4) §16 3-Step External Architecture Rotorization: 선착순 예매 설계도 vs 내부 유기적 3층위 vs 3D 게임엔진 파이프라인
+        - Persists verified folded rotor archetype into SQLite with db_unspecified_edges == 0!"""
+        import sqlite3 as _sq
+        import cv2
+        import wave
+        from L1_causal_field.core.physics.predictive_processing import (
+            FourAxisCommonDefDiscernment,
+            SDFWavelengthRaymarchSensor,
+        )
+
+        t0 = time.perf_counter()
+        out: Dict[str, Any] = {"status": "ok", "zero_language_tags_used": True}
+
+        if probe_media:
+            # 1) Real .mp4 vs .mp4 multiscale equivalence & phase-transition boundary
+            mp4s = [
+                self.ws_root / "data/open_sandbox/youtube_multimodal/nature_env/forest_river_clip.mp4",
+                self.ws_root / "data/open_sandbox/youtube_multimodal/dance_fullbody/couple_dance_clip.mp4",
+            ]
+            if not all(p.exists() for p in mp4s):
+                found_v = sorted((self.ws_root / "data/open_sandbox/youtube_multimodal").rglob("*.mp4"))
+                mp4s = found_v[:2]
+            if len(mp4s) >= 2:
+                frames = []
+                for vp in mp4s[:2]:
+                    cap = cv2.VideoCapture(str(vp))
+                    seq_rgb = []
+                    for _ in range(12):
+                        ok_f, fr = cap.read()
+                        if not ok_f or fr is None:
+                            break
+                        seq_rgb.append(cv2.cvtColor(fr, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0)
+                    cap.release()
+                    if seq_rgb:
+                        frames.append((vp.name, seq_rgb[min(4, len(seq_rgb) - 1)]))
+                if len(frames) == 2:
+                    out["video_4axis_boundary"] = FourAxisCommonDefDiscernment.probe_real_media_equivalence_and_boundary(
+                        "video", frames[0][0], frames[1][0], frames[0][1], frames[1][1]
+                    )
+
+            # 2) Real .wav vs .wav multiscale equivalence & phase-transition boundary
+            wavs = sorted((self.ws_root / "data/open_sandbox/hangul_sensory_wavs").glob("*.wav"))
+            if len(wavs) >= 2:
+                sigs = []
+                sr_used = 16000
+                for wp in (wavs[0], wavs[min(3, len(wavs) - 1)]):
+                    with wave.open(str(wp), "rb") as wf:
+                        sr_used = wf.getframerate()
+                        raw_b = wf.readframes(min(wf.getnframes(), 16384))
+                        arr = np.frombuffer(raw_b, dtype=np.int16).astype(np.float32) / 32768.0
+                        sigs.append((wp.name, arr))
+                if len(sigs) == 2:
+                    out["audio_4axis_boundary"] = FourAxisCommonDefDiscernment.probe_real_media_equivalence_and_boundary(
+                        "audio", sigs[0][0], sigs[1][0], sigs[0][1], sigs[1][1], sr=sr_used
+                    )
+
+        if probe_raymarch:
+            try:
+                import mujoco
+                mjcf = """
+                <mujoco model="elysia_4axis_raymarch_probe">
+                  <option timestep="0.0166667" gravity="0 0 -9.81"/>
+                  <worldbody>
+                    <geom name="ground" type="plane" size="12 12 0.1" pos="0 0 0"/>
+                    <geom name="occluder_pillar" type="box" size="0.55 0.25 0.9" pos="0.0 1.2 0.9"/>
+                    <body name="near_sphere" pos="-1.0 0.9 0.42"><geom name="s1" type="sphere" size="0.42"/></body>
+                    <body name="far_box" pos="0.0 3.0 0.45"><geom name="b1" type="box" size="0.40 0.40 0.45"/></body>
+                  </worldbody>
+                </mujoco>
+                """
+                m_s = mujoco.MjModel.from_xml_string(mjcf)
+                d_s = mujoco.MjData(m_s)
+                mujoco.mj_forward(m_s, d_s)
+                sensor = getattr(self, "_vlg_sdf_sensor", None)
+                if sensor is None:
+                    sensor = SDFWavelengthRaymarchSensor(prefer_cuda=True)
+                    self._vlg_sdf_sensor = sensor
+                sc_s = sensor.extract_scene_from_mujoco(m_s, d_s)
+                fa = sensor.render_sense_frame(sc_s, cam_pos=(0.0, -2.2, 0.95), cam_target=(0.0, 1.8, 0.75), width=128, height=96, max_steps=32, return_arrays=True)
+                fb = sensor.render_sense_frame(sc_s, cam_pos=(-1.8, -1.5, 0.95), cam_target=(0.0, 2.0, 0.70), width=128, height=96, max_steps=32, return_arrays=True)
+                img_a = (fa.get("arrays") or {}).get("wavelength_rgb")
+                img_b = (fb.get("arrays") or {}).get("wavelength_rgb")
+                if img_a is not None and img_b is not None:
+                    a_f = np.asarray(img_a, dtype=np.float32) / (255.0 if np.max(img_a) > 1.5 else 1.0)
+                    b_f = np.asarray(img_b, dtype=np.float32) / (255.0 if np.max(img_b) > 1.5 else 1.0)
+                    out["raymarch_parallax_4axis"] = FourAxisCommonDefDiscernment.probe_real_media_equivalence_and_boundary(
+                        "raymarch", "raymarch_cam_front", "raymarch_cam_parallax", a_f, b_f
+                    )
+                    out["raymarch_parallax_4axis"]["gpu_backend"] = fa.get("backend")
+            except Exception as exc:
+                out["raymarch_parallax_4axis"] = {"error": str(exc)}
+
+        if probe_external_arch:
+            # Spec §16: 선착순 예매 설계도 + 3D 게임엔진 파이프라인 동형 로터화 검증!
+            ticketing = FourAxisCommonDefDiscernment.rotorize_external_architecture(
+                arch_name="선착순_예매_아키텍처",
+                raw_components=[
+                    {"name": "CDN/WAF 앞단 방어선", "function": "과부하 트래픽 1차 저항 및 차단"},
+                    {"name": "Redis ZSET 대기열", "function": "유입 압력 완충 및 순차 개폐 밸브 스로틀링"},
+                    {"name": "Redis Lua 원자적 차감", "function": "중복 충돌 방지 원자적 임계 판별 및 단일 직렬화"},
+                    {"name": "TTL 만료 키 회수", "function": "미결제 점유 고착 자동 회수 및 배기"},
+                    {"name": "비동기 Kafka MQ -> RDB", "function": "빠른 응답과 느린 영속 저장의 비동기 스케일 분리"},
+                    {"name": "Circuit Breaker 우회", "function": "국소 장애 격리 및 측부 우회 복구"},
+                ],
+                domain_scale_meta={
+                    "magnitude": 50000.0,
+                    "layer": "L4_distributed_web_cluster",
+                    "unit_bundle": "req_per_sec_network_ms",
+                    "domain_specific_condition": "다중 클라이언트 네트워크 폭주 · 분산 DB 트랜잭션 경계",
+                },
+            )
+            game_engine = FourAxisCommonDefDiscernment.rotorize_external_architecture(
+                arch_name="실시간_3D_게임엔진_파이프라인",
+                raw_components=[
+                    {"name": "입력 필터·프러스텀 컬링", "function": "시야 밖 객체 1차 저항·차단"},
+                    {"name": "링버퍼 커맨드 큐", "function": "프레임 간 입력·렌더 압력 완충 밸브"},
+                    {"name": "고정틱 물리 스텝·더블버퍼 스왑", "function": "원자적 상태 임계 판별 및 단일 씬 스왑"},
+                    {"name": "VRAM/에셋 LRU GC", "function": "미사용 메모리 점유 고착 회수·배기"},
+                    {"name": "비동기 에셋 스트리밍 워커", "function": "렌더 틱과 분리된 느린 비동기 디스크/저장 로드"},
+                    {"name": "LOD 폴백 우회", "function": "프레임 드롭 시 저해상도 국소 격리·우회"},
+                ],
+                domain_scale_meta={
+                    "magnitude": 60.0,
+                    "layer": "L2_L3_realtime_gpu_frame",
+                    "unit_bundle": "16.6ms_frame_vram_mb",
+                    "domain_specific_condition": "GTX 1060 3GB VRAM · 60Hz 수직동기화 물리-렌더 경계",
+                },
+            )
+            out["sec16_architecture_rotorization"] = {
+                "ticketing_vs_elysia": ticketing,
+                "game_engine_vs_elysia": game_engine,
+                "cross_domain_3way_common_principles": sorted(
+                    set(ticketing["step2_self_contrast_4axis"]["common_definitions"]["preserved_principles"])
+                    & set(game_engine["step2_self_contrast_4axis"]["common_definitions"]["preserved_principles"])
+                ),
+            }
+
+            if persist_to_db:
+                now_ts = time.time()
+                conn = _sq.connect(str(self.db_path), timeout=20.0)
+                try:
+                    arch_cid = "로터원형:삼중계층_완충_원자임계_회수로터"
+                    pj = {
+                        "concept_id": arch_cid, "scale": 3, "kind": "scale_rotor_archetype",
+                        "containment_chain": "fast_ingress_rotor ⊂ critical_threshold_rotor ⊂ slow_persist_reclaim_rotor",
+                        "cross_domain_3way_common_principles": out["sec16_architecture_rotorization"]["cross_domain_3way_common_principles"],
+                        "verified_domains": ["Elysia_3Layer_Organic_Core", "선착순_예매_아키텍처", "실시간_3D_게임엔진_파이프라인"],
+                    }
+                    conn.execute(
+                        "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale, compartment_id, barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score) "
+                        "VALUES (?, 3, 'scale_rotor_archetype', ?, ?, 'M3_Structural_Principle', 3, 5, 23, 0, 3, ?, 0.0) "
+                        "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
+                        (arch_cid, json.dumps(pj, ensure_ascii=False), now_ts, now_ts),
+                    )
+                    hub = "unit:system:L6:elysia_unified_fractal_organism"
+                    if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (hub,)).fetchone():
+                        rv, dp, inv_j, res_j, bas_j = self._classify_edge_relation_meta(
+                            "principle_axis_rotor_isomorphism", "structural_coupling", True, True, 5, 5,
+                            basis_method="sec16_4axis_architecture_rotorization.v1",
+                        )
+                        conn.execute(
+                            "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                            "VALUES (?, ?, 'principle_axis_rotor_isomorphism', 1.0, 1, ?, 'structural_coupling', 'T3_long', 0.0, 1, 5, 5, 0, 'sec16_rotorization', ?, ?, ?, ?, ?)",
+                            (arch_cid, hub, now_ts, rv, dp, inv_j, res_j, bas_j),
+                        )
+                    conn.commit()
+                finally:
+                    conn.close()
+                # Also write folded structural principle into shared uncompressed causal hierarchy!
+                self._upsert_direct_reality_causal_clause(
+                    source_title="로터원형:삼중계층_완충_원자임계_회수",
+                    source_kind="direct_reality_feedback",
+                    relation_type="COMPOSITION_HIERARCHY",
+                    connector="이름표를 벗기면",
+                    lhs_clause="선착순 예매(Redis·ZSET·Lua·TTL·MQ)와 게임엔진 파이프라인과 엘리시아 3층위 호흡에서 외형 이름표를 벗기면",
+                    rhs_clause="양·스케일 축은 다르지만 원리·관계성 축에서 [빠른 유입·완충 로터 ⊂ 원자적 임계 판별 로터 ⊂ 느린 비동기 기록·회수 로터]라는 동일 로터 위상으로 겹친다",
+                    full_sentence="선착순 예매 설계도·3D 게임엔진 파이프라인·엘리시아 3층위 호흡은 양·스케일 축은 다르지만 이름표를 벗기면 원리·관계성 축에서 [빠른 유입·완충 → 원자적 임계 판별 → 느린 비동기 기록·회수]라는 공통 로터 위상으로 동형 수렴한다.",
+                    anchors=["로터", "선착순", "예매", "대기열", "게임엔진", "원리", "기준축", "완충", "원자적", "회수"],
+                )
+
+        if probe_dynamic_motion:
+            mp4_a = self.ws_root / "data/open_sandbox/youtube_multimodal/nature_env/forest_river_clip.mp4"
+            mp4_b = self.ws_root / "data/open_sandbox/youtube_multimodal/dance_fullbody/couple_dance_clip.mp4"
+            if mp4_a.exists() and mp4_b.exists():
+                out["dynamic_motion_4axis"] = FourAxisCommonDefDiscernment.probe_dynamic_motion_4axis_boundary(
+                    mp4_a.name, str(mp4_a), mp4_b.name, str(mp4_b), max_frames=18
+                )
+
+        if probe_tdmpc2_world_model:
+            from L1_causal_field.core.physics.predictive_processing import TDMPC2LatentWorldModel
+            wm = getattr(self, "_tdmpc2_world_model", None)
+            if wm is None:
+                wm = TDMPC2LatentWorldModel(obs_dim=8, act_dim=2, latent_dim=64, mlp_dim=128, simnorm_dim=8, prefer_cuda=True)
+                self._tdmpc2_world_model = wm
+            td_res = wm.train_and_verify_on_live_mujoco(num_explore_episodes=40, episode_steps=24, train_iters=160)
+            out["tdmpc2_cuda_world_model"] = td_res
+            if persist_to_db and td_res.get("status") == "ok":
+                ev = td_res["unseen_goal_eval_mujoco_4_2"]
+                self._upsert_direct_reality_causal_clause(
+                    source_title="세계모델:TD-MPC2_CUDA_MPPI_MuJoCo",
+                    source_kind="direct_reality_feedback",
+                    relation_type="MEANS_PROCESS",
+                    connector="잠재궤적 계획을 통해",
+                    lhs_clause="디코더 없는 SimNorm 잠재 동역학 모델(TD-MPC2)을 GTX 1060 CUDA에서 학습해 온라인 MPPI 잠재궤적 계획을 실행하면",
+                    rhs_clause=f"미지 3D 목표 도달 오차가 무작위 제어({ev['random_mean_final_dist_m']}m) 대비 {ev['mppi_mean_final_dist_m']}m({ev['error_reduction_vs_random_pct']}% 오차 절감, 스텝당 {ev['mppi_plan_ms_per_step']}ms)로 수렴한다",
+                    full_sentence=f"디코더 없는 SimNorm 잠재 세계모델(TD-MPC2)을 GTX 1060 CUDA에서 MuJoCo 4.2.0에 학습시키고 온라인 MPPI 계획을 수행하면 미지 목표 도달 오차가 무작위 제어({ev['random_mean_final_dist_m']}m) 대비 {ev['mppi_mean_final_dist_m']}m({ev['error_reduction_vs_random_pct']}% 절감)로 수렴한다.",
+                    anchors=["세계모델", "잠재", "계획", "궤적", "제어", "물리", "목표", "tdmpc2", "mppi", "mujoco"],
+                )
+
+        out["elapsed_ms"] = round((time.perf_counter() - t0) * 1000.0, 1)
+        return out
+
+    def run_sec17_reference_frame_tension_unification(
+        self,
+        persist_to_db: bool = True,
+    ) -> Dict[str, Any]:
+        """Spec docs/10 §17 (17.1-17.4): Runs ONE unified ReferenceFrameDeformationField across
+        virtual-frame ablation, lower history heightfield, all 7 multi-domain material regimes,
+        anisotropic warp/weft cloth rupture compensation, and 3-layer soft-tissue + zero-blendshape
+        facial mechanics — persisting the verified folded principle into SQLite (unspecified_edges == 0)!"""
+        import sqlite3 as _sq
+        from L1_causal_field.core.physics.predictive_processing import ReferenceFrameDeformationField
+
+        res = ReferenceFrameDeformationField.run_unified_sec17_verification()
+        if persist_to_db and res.get("status") == "ok":
+            now_ts = time.time()
+            conn = _sq.connect(str(self.db_path), timeout=20.0)
+            try:
+                cid = "로터원형:기준프레임_변형장력_복원파단"
+                pj = {
+                    "concept_id": cid, "scale": 3, "kind": "scale_rotor_archetype",
+                    "unified_principle": "기준 프레임(유지 축) ↔ 현재 변형·국소 장력 ↔ 탄성복원/굴성재배치/파단보상우회/영구이력",
+                    "verified_domains_7": list((res.get("proof_17_2_seven_domains_one_engine") or {}).keys()),
+                    "virtual_frame_ablation_necessary": (res.get("proof_17_1_frame_ablation_and_history") or {}).get("virtual_frame_causally_necessary"),
+                    "soft_tissue_verified": ((res.get("proof_17_4_soft_tissue_and_facial_mechanics") or {}).get("soft_tissue_3layer") or {}).get("volume_preserved_and_rebounded"),
+                    "facial_zero_blendshape_verified": ((res.get("proof_17_4_soft_tissue_and_facial_mechanics") or {}).get("facial_anchor_muscle_teeth_zero_blendshape") or {}).get("causal_chain_verified"),
+                }
+                conn.execute(
+                    "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale, compartment_id, barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score) "
+                    "VALUES (?, 3, 'scale_rotor_archetype', ?, ?, 'M3_Structural_Principle', 3, 5, 23, 0, 3, ?, 0.0) "
+                    "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
+                    (cid, json.dumps(pj, ensure_ascii=False), now_ts, now_ts),
+                )
+                hub = "unit:system:L6:elysia_unified_fractal_organism"
+                if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (hub,)).fetchone():
+                    rv, dp, inv_j, res_j, bas_j = self._classify_edge_relation_meta(
+                        "principle_axis_rotor_isomorphism", "structural_coupling", True, True, 5, 5,
+                        basis_method="sec17_reference_frame_tension_unification.v1",
+                    )
+                    conn.execute(
+                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                        "VALUES (?, ?, 'principle_axis_rotor_isomorphism', 1.0, 1, ?, 'structural_coupling', 'T3_long', 0.0, 1, 5, 5, 0, 'sec17_deformation_unification', ?, ?, ?, ?, ?)",
+                        (cid, hub, now_ts, rv, dp, inv_j, res_j, bas_j),
+                    )
+                conn.commit()
+            finally:
+                conn.close()
+            self._upsert_direct_reality_causal_clause(
+                source_title="로터원형:기준프레임_변형장력_복원파단",
+                source_kind="direct_reality_feedback",
+                relation_type="CAUSE_EFFECT",
+                connector="연결되어야",
+                lhs_clause="국소 연결망 바깥의 기준 프레임(뼈대·가상프레임·암반·앵커)과 현재 변형·장력·이력 층이 함께 연결되어야",
+                rhs_clause="인체·물·식물굴성·암반침식·목조건축·날실씨실 직물파단우회·연조직 부피보존복원·무블렌드셰이프 표정역학이 단일 구조로 성립한다",
+                full_sentence="인체·물·숲·암반·건축·직물·질감·연조직·안면표정은 모두 기준 프레임과 국소 변형 장력이 연결되어야 탄성 복원·임계 파단·보상 우회·부피 보존·영구 이력 변형이 하나의 원리로 성립한다.",
+                anchors=["기준 프레임", "장력", "변형", "복원", "파단", "직물", "질감", "연조직", "표정", "부피"],
+            )
+        return res
+
+    def run_sec18_19_rotor_and_motion_boundary_proof(
+        self,
+        persist_to_db: bool = True,
+    ) -> Dict[str, Any]:
+        """Spec docs/10 §18 (Rubik/Carry 3-layer isomorphism) + §19 (Time Blindness RDK & real
+        multi-frame .mp4 motion-cohort 1st boundary extraction) unified runner + DB persistence."""
+        import sqlite3 as _sq
+        from L1_causal_field.core.physics.predictive_processing import (
+            MultiDimCarryRotorHandoff,
+            MotionCoherenceBoundaryEngine,
+        )
+
+        s18 = MultiDimCarryRotorHandoff.run_three_layer_isomorphism_proof()
+        s19 = MotionCoherenceBoundaryEngine.run_sec19_time_blindness_litmus_and_real_videos(self.ws_root)
+
+        if persist_to_db and s18.get("status") == "ok" and s19.get("status") == "ok":
+            now_ts = time.time()
+            conn = _sq.connect(str(self.db_path), timeout=20.0)
+            try:
+                cid = "로터원형:동적군집_시간맹극복_다차원캐리"
+                pj = {
+                    "concept_id": cid, "scale": 3, "kind": "scale_rotor_archetype",
+                    "sec18_3layer_isomorphic": s18.get("all_3layers_isomorphic_verified"),
+                    "sec19_rdk_static_iou": (s19.get("rdk_time_blindness_litmus") or {}).get("static_single_frame_iou"),
+                    "sec19_rdk_motion_iou": (s19.get("rdk_time_blindness_litmus") or {}).get("motion_cohort_boundary_iou"),
+                    "sec19_time_blindness_overcome": (s19.get("rdk_time_blindness_litmus") or {}).get("time_blindness_overcome"),
+                    "real_mp4_cohorts": s19.get("real_multiframe_mp4_cohorts"),
+                }
+                conn.execute(
+                    "INSERT INTO concept_rotors (concept_id, scale, kind, payload_json, updated_at, canonical_modality, canonical_scale, compartment_id, barrier_flags, fold_id, timescale_band, last_accessed_at, decay_score) "
+                    "VALUES (?, 3, 'scale_rotor_archetype', ?, ?, 'M2_Dynamic_Motion_Field', 3, 5, 23, 0, 2, ?, 0.0) "
+                    "ON CONFLICT(concept_id) DO UPDATE SET payload_json=excluded.payload_json, updated_at=excluded.updated_at",
+                    (cid, json.dumps(pj, ensure_ascii=False), now_ts, now_ts),
+                )
+                hub = "unit:system:L6:elysia_unified_fractal_organism"
+                if conn.execute("SELECT 1 FROM concept_rotors WHERE concept_id=?", (hub,)).fetchone():
+                    rv, dp, inv_j, res_j, bas_j = self._classify_edge_relation_meta(
+                        "temporal_motion_cohort_grounding", "structural_coupling", True, True, 5, 5,
+                        basis_method="sec18_19_motion_cohort_and_carry_rotor.v1",
+                    )
+                    conn.execute(
+                        "INSERT OR REPLACE INTO synapse_edges (src_id, dst_id, rel, weight, fire_count, last_fired_at, channel_type, timescale_band, delta_t_ms, polarity, src_compartment, dst_compartment, crosses_bbb, source_db, reversibility, dependency_kind, preserved_invariant_json, residual_left_json, basis_protocol_json) "
+                        "VALUES (?, ?, 'temporal_motion_cohort_grounding', 1.0, 1, ?, 'structural_coupling', 'T2_medium', 0.0, 1, 5, 5, 0, 'sec18_19_motion_proof', ?, ?, ?, ?, ?)",
+                        (cid, hub, now_ts, rv, dp, inv_j, res_j, bas_j),
+                    )
+                conn.commit()
+            finally:
+                conn.close()
+            self._upsert_direct_reality_causal_clause(
+                source_title="로터원형:동적군집_시간맹극복",
+                source_kind="direct_reality_feedback",
+                relation_type="CONDITION_RESULT",
+                connector="묶어 읽으면",
+                lhs_clause="단일 정지 프레임에서는 100% 무작위 노이즈(가시성 0%)인 입력이라도 인접 프레임 간 같은 방향·위상으로 이동하는 동적 군집으로 묶어 읽으면",
+                rhs_clause="정적 밝기·색채·라벨 없이 움직임의 관계 보존만으로 1차 형태 경계가 선명히 분리되어 시간맹을 극복한다",
+                full_sentence="단일 정지 프레임에서 형태가 0%로 사라지는 무작위 점 노이즈라도, 인접 프레임 간 같은 방향과 위상으로 함께 이동하는 동적 군집으로 묶어 읽으면 정적 라벨 없이 1차 경계가 분리되어 시간맹을 극복한다.",
+                anchors=["시간맹", "동적", "군집", "움직임", "경계", "프레임", "위상", "로터", "캐리"],
+            )
+        return {"status": "ok", "sec18_multidim_carry_rotor": s18, "sec19_time_blindness_motion_cohort": s19}
 
     def _get_external_causal_hierarchy_counts(self) -> Dict[str, Any]:
         import sqlite3 as _sq

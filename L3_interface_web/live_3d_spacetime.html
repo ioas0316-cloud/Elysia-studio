@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Elysia — 60 FPS Original-Preserving 3D Spacetime & Full 360° Manifold</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0a0d14; color: #e6eef8; font-family: 'Segoe UI', system-ui, sans-serif; display: flex; height: 100vh; overflow: hidden; }
+  #viewport { flex: 1; display: flex; align-items: center; justify-content: center; position: relative; background: radial-gradient(circle at 50% 45%, #161d2e 0%, #070a10 100%); }
+  canvas { width: min(88vh, 88vw); height: min(88vh, 88vw); border-radius: 14px; box-shadow: 0 24px 70px rgba(0,0,0,0.7); cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  #hud { position: absolute; top: 14px; left: 16px; background: rgba(10,14,22,0.82); backdrop-filter: blur(8px); padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(130,235,255,0.22); font-size: 12px; line-height: 1.5; }
+  #panel { width: 320px; background: #0f1420; border-left: 1px solid #1f2a3f; padding: 18px; display: flex; flex-direction: column; gap: 11px; overflow-y: auto; }
+  h2 { margin: 0 0 2px; font-size: 15px; color: #82ebff; }
+  .sub { font-size: 11px; color: #8b9bb8; margin-bottom: 4px; }
+  label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #c7d4ea; }
+  input[type=range] { accent-color: #4bd8ff; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  button { flex: 1; padding: 7px 9px; border-radius: 8px; border: 1px solid #2b3b57; background: #172136; color: #e6eef8; cursor: pointer; font-size: 12px; }
+  button.active, button:hover { border-color: #4bd8ff; background: #1e3152; color: #9cf2ff; }
+  .stat { font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: #7ef5c4; }
+</style>
+</head>
+<body>
+  <div id="viewport">
+    <canvas id="gl" width="768" height="768"></canvas>
+    <div id="hud">
+      <div><strong>Elysia Live 3D Spacetime &amp; Full 360° Manifold (WebGL2)</strong></div>
+      <div class="stat" id="fpsStat">FPS: -- | Drag canvas to orbit</div>
+    </div>
+  </div>
+  <div id="panel">
+    <h2>원본 보존 60fps 3D &amp; 풀 360° 다양체</h2>
+    <div class="sub">앞머리 배타 분리(깜빡임 고정) + 닫힌 360° Z-버퍼 3D 메쉬 전환</div>
+    <div class="row" id="modeBtns">
+      <button data-mode="parallax" class="active">고정밀 표정·시차 (±22°)</button>
+      <button data-mode="mesh360">풀 360° 3D 메쉬 회전</button>
+    </div>
+    <div class="row" id="subjectBtns">
+      <button data-subj="code_lian_unity" class="active">code_lian</button>
+      <button data-subj="pixiv_145089438">Pixiv 145089438</button>
+      <button data-subj="oYJdMDXfB5g">oYJdMDXfB5g</button>
+    </div>
+    <label>카메라 수평 회전 (Yaw): <span id="vYaw">0°</span><input id="sYaw" type="range" min="-180" max="180" step="1" value="0" /></label>
+    <label>카메라 수직 회전 (Pitch): <span id="vPitch">0°</span><input id="sPitch" type="range" min="-35" max="35" step="1" value="0" /></label>
+    <label>눈 깜빡임 (앞머리 고정 Blink): <span id="vBlink">0.00</span><input id="sBlink" type="range" min="0" max="1" step="0.02" value="0" /></label>
+    <label>미소 표정 (Smile): <span id="vSmile">0.00</span><input id="sSmile" type="range" min="0" max="1" step="0.02" value="0" /></label>
+    <label>시선 이동 (Gaze X): <span id="vGaze">0.00</span><input id="sGaze" type="range" min="-1" max="1" step="0.05" value="0" /></label>
+    <label>3D 광원 방위 (Light Azimuth): <span id="vLaz">35°</span><input id="sLaz" type="range" min="-180" max="180" step="1" value="35" /></label>
+    <label>3D 재조명·피하림 강도: <span id="vRel">0.35</span><input id="sRel" type="range" min="0" max="1" step="0.02" value="0.35" /></label>
+    <div class="row">
+      <button id="btnAuto" class="active">실시간 자동 궤도 ON</button>
+      <button id="btnReset">정면 0° 리셋</button>
+    </div>
+  </div>
+<script>
+const gl = document.getElementById('gl').getContext('webgl2', { antialias: true, preserveDrawingBuffer: true });
+function mkProg(vs, fs){
+  const p = gl.createProgram();
+  const s1 = gl.createShader(gl.VERTEX_SHADER); gl.shaderSource(s1, vs); gl.compileShader(s1);
+  const s2 = gl.createShader(gl.FRAGMENT_SHADER); gl.shaderSource(s2, fs); gl.compileShader(s2);
+  gl.attachShader(p, s1); gl.attachShader(p, s2); gl.linkProgram(p); return p;
+}
+
+// Program 1: Multi-Plane Parallax + Stationary-Bangs Blink + Smile + Relighting
+const pParallax = mkProg(`#version 300 es
+in vec2 aPos; out vec2 vUv;
+void main(){ vUv = aPos * 0.5 + 0.5; vUv.y = 1.0 - vUv.y; gl_Position = vec4(aPos, 0.0, 1.0); }`,
+`#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 fragColor;
+uniform sampler2D uRgb, uBg, uDepth, uAlpha, uNormal, uBangs;
+uniform float uYaw, uPitch, uBlink, uSmile, uGaze, uLaz, uRelight, uBreath;
+uniform vec2 uLEye, uREye, uML, uMR, uFaceSz;
+float g2(vec2 uv, vec2 c, vec2 s){ vec2 d=(uv-c)/max(s,vec2(0.001)); return exp(-dot(d,d)); }
+void main(){
+  float yawC = clamp(uYaw, -22.0, 22.0), pitchC = clamp(uPitch, -14.0, 14.0);
+  float sx = sin(radians(yawC)) * 0.165, sy = sin(radians(pitchC)) * 0.165, zPiv = 0.60;
+  vec2 uv = vUv;
+  for(int i=0;i<6;i++){ float z = texture(uDepth, uv).r; uv = mix(uv, vUv - vec2(sx, sy)*(z - zPiv), 0.65); }
+  vec2 fw = max(uFaceSz, vec2(0.28, 0.36));
+  float eW = fw.x * 0.15, eH = fw.y * 0.05;
+  float bangsM = texture(uBangs, uv).r;
+  float bl = (g2(uv, uLEye, vec2(eW, eH)) + g2(uv, uREye, vec2(eW, eH))) * uBlink * (-eH * 1.95) * (1.0 - bangsM);
+  float gz = clamp(g2(uv, uLEye, vec2(eW*0.45, eH*0.55)) + g2(uv, uREye, vec2(eW*0.45, eH*0.55)), 0.0, 1.0);
+  float smlL = g2(uv, uML, vec2(fw.x*0.14, fw.y*0.10)), smlR = g2(uv, uMR, vec2(fw.x*0.14, fw.y*0.10));
+  vec2 expOff = vec2((smlL - smlR)*fw.x*0.015*uSmile - gz*uGaze*0.014, bl + (smlL + smlR)*fw.y*0.022*uSmile + smoothstep(0.62, 0.95, uv.y)*uBreath*0.008);
+  vec2 fgUv = clamp(uv + expOff, 0.001, 0.999);
+  vec3 fg = texture(uRgb, fgUv).rgb;
+  // Composite stationary foreground bangs cleanly OVER closing eyelid!
+  if(uBlink > 0.02){ vec3 bCol = texture(uRgb, uv).rgb; fg = mix(fg, bCol, bangsM); }
+  float a = texture(uAlpha, fgUv).r;
+  vec3 n = normalize(texture(uNormal, fgUv).rgb * 2.0 - 1.0);
+  vec3 bg = texture(uBg, clamp(vUv - vec2(sx, sy)*(-zPiv*0.42), 0.001, 0.999)).rgb;
+  if(uRelight > 0.001){
+    float az = radians(uLaz), el = radians(25.0);
+    vec3 L = normalize(vec3(sin(az)*cos(el), -sin(el), cos(az)*cos(el)));
+    float ndl = max(dot(n, L), 0.0), ndv = max(n.z, 0.0);
+    float keyMod = 1.0 + uRelight*(ndl - 0.52)*0.70;
+    float rim = pow(1.0 - ndv, 2.3) * clamp(dot(n, normalize(vec3(-L.x, 0.1, 0.4))) + 0.35, 0.0, 1.0);
+    vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
+    float wet = clamp((dot(fg, vec3(0.299,0.587,0.114)) - 0.52)/0.35, 0.0, 1.0);
+    float spec = pow(max(dot(n, H), 0.0), 26.0) * wet * uRelight * 0.42;
+    fg = clamp(fg*keyMod + vec3(1.0, 0.68, 0.48)*rim*uRelight*0.36 + vec3(spec), 0.0, 1.0);
+  }
+  fragColor = vec4(mix(bg, fg, a), 1.0);
+}`);
+
+// Program 2: Unified Single-Axis Spacetime Coupling Rotor (`kappa` Gradient Curved Hair Inertia + Spherical Eyelid/Eyelash + PBR/SSS!)
+const pMesh360 = mkProg(`#version 300 es
+in vec3 aPos, aNrm, aBlink, aSmile, aSwayX, aSwayZ; in vec2 aUvF, aUvB; in float aFrontW, aHairF, aEyeF, aLashF, aLidF;
+uniform float uYaw, uPitch, uBlink, uSmile, uSwayX, uSwayZ;
+out vec3 vNrm, vPosCam; out vec2 vUvF, vUvB; out float vFrontW, vHairF, vEyeF, vLashF, vLidF;
+void main(){
+  vec3 pos3 = aPos + aBlink * uBlink + aSmile * uSmile + aSwayX * uSwayX + aSwayZ * uSwayZ;
+  float cy=cos(radians(uYaw)), sy=sin(radians(uYaw)), cp=cos(radians(uPitch)), sp=sin(radians(uPitch));
+  mat3 Ry = mat3(cy,0.0,-sy, 0.0,1.0,0.0, sy,0.0,cy);
+  mat3 Rx = mat3(1.0,0.0,0.0, 0.0,cp,sp, 0.0,-sp,cp);
+  mat3 R = Rx * Ry;
+  vec3 p = R * pos3;
+  vec3 n0 = normalize(aNrm + vec3(0.0, -0.30 * aLidF * uBlink, 0.14 * aLidF * uBlink));
+  vNrm = normalize(R * n0);
+  vPosCam = p; vUvF = aUvF; vUvB = aUvB;
+  vFrontW = aFrontW; vHairF = aHairF; vEyeF = aEyeF; vLashF = aLashF; vLidF = aLidF;
+  float camZ = 0.56;
+  float zc = max(0.14, camZ - p.z);
+  float f = 2.65;
+  gl_Position = vec4((p.x * f) / zc, ((p.y - 0.012) * f) / zc, (zc - 0.14) / 1.2 - 0.5, 1.0);
+}`,
+`#version 300 es
+precision highp float;
+in vec3 vNrm, vPosCam; in vec2 vUvF, vUvB; in float vFrontW, vHairF, vEyeF, vLashF, vLidF;
+out vec4 fragColor;
+uniform sampler2D uRgb, uHair360;
+uniform vec3 uSkinRgb, uLidRgb, uIrisRgb, uHairRgb;
+uniform float uLaz, uRelight, uBlink;
+void main(){
+  vec3 N = normalize(vNrm);
+  vec3 V = normalize(vec3(0.0, 0.0, 0.56) - vPosCam);
+  float az = radians(uLaz), el = radians(28.0);
+  vec3 L1 = normalize(vec3(sin(az)*cos(el), sin(el), cos(az)*cos(el)));
+  vec3 L2 = normalize(vec3(-0.62, 0.25, 0.45));
+  float ndl1 = dot(N, L1), ndl2 = max(dot(N, L2), 0.0), ndv = max(dot(N, V), 0.0);
+  if(vLashF > 0.5){
+    vec3 lc = clamp(uHairRgb * 0.26, vec3(0.03), vec3(0.14));
+    fragColor = vec4(lc * (0.75 + 0.30 * max(ndl1, 0.0)), 1.0); return;
+  }
+  if(vEyeF > 0.5){
+    vec2 ep = (vUvB - 0.5) * 2.0; float r = length(ep), ang = atan(ep.y, ep.x);
+    vec3 col = r < 0.20 ? vec3(0.02,0.02,0.03) :
+               r < 0.52 ? clamp(uIrisRgb*(0.86+0.16*sin(ang*28.0)+0.10*cos(ang*47.0+r*14.0))*mix(1.22,0.78,(r-0.20)/0.32), vec3(0.03), vec3(0.95)) :
+               r < 0.59 ? uIrisRgb * 0.30 : vec3(0.94,0.91,0.90) * (0.80 + 0.20*smoothstep(0.95,0.58,r));
+    float spec1 = pow(max(dot(N, normalize(L1 + V)), 0.0), 120.0) * 1.15;
+    float spec2 = pow(max(dot(N, normalize(normalize(vec3(-0.35,0.55,0.75)) + V)), 0.0), 90.0) * 0.55;
+    fragColor = vec4(clamp(col * (0.68 + 0.36 * max(ndl1, 0.0)) + vec3(spec1 + spec2), 0.0, 1.0), 1.0); return;
+  }
+  if(vHairF > 0.5){
+    vec3 hTex = texture(uHair360, fract(vUvB)).rgb;
+    vec3 T = normalize(vec3(0.0,-1.0,0.0) - N * dot(vec3(0.0,-1.0,0.0), N));
+    float tdh = dot(T, normalize(L1 + V));
+    float kajiya = pow(sqrt(max(0.0, 1.0 - tdh*tdh)), 26.0) * 0.36;
+    float rimH = pow(1.0 - ndv, 2.8) * 0.22;
+    fragColor = vec4(clamp(hTex*(0.58+0.44*max(ndl1,0.0)+0.14*ndl2) + (uHairRgb*0.65+vec3(0.35))*kajiya + vec3(0.92,0.88,0.86)*rimH, 0.0, 1.0), 1.0); return;
+  }
+  vec3 cPhoto = texture(uRgb, clamp(vUvF, 0.002, 0.998)).rgb;
+  vec3 base = mix(uSkinRgb * mix(0.88, 1.0, smoothstep(-0.14, 0.02, vPosCam.y)), cPhoto, smoothstep(0.0, 1.0, vFrontW));
+  float lidMix = clamp(vLidF * clamp(uBlink * 1.25, 0.0, 1.0), 0.0, 1.0);
+  base = mix(base, mix(uLidRgb * 0.86, uLidRgb * vec3(0.76,0.68,0.66), smoothstep(0.45,1.0,vLidF)), lidMix);
+  float wrapDiff = clamp((ndl1 + 0.35) / 1.35, 0.0, 1.0);
+  float sssBand = exp(-pow((ndl1 - 0.05) / 0.35, 2.0)) * 0.14;
+  float skinSpec = pow(max(dot(N, normalize(L1 + V)), 0.0), 28.0) * 0.10;
+  float rimS = pow(1.0 - ndv, 3.0) * 0.16;
+  float fW = clamp(1.0 - vFrontW * 0.68 * (1.0 - lidMix), 0.25, 1.0) * (0.35 + 0.65 * uRelight);
+  vec3 lit = base*(0.60+0.44*wrapDiff+0.12*ndl2) + vec3(1.0,0.42,0.30)*base*sssBand + vec3(1.0,0.94,0.90)*skinSpec + vec3(1.0,0.80,0.70)*rimS;
+  fragColor = vec4(clamp(mix(base*(0.88+0.16*wrapDiff), lit, fW), 0.0, 1.0), 1.0);
+}`);
+
+// Quad VAO for Mode 1
+const vaoQuad = gl.createVertexArray(); gl.bindVertexArray(vaoQuad);
+const vbQ = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vbQ);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+const locQ = gl.getAttribLocation(pParallax, 'aPos'); gl.enableVertexAttribArray(locQ); gl.vertexAttribPointer(locQ, 2, gl.FLOAT, false, 0, 0);
+
+// Dynamic 360 Mesh VAO for Mode 2
+const vaoMesh = gl.createVertexArray();
+let meshIdxCount = 0, meshSkin = [0.85, 0.76, 0.72], meshLid = [0.82, 0.71, 0.68], meshIris = [0.20, 0.14, 0.11], meshHair = [0.16, 0.14, 0.14];
+
+let mode = new URLSearchParams(location.search).get('mode') || 'mesh360';
+let rig = { left_eye_center:[0.41,0.40], right_eye_center:[0.59,0.40], mouth_left:[0.43,0.62], mouth_right:[0.57,0.62], face_size:[0.38,0.45] };
+let autoMode = true, dragging = false, lastX = 0, lastY = 0;
+
+function loadTex(unit, url){
+  return new Promise(res => {
+    const im = new Image(); im.crossOrigin = 'anonymous';
+    im.onload = () => {
+      const tx = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tx);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, unit === 6 ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, unit === 6 ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
+      res();
+    };
+    im.onerror = () => res();
+    im.src = url + '?t=' + Date.now();
+  });
+}
+
+function bindAttr(prog, name, arr, size){
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(prog, name);
+  if(loc >= 0){ gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0); }
+}
+
+async function loadSubject(name){
+  const base = `/static/assets/spacetime_3d/${name}`;
+  await Promise.all([
+    loadTex(0, `${base}/rgb.png`), loadTex(1, `${base}/bg.png`),
+    loadTex(2, `${base}/depth.png`), loadTex(3, `${base}/alpha.png`),
+    loadTex(4, `${base}/normal.png`), loadTex(5, `${base}/bangs_mask.png`),
+    loadTex(6, `${base}/hair_360.png`),
+    fetch(`${base}/rig.json`).then(r=>r.json()).then(d=>{ if(d&&d.rig&&d.rig.detected) rig=d.rig; }).catch(()=>{}),
+    fetch(`${base}/mesh_360.json`).then(r=>r.json()).then(m=>{
+      if(!m || !m.positions) return;
+      meshSkin = m.skin_rgb || [0.85, 0.76, 0.72];
+      meshLid = m.lid_rgb || meshSkin;
+      meshIris = m.iris_rgb || [0.20, 0.14, 0.11];
+      meshHair = m.hair_rgb || [0.16, 0.14, 0.14];
+      gl.bindVertexArray(vaoMesh);
+      bindAttr(pMesh360, 'aPos', m.positions, 3);
+      bindAttr(pMesh360, 'aNrm', m.normals, 3);
+      bindAttr(pMesh360, 'aBlink', m.blink_delta || m.positions.map(()=>0), 3);
+      bindAttr(pMesh360, 'aSmile', m.smile_delta || m.positions.map(()=>0), 3);
+      bindAttr(pMesh360, 'aSwayX', m.sway_x || m.positions.map(()=>0), 3);
+      bindAttr(pMesh360, 'aSwayZ', m.sway_z || m.positions.map(()=>0), 3);
+      bindAttr(pMesh360, 'aUvF', m.uv_front, 2);
+      bindAttr(pMesh360, 'aUvB', m.uv_back, 2);
+      bindAttr(pMesh360, 'aFrontW', m.front_w, 1);
+      bindAttr(pMesh360, 'aHairF', m.hair_flag, 1);
+      bindAttr(pMesh360, 'aEyeF', m.eye_flag || m.front_w.map(()=>0), 1);
+      bindAttr(pMesh360, 'aLashF', m.lash_flag || m.front_w.map(()=>0), 1);
+      bindAttr(pMesh360, 'aLidF', m.lid_flag || m.front_w.map(()=>0), 1);
+      const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(m.indices), gl.STATIC_DRAW);
+      meshIdxCount = m.indices.length;
+    }).catch(()=>{})
+  ]);
+}
+
+const sYaw = document.getElementById('sYaw'), sPitch = document.getElementById('sPitch');
+const sBlink = document.getElementById('sBlink'), sSmile = document.getElementById('sSmile');
+const sGaze = document.getElementById('sGaze'), sLaz = document.getElementById('sLaz'), sRel = document.getElementById('sRel');
+
+function syncModeUI(){
+  document.querySelectorAll('#modeBtns button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+}
+document.querySelectorAll('#modeBtns button').forEach(b => b.onclick = () => { mode = b.dataset.mode; syncModeUI(); });
+document.querySelectorAll('#subjectBtns button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#subjectBtns button').forEach(x => x.classList.remove('active'));
+  b.classList.add('active'); loadSubject(b.dataset.subj);
+});
+document.getElementById('btnAuto').onclick = e => { autoMode = !autoMode; e.target.classList.toggle('active', autoMode); e.target.textContent = autoMode ? '실시간 자동 궤도 ON' : '실시간 자동 궤도 OFF'; };
+document.getElementById('btnReset').onclick = () => { autoMode = false; document.getElementById('btnAuto').classList.remove('active'); sYaw.value=0; sPitch.value=0; sBlink.value=0; sSmile.value=0; sGaze.value=0; sRel.value=0; };
+
+const cv = document.getElementById('gl');
+cv.onmousedown = e => { dragging = true; autoMode = false; document.getElementById('btnAuto').classList.remove('active'); lastX = e.clientX; lastY = e.clientY; };
+window.onmouseup = () => dragging = false;
+window.onmousemove = e => {
+  if(!dragging) return;
+  let ny = parseFloat(sYaw.value) + (e.clientX - lastX) * (mode === 'mesh360' ? 0.55 : 0.16);
+  if(mode === 'mesh360'){ if(ny > 180) ny -= 360; if(ny < -180) ny += 360; } else { ny = Math.max(-22, Math.min(22, ny)); }
+  sYaw.value = ny;
+  sPitch.value = Math.max(-35, Math.min(35, parseFloat(sPitch.value) + (e.clientY - lastY) * 0.16));
+  lastX = e.clientX; lastY = e.clientY;
+};
+
+let fc = 0, lastFpsT = performance.now(), prevYawFrame = 0.0, smoothSwayX = 0.0;
+function frame(now){
+  const t = now * 0.001;
+  let yaw = parseFloat(sYaw.value), pitch = parseFloat(sPitch.value);
+  let blink = parseFloat(sBlink.value), smile = parseFloat(sSmile.value), gaze = parseFloat(sGaze.value), laz = parseFloat(sLaz.value);
+  const rel = parseFloat(sRel.value), breath = Math.sin(t * 2.2);
+  if(autoMode){
+    if(mode === 'mesh360'){ yaw = ((t * 48.0) % 360.0) - 180.0; pitch = 8.0 * Math.sin(t * 0.9); }
+    else { yaw = 14.0 * Math.sin(t * 0.85); pitch = 6.0 * Math.sin(t * 1.15); }
+    const cyc = (t % 3.4); blink = Math.exp(-Math.pow((cyc - 1.7) / 0.11, 2));
+    smile = 0.5 + 0.5 * Math.sin(t * 0.9); gaze = 0.55 * Math.sin(t * 1.3); laz = 48.0 * Math.sin(t * 0.7);
+  }
+  let dyaw = yaw - prevYawFrame;
+  if(dyaw > 180) dyaw -= 360; if(dyaw < -180) dyaw += 360;
+  prevYawFrame = yaw;
+  const targetSwayX = Math.max(-1.2, Math.min(1.2, dyaw * 0.25 + 0.32 * Math.sin(t * 1.45)));
+  smoothSwayX = smoothSwayX * 0.86 + targetSwayX * 0.14;
+  const swayZ = 0.26 * Math.cos(t * 1.15);
+  document.getElementById('vYaw').textContent = yaw.toFixed(0) + '°';
+  document.getElementById('vPitch').textContent = pitch.toFixed(0) + '°';
+  document.getElementById('vBlink').textContent = blink.toFixed(2);
+  document.getElementById('vSmile').textContent = smile.toFixed(2);
+  document.getElementById('vGaze').textContent = gaze.toFixed(2);
+  document.getElementById('vLaz').textContent = laz.toFixed(0) + '°';
+  document.getElementById('vRel').textContent = rel.toFixed(2);
+
+  gl.clearColor(0.05, 0.07, 0.11, 1.0);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+  if(mode === 'mesh360' && meshIdxCount > 0){
+    gl.enable(gl.DEPTH_TEST);
+    gl.useProgram(pMesh360); gl.bindVertexArray(vaoMesh);
+    gl.uniform1i(gl.getUniformLocation(pMesh360, 'uRgb'), 0);
+    gl.uniform1i(gl.getUniformLocation(pMesh360, 'uHair360'), 6);
+    gl.uniform3fv(gl.getUniformLocation(pMesh360, 'uSkinRgb'), meshSkin);
+    gl.uniform3fv(gl.getUniformLocation(pMesh360, 'uLidRgb'), meshLid);
+    gl.uniform3fv(gl.getUniformLocation(pMesh360, 'uIrisRgb'), meshIris);
+    gl.uniform3fv(gl.getUniformLocation(pMesh360, 'uHairRgb'), meshHair);
+    gl.uniform1f(gl.getUniformLocation(pMesh360, 'uYaw'), yaw);
+    gl.uniform1f(gl.getUniformLocation(pMesh360, 'uPitch'), pitch);
+    gl.uniform1f(gl.getUniformLocation(pMesh360, 'uBlink'), blink);
+    gl.uniform1f(gl.getUniformLocation(pMesh360, 'uSmile'), smile);
+    gl.uniform1f(gl.getUniformLocation(pMesh360, 'uSwayX'), smoothSwayX);
+    gl.uniform1f(gl.getUniformLocation(pMesh360, 'uSwayZ'), swayZ);
+    gl.uniform1f(gl.getUniformLocation(pMesh360, 'uLaz'), laz);
+    gl.uniform1f(gl.getUniformLocation(pMesh360, 'uRelight'), rel);
+    gl.drawElements(gl.TRIANGLES, meshIdxCount, gl.UNSIGNED_INT, 0);
+  } else {
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(pParallax); gl.bindVertexArray(vaoQuad);
+    ['uRgb','uBg','uDepth','uAlpha','uNormal','uBangs'].forEach((k, i) => gl.uniform1i(gl.getUniformLocation(pParallax, k), i));
+    gl.uniform1f(gl.getUniformLocation(pParallax, 'uYaw'), yaw);
+    gl.uniform1f(gl.getUniformLocation(pParallax, 'uPitch'), pitch);
+    gl.uniform1f(gl.getUniformLocation(pParallax, 'uBlink'), blink);
+    gl.uniform1f(gl.getUniformLocation(pParallax, 'uSmile'), smile);
+    gl.uniform1f(gl.getUniformLocation(pParallax, 'uGaze'), gaze);
+    gl.uniform1f(gl.getUniformLocation(pParallax, 'uLaz'), laz);
+    gl.uniform1f(gl.getUniformLocation(pParallax, 'uRelight'), rel);
+    gl.uniform1f(gl.getUniformLocation(pParallax, 'uBreath'), breath);
+    gl.uniform2fv(gl.getUniformLocation(pParallax, 'uLEye'), rig.left_eye_center);
+    gl.uniform2fv(gl.getUniformLocation(pParallax, 'uREye'), rig.right_eye_center);
+    gl.uniform2fv(gl.getUniformLocation(pParallax, 'uML'), rig.mouth_left);
+    gl.uniform2fv(gl.getUniformLocation(pParallax, 'uMR'), rig.mouth_right);
+    gl.uniform2fv(gl.getUniformLocation(pParallax, 'uFaceSz'), rig.face_size);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  fc++;
+  if(now - lastFpsT > 500){
+    document.getElementById('fpsStat').textContent = `FPS: ${(fc*1000/(now-lastFpsT)).toFixed(1)} | Mode: ${mode === 'mesh360' ? 'FULL 360° 3D MESH' : 'INTACT PARALLAX + STATIONARY BANGS'}`;
+    fc = 0; lastFpsT = now;
+  }
+  requestAnimationFrame(frame);
+}
+syncModeUI();
+const initSubj = new URLSearchParams(location.search).get('subject') || 'code_lian_unity';
+loadSubject(initSubj).then(() => requestAnimationFrame(frame));
+</script>
+</body>
+</html>

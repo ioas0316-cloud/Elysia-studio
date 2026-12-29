@@ -6054,7 +6054,7 @@ const server = http.createServer(async (req, res) => {
         });
       }
       try {
-        const st = await warmSensory.call('digital_breath_state', {}, 15000);
+        const st = await warmSensory.call('digital_breath_state', {}, 35000);
         if (st && st.status === 'ok') autonomousEcology.lastBreathSnapshot = st;
         return sendJson(res, 200, { status: 'ok', buffered_snapshot: false, breath_state: st, heartbeat: heartbeatState });
       } catch (brErr) {
@@ -6066,7 +6066,13 @@ const server = http.createServer(async (req, res) => {
             heartbeat: heartbeatState,
           });
         }
-        return sendJson(res, 502, { status: 'error', message: brErr instanceof Error ? brErr.message : '디지털 호흡 상태 조회 실패' });
+        return sendJson(res, 200, {
+          status: 'warming',
+          buffered_snapshot: true,
+          breath_state: null,
+          heartbeat: heartbeatState,
+          message: brErr instanceof Error ? brErr.message : '워커 기동 중 완충 대기',
+        });
       }
     }
 
@@ -10115,6 +10121,50 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const out = await distillSceneWithGemini(body);
       return sendJson(res, out.httpStatus, out.payload);
+    }
+
+    if ((method === 'GET' || method === 'POST') && pathname === '/api/live-monitor-projection') {
+      const body = method === 'POST' ? await readJsonBody(req) : {};
+      try {
+        const out = await warmSensory.call('live_monitor_projection', body || {}, 25000);
+        return sendJson(res, 200, out);
+      } catch (lmErr) {
+        return sendJson(res, 502, { status: 'error', message: lmErr instanceof Error ? lmErr.message : 'Live monitor projection failed' });
+      }
+    }
+
+    if (method === 'GET' && pathname === '/live-monitor') {
+      const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>Elysia Live Monitor Top-Down Projection</title>
+<style>body{margin:0;background:#0b1018;color:#dce8f5;font-family:system-ui,sans-serif;padding:18px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px}
+.card{background:#121926;border:1px solid #24324a;border-radius:10px;padding:14px}
+img{width:100%;border-radius:8px;border:1px solid #2a3a54}
+button{background:#1d6fa5;color:#fff;border:0;padding:8px 14px;border-radius:6px;cursor:pointer;font-weight:600}
+pre{background:#090d14;padding:10px;border-radius:6px;overflow:auto;font-size:12px;max-height:260px}</style></head>
+<body><h2>Elysia Unified Live Monitor Top-Down Projection &amp; Blender Cycles 3D Construct</h2>
+<div><button onclick="tick()">Capture Live Monitor + Project Now</button> <button onclick="toggleAuto()">Toggle Auto 3s Loop</button> <span id="st">Idle</span></div>
+<div class="row">
+  <div class="card"><h3>Live Monitor &amp; Active Window Top-Down Projection</h3><pre id="out">Click Capture...</pre></div>
+  <div class="card"><h3>Latest Proof Sheets (Live Monitor &amp; Cycles 3D Construct)</h3>
+    <img id="imgLive" src="/data/open_sandbox/live_monitor_projection/live_monitor_topdown_projection_proof.png" alt="Live Monitor Proof"/>
+    <img id="imgCyc" style="margin-top:10px" src="/data/open_sandbox/cycles_photoreal_construct/oYJdMDXfB5g_cycles_photoreal_8panel.png" alt="Cycles Construct Proof"/>
+  </div>
+</div>
+<script>
+let timer=null;
+async function tick(){
+  document.getElementById('st').textContent='Capturing live screen + projecting DB layers...';
+  const r=await fetch('/api/live-monitor-projection',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"n_frames":4,"interval_s":0.14,"persist_to_db":true}'});
+  const j=await r.json();
+  document.getElementById('out').textContent=JSON.stringify(j,null,2);
+  document.getElementById('imgLive').src='/data/open_sandbox/live_monitor_projection/live_monitor_topdown_projection_proof.png?t='+Date.now();
+  document.getElementById('st').textContent='Updated '+new Date().toLocaleTimeString();
+}
+function toggleAuto(){if(timer){clearInterval(timer);timer=null;document.getElementById('st').textContent='Stopped';}else{tick();timer=setInterval(tick,3500);}}
+</script></body></html>`;
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(html);
+      return;
     }
 
     sendJson(res, 404, { status: 'error', message: `Route not found: ${pathname}` });

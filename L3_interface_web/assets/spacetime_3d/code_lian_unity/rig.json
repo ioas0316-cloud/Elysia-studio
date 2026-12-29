@@ -1,0 +1,91 @@
+{
+  "subject": "code_lian_unity",
+  "size": [
+    512,
+    512
+  ],
+  "rig": {
+    "detected": true,
+    "face_center": [
+      0.54004,
+      0.50147
+    ],
+    "face_size": [
+      0.83827,
+      0.96869
+    ],
+    "nose_tip": [
+      0.54191,
+      0.53092
+    ],
+    "chin": [
+      0.53423,
+      0.98581
+    ],
+    "left_eye_center": [
+      0.31783,
+      0.30254
+    ],
+    "right_eye_center": [
+      0.73402,
+      0.31091
+    ],
+    "left_eye_top": [
+      0.32056,
+      0.27107
+    ],
+    "left_eye_bot": [
+      0.33487,
+      0.33661
+    ],
+    "left_eye_inner": [
+      0.42312,
+      0.3264
+    ],
+    "left_eye_outer": [
+      0.24881,
+      0.30052
+    ],
+    "right_eye_top": [
+      0.75529,
+      0.282
+    ],
+    "right_eye_bot": [
+      0.74412,
+      0.34294
+    ],
+    "right_eye_inner": [
+      0.65934,
+      0.33102
+    ],
+    "right_eye_outer": [
+      0.82473,
+      0.31301
+    ],
+    "mouth_left": [
+      0.38941,
+      0.72568
+    ],
+    "mouth_right": [
+      0.68963,
+      0.72752
+    ],
+    "mouth_top": [
+      0.53683,
+      0.72875
+    ],
+    "mouth_bot": [
+      0.53683,
+      0.72924
+    ],
+    "cheek_left": [
+      0.24342,
+      0.51207
+    ],
+    "cheek_right": [
+      0.83781,
+      0.52034
+    ],
+    "landmark_count": 478
+  }
+}
