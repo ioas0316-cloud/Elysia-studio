@@ -118,7 +118,8 @@ def normalize_sensorimotor_log(raw: Dict[str, Any]) -> Dict[str, Any]:
         # Preserve native event/process structures when present; older logs remain valid.
         for field_name in (
             "time_s", "coordinate_frame", "pointer", "keyboard",
-            "screen_before", "screen_after", "action_relation", "window_id",
+            "screen_before", "screen_after", "screen_field_before", "screen_field_after",
+            "screen_field_shape", "action_relation", "window_id",
         ):
             if field_name in ev:
                 clean[field_name] = ev[field_name]
@@ -135,6 +136,132 @@ def normalize_sensorimotor_log(raw: Dict[str, Any]) -> Dict[str, Any]:
         "mode": str(raw.get("mode") or "observe")[:24],
         "event_count": len(clean_events),
         "events": clean_events,
+    }
+
+
+def couple_screen_and_pointer_spectra(
+    screen_field: np.ndarray,
+    events: Sequence[Dict[str, Any]],
+    *,
+    display_extent_px: Tuple[int, int],
+    resolution: Tuple[int, int] = (48, 27),
+) -> Dict[str, Any]:
+    """Couple a real sampled display field with its real pointer path in their shared screen frame."""
+    import numpy as np
+
+    from core.physics.spectral_scale_rotor_manifold import (
+        ScaleRotorBand,
+        SpectralScaleRotorManifold,
+        encode_surface_to_scale_rotors,
+    )
+
+    frame = np.asarray(screen_field, dtype=np.float64)
+    if frame.ndim != 2 or frame.size < 4:
+        return {"status": "blocked_missing_real_screen_field", "claim_boundary": "no spectral interaction was run"}
+    h, w = frame.shape
+    display_w, display_h = (int(display_extent_px[0]), int(display_extent_px[1]))
+    if display_w <= 0 or display_h <= 0:
+        return {"status": "blocked_missing_display_coordinate_frame", "claim_boundary": "pixel coordinates cannot be aligned to the display"}
+    if not np.all(np.isfinite(frame)):
+        return {"status": "blocked_nonfinite_screen_field", "claim_boundary": "the source field was retained as unresolved input"}
+    if float(np.max(frame)) > 1.0:
+        frame = frame / 255.0
+
+    pointer_samples: List[Tuple[float, float, float]] = []
+    for event in events:
+        pointer = event.get("pointer")
+        if not isinstance(pointer, dict):
+            continue
+        position = pointer.get("after_px") or pointer.get("position_px")
+        if not isinstance(position, (list, tuple)) or len(position) < 2:
+            continue
+        try:
+            px, py = float(position[0]), float(position[1])
+            time_s = float(event.get("time_s", event.get("ts", 0.0)))
+        except (TypeError, ValueError):
+            continue
+        pointer_samples.append((time_s, py / display_h, px / display_w))
+    pointer_samples.sort(key=lambda sample: sample[0])
+    if len(pointer_samples) < 2:
+        return {"status": "blocked_insufficient_real_pointer_path", "screen_shape": list(frame.shape), "claim_boundary": "a static screen field alone does not establish gear interaction"}
+
+    path = np.asarray(pointer_samples, dtype=np.float64)
+    segments = np.diff(path, axis=0)
+    durations = segments[:, 0]
+    spatial_deltas = segments[:, 1:]
+    lengths = np.linalg.norm(spatial_deltas, axis=1)
+    valid = (durations > 0.0) & (lengths > 0.0)
+    durations, spatial_deltas, lengths = durations[valid], spatial_deltas[valid], lengths[valid]
+    starts = path[:-1][valid]
+    ends = path[1:][valid]
+    if lengths.size == 0:
+        return {"status": "blocked_no_resolved_pointer_motion", "screen_shape": list(frame.shape), "claim_boundary": "no movement rotor was fabricated"}
+
+    # Each observed movement becomes a localized, direction-bearing rotor mode.
+    directions = spatial_deltas / lengths[:, None]
+    wavevectors = directions * ((2.0 * math.pi) / lengths[:, None])
+    temporal_omegas = (2.0 * math.pi) / durations
+    phases = -temporal_omegas * starts[:, 0]
+    amplitudes = lengths.astype(np.complex128) * np.exp(1j * phases)
+    centers = 0.5 * (starts[:, 1:] + ends[:, 1:])
+    screen_pixel = 1.0 / float(max(display_w, display_h))
+    sigmas = np.maximum(0.5 * lengths, screen_pixel)
+    pointer_band = ScaleRotorBand(
+        level=1,
+        dim=2,
+        wavevectors=wavevectors,
+        temporal_omegas=temporal_omegas,
+        amplitudes=amplitudes,
+        centers=centers,
+        sigmas=sigmas,
+        is_global=False,
+        parent_indices=-np.ones(lengths.size, dtype=np.int32),
+        parent_couplings=np.ones(lengths.size, dtype=np.float64),
+    )
+    pointer_rotor = SpectralScaleRotorManifold(
+        dim=2,
+        domain_bounds=([0.0, 0.0], [1.0, 1.0]),
+        bands=[pointer_band],
+        current_time=float(path[-1, 0]),
+    )
+    background_rotor = encode_surface_to_scale_rotors(
+        frame,
+        domain_bounds=((0.0, 1.0), (0.0, 1.0)),
+    )
+    background_before = background_rotor.wave_resonance(pointer_rotor)
+    coupled_background, coupled_pointer, interaction = background_rotor.bidirectional_couple(pointer_rotor)
+
+    grid_h, grid_w = int(resolution[1]), int(resolution[0])
+    yy, xx = np.meshgrid(
+        (np.arange(grid_h, dtype=np.float64) + 0.5) / grid_h,
+        (np.arange(grid_w, dtype=np.float64) + 0.5) / grid_w,
+        indexing="ij",
+    )
+    coords = np.stack([yy, xx], axis=-1)
+    background_before_field = background_rotor.slice_manifestation(coords)
+    background_after = coupled_background.slice_manifestation(coords)
+    pointer_after = coupled_pointer.slice_manifestation(coords)
+    field_delta = background_after - background_before_field
+    return {
+        "status": "real_screen_pointer_spectral_coupling_completed",
+        "shared_coordinate_frame": {"kind": "display_yx_normalized_from_native_pixels", "display_extent_px": [display_w, display_h]},
+        "native_domains_preserved": {"screen": "sampled spatial field", "pointer": "observed screen-space path with per-segment time and direction"},
+        "input_modes": {"screen": background_rotor.total_modes, "pointer_segments": int(lengths.size)},
+        "interaction": interaction,
+        "resonance_before": background_before,
+        "resonance_after": coupled_background.wave_resonance(coupled_pointer),
+        "interaction_delta": {
+            "rms": float(np.sqrt(np.mean(field_delta ** 2))),
+            "max_abs": float(np.max(np.abs(field_delta))),
+            "l2": float(np.linalg.norm(field_delta)),
+        },
+        "result_field": {
+            "background": background_after.tolist(),
+            "pointer": pointer_after.tolist(),
+            "coupled_sum": (background_after + pointer_after).tolist(),
+            "shape": [grid_h, grid_w],
+        },
+        "claim_boundary": "spectral phases/amplitudes were coupled and re-manifested from a real display sample and real pointer trace; no claim of desktop rendering feedback or causal meaning is made",
     }
 
 
@@ -181,7 +308,7 @@ import platform
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 
 def get_active_window_title() -> str:
@@ -277,6 +404,7 @@ def main() -> int:
     parser.add_argument("--interval", type=float, default=1.5, help="Seconds between sensory samples")
     parser.add_argument("--steps", type=int, default=5, help="Max approved steps in assisted mode")
     parser.add_argument("--capture-keys", action="store_true", help="Opt in to sampled virtual-key codes only; never records typed text")
+    parser.add_argument("--store-screen-field", action="store_true", help="Opt in to saving the 48x27 grayscale screen field needed for spectral coupling")
     parser.add_argument("-o", "--output", default="elysia_sensorimotor_log.json", help="Output causal log JSON")
     args = parser.parse_args()
 
@@ -321,7 +449,7 @@ def main() -> int:
                 })
             prior_pointer, prior_keys = pointer_now, keys_now
             stop_signal.wait(0.016)
-    t_start = time.time()
+    t_start = time.monotonic()
 
     print(f"[Elysia Embodiment] Starting mode={args.mode} (Zero-API, local only)")
     if args.mode == "observe":
@@ -331,10 +459,11 @@ def main() -> int:
         input_worker.start()
         step = 0
         try:
-            while time.time() - t_start < args.seconds:
+            while time.monotonic() - t_start < args.seconds:
                 step += 1
                 title = get_active_window_title()
                 metrics, prev_gray = sample_screen_metrics(prev_gray)
+                observed_screen_field = list(prev_gray) if args.store_screen_field and prev_gray is not None else None
                 pointer = get_cursor_pos()
                 pointer_delta = [0, 0] if prev_pointer is None else [pointer[0] - prev_pointer[0], pointer[1] - prev_pointer[1]]
                 pressed_keys: Set[int] = set()
@@ -366,6 +495,8 @@ def main() -> int:
                         "screen_before": prev_metrics,
                         "screen_after": dict(metrics),
                         "action_relation": "observed_input_and_display_transition; causal attribution remains unverified",
+                        "screen_field_after": observed_screen_field,
+                        "screen_field_shape": [27, 48] if observed_screen_field is not None else None,
                     }
                 )
                 prev_pointer, prev_keys, prev_metrics = pointer, pressed_keys, dict(metrics)
@@ -389,6 +520,7 @@ def main() -> int:
                 break
             title = get_active_window_title()
             pre, prev_gray = sample_screen_metrics(prev_gray)
+            screen_field_before = list(prev_gray) if args.store_screen_field and prev_gray is not None else None
             pointer_before = get_cursor_pos()
             proposal = input(f"[Step {step}] Active='{title}'. Describe an action YOU will perform now (or Enter to skip, q to quit): ").strip()
             if proposal.lower() == "q":
@@ -397,6 +529,7 @@ def main() -> int:
                 continue
             input("Perform the action now, then press Enter to measure the real visual-causal delta...")
             post, prev_gray = sample_screen_metrics(prev_gray)
+            screen_field_after = list(prev_gray) if args.store_screen_field and prev_gray is not None else None
             pointer_after = get_cursor_pos()
             post_title = get_active_window_title()
             events.append(
@@ -415,6 +548,9 @@ def main() -> int:
                     "screen_before": dict(pre),
                     "screen_after": dict(post),
                     "action_relation": "human_described_action_then_observed_display_transition; causal attribution remains unverified",
+                    "screen_field_before": screen_field_before,
+                    "screen_field_after": screen_field_after,
+                    "screen_field_shape": [27, 48] if screen_field_after is not None else None,
                 }
             )
 

@@ -4,8 +4,8 @@ ELYSIA Universal PC Sensory-Motor Body
 
 Provides one unified sensory-motor interface over any screen and OS surface:
 - `WindowsIdleSensor`: continuous detection of user idle duration via Win32 `GetLastInputInfo`.
-- `ScreenRetinaSensor`: primary monitor capture (`mss`) compressed to a 48-D spatial rotor field,
-  measuring temporal motion flux, contrast, warm/cool balance, and highest-salience focus.
+- `ScreenRetinaSensor`: primary monitor capture (`mss`) retaining the native RGB field and
+  reversible cross-scale detail/time relations, alongside the legacy 48-D spatial rotor field.
 - `UniversalMotorActuator`: non-site-specific physical actions (`observe_attend`,
   `speak_recombine`, `scroll_explore`, `click_salient`, `type_curiosity`, `open_web_search`)
   strictly gated by `AgencyMode.IDLE_FREE_ROAM` and user idle duration.
@@ -14,10 +14,11 @@ Provides one unified sensory-motor interface over any screen and OS surface:
 from __future__ import annotations
 
 import ctypes
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 import os
 from pathlib import Path
+import time
 from typing import Any, Callable, Dict, Optional, Tuple
 from urllib.parse import quote
 import webbrowser
@@ -97,8 +98,55 @@ class WindowsForegroundSensor:
 
 
 @dataclass
+class ScreenScaleLayer:
+    """One registered view of the same real screen field at a coarser spatial scale."""
+
+    level: int
+    rgb_surface: np.ndarray
+    detail_residual_rgb: Optional[np.ndarray]
+    temporal_residual_rgb: Optional[np.ndarray]
+    display_extent_px: Tuple[int, int]
+
+    @property
+    def resolution_px(self) -> Tuple[int, int]:
+        return int(self.rgb_surface.shape[1]), int(self.rgb_surface.shape[0])
+
+    @property
+    def scale_xy(self) -> Tuple[float, float]:
+        width, height = self.resolution_px
+        return (
+            float(self.display_extent_px[0]) / max(1, width),
+            float(self.display_extent_px[1]) / max(1, height),
+        )
+
+
+def reconstruct_screen_scale_layers(layers: Tuple[ScreenScaleLayer, ...] | list[ScreenScaleLayer]) -> np.ndarray:
+    """Rebuild the captured RGB surface from its coarsest carrier and retained detail residuals."""
+    if not layers:
+        raise ValueError("screen scale layers are empty")
+    ordered = sorted(layers, key=lambda layer: layer.level)
+    if [layer.level for layer in ordered] != list(range(len(ordered))):
+        raise ValueError("screen scale levels must be contiguous and start at zero")
+    try:
+        import cv2
+    except ImportError as exc:
+        raise RuntimeError("OpenCV is required to reconstruct the screen scale field") from exc
+
+    rebuilt = ordered[-1].rgb_surface.copy()
+    for layer in reversed(ordered[:-1]):
+        if layer.detail_residual_rgb is None:
+            raise ValueError(f"scale level {layer.level} has no retained detail residual")
+        width, height = layer.resolution_px
+        carried = cv2.pyrUp(rebuilt, dstsize=(width, height))
+        rebuilt = np.clip(
+            carried.astype(np.int16) + layer.detail_residual_rgb.astype(np.int16), 0, 255
+        ).astype(np.uint8)
+    return rebuilt
+
+
+@dataclass
 class ScreenFrameSnapshot:
-    """Downsampled macro retina + high-res steered fovea observation from live screen."""
+    """Native screen field, reversible scale layers, and legacy macro/fovea readings."""
 
     frame_small: np.ndarray  # (24, 32, 3) float64 in [0, 1]
     visual_vec: np.ndarray  # (48,) float64 in [0, 1]
@@ -118,6 +166,10 @@ class ScreenFrameSnapshot:
     native_operator_level: int = 0
     native_perceived_units: int = 0
     native_edge_energy: float = 0.0
+    scale_layers: Tuple[ScreenScaleLayer, ...] = field(default_factory=tuple, repr=False)
+    attention_surface: Optional[np.ndarray] = field(default=None, repr=False)
+    captured_at_monotonic: float = 0.0
+    scale_reconstruction_max_error: Optional[int] = None
 
 
 class ScreenRetinaSensor:
@@ -132,6 +184,8 @@ class ScreenRetinaSensor:
         self._monitor_index = max(1, int(monitor_index))
         self._prev_frame: Optional[np.ndarray] = None
         self._last_raw_image: Optional[Image.Image] = None
+        self._previous_scale_surfaces: Tuple[np.ndarray, ...] = ()
+        self._screen_frame_index = 0
         self._last_salient_xy: Tuple[float, float] = (0.5, 0.5)
         self._gaze_xy: Tuple[float, float] = (0.5, 0.5)
         self._gaze_zoom: float = 3.0
@@ -324,7 +378,19 @@ class ScreenRetinaSensor:
         screen_size: Tuple[int, int],
         capture_ok: bool = True,
         error: str = "",
+        native_frame_rgb: Optional[np.ndarray] = None,
     ) -> ScreenFrameSnapshot:
+        now = time.monotonic()
+        scale_layers: Tuple[ScreenScaleLayer, ...] = ()
+        reconstruction_max_error: Optional[int] = None
+        if capture_ok and native_frame_rgb is not None:
+            native = np.ascontiguousarray(native_frame_rgb, dtype=np.uint8)
+            if native.ndim != 3 or native.shape[2] != 3:
+                raise ValueError("native screen frame must be RGB with shape (height, width, 3)")
+            scale_layers = self._build_screen_scale_layers(native)
+            rebuilt = reconstruct_screen_scale_layers(scale_layers)
+            reconstruction_max_error = int(np.max(np.abs(rebuilt.astype(np.int16) - native.astype(np.int16))))
+        self._screen_frame_index += 1
         blocks = frame_small.reshape(4, 6, 4, 8, 3)
         visual_vec = blocks.mean(axis=(1, 3)).reshape(48).astype(np.float64)
 
@@ -342,6 +408,17 @@ class ScreenRetinaSensor:
         salience = cell_std + 2.5 * cell_motion
         r_idx, c_idx = divmod(int(np.argmax(salience)), 4)
         salient_xy_norm = (round((c_idx + 0.5) / 4.0, 4), round((r_idx + 0.5) / 4.0, 4))
+        attention_surface = self._build_scale_attention_surface(scale_layers)
+        if attention_surface is not None:
+            attention_mass = float(np.sum(attention_surface, dtype=np.float64))
+            if attention_mass > 1e-8:
+                native_h, native_w = attention_surface.shape
+                x_mass = np.sum(attention_surface, axis=0, dtype=np.float64)
+                y_mass = np.sum(attention_surface, axis=1, dtype=np.float64)
+                salient_xy_norm = (
+                    float(np.dot(np.arange(native_w, dtype=np.float64) + 0.5, x_mass) / attention_mass / native_w),
+                    float(np.dot(np.arange(native_h, dtype=np.float64) + 0.5, y_mass) / attention_mass / native_h),
+                )
 
         contrast_std = round(float(frame_small.std()), 4)
         warm_cool_ratio = round(
@@ -376,14 +453,89 @@ class ScreenRetinaSensor:
             native_operator_level=int(native_meas["operator_level"]),
             native_perceived_units=int(native_meas["native_units"]),
             native_edge_energy=float(native_meas["edge_energy"]),
+            scale_layers=scale_layers,
+            attention_surface=attention_surface,
+            captured_at_monotonic=now,
+            scale_reconstruction_max_error=reconstruction_max_error,
         )
+
+    @staticmethod
+    def _build_scale_attention_surface(
+        layers: Tuple[ScreenScaleLayer, ...],
+    ) -> Optional[np.ndarray]:
+        """Keep a native-resolution spatial field where scale detail or time changes occur."""
+        if not layers:
+            return None
+        try:
+            import cv2
+        except ImportError:
+            return None
+
+        native_h, native_w = layers[0].rgb_surface.shape[:2]
+        attention = np.zeros((native_h, native_w), dtype=np.float32)
+        observed_scale = False
+        for layer in layers:
+            responses: List[np.ndarray] = []
+            if layer.detail_residual_rgb is not None:
+                detail = layer.detail_residual_rgb.astype(np.float32)
+                responses.append(np.sqrt(np.mean(detail * detail, axis=2)))
+            if layer.temporal_residual_rgb is not None:
+                temporal = layer.temporal_residual_rgb.astype(np.float32)
+                responses.append(np.sqrt(np.mean(temporal * temporal, axis=2)))
+            if not responses:
+                continue
+            observed_scale = True
+            local = np.maximum.reduce(responses)
+            expanded = cv2.resize(local, (native_w, native_h), interpolation=cv2.INTER_LINEAR)
+            np.maximum(attention, expanded, out=attention)
+        return attention if observed_scale else None
+
+    def _build_screen_scale_layers(self, native_rgb: np.ndarray) -> Tuple[ScreenScaleLayer, ...]:
+        """Keep the native RGB surface and every retained Gaussian/Laplacian relation."""
+        try:
+            import cv2
+        except ImportError as exc:
+            raise RuntimeError("OpenCV is required for reversible live screen scale observation") from exc
+
+        surfaces = [np.ascontiguousarray(native_rgb, dtype=np.uint8)]
+        while len(surfaces) < 7 and min(surfaces[-1].shape[:2]) > 32:
+            surfaces.append(cv2.pyrDown(surfaces[-1]))
+
+        display_extent = (int(native_rgb.shape[1]), int(native_rgb.shape[0]))
+        previous = self._previous_scale_surfaces
+        layers: List[ScreenScaleLayer] = []
+        for level, surface in enumerate(surfaces):
+            detail_residual = None
+            if level + 1 < len(surfaces):
+                coarse = surfaces[level + 1]
+                carried = cv2.pyrUp(coarse, dstsize=(surface.shape[1], surface.shape[0]))
+                detail_residual = surface.astype(np.int16) - carried.astype(np.int16)
+
+            temporal_residual = None
+            if level < len(previous) and previous[level].shape == surface.shape:
+                temporal_residual = surface.astype(np.int16) - previous[level].astype(np.int16)
+
+            layers.append(
+                ScreenScaleLayer(
+                    level=level,
+                    rgb_surface=surface,
+                    detail_residual_rgb=detail_residual,
+                    temporal_residual_rgb=temporal_residual,
+                    display_extent_px=display_extent,
+                )
+            )
+
+        self._previous_scale_surfaces = tuple(surface.copy() for surface in surfaces)
+        return tuple(layers)
 
     def capture(self) -> ScreenFrameSnapshot:
         if self._frame_provider is not None:
             raw = self._frame_provider()
             small, size, pil_full = self._to_frame_small(raw)
             self._last_raw_image = pil_full
-            snap = self._snapshot_from_small(small, size, capture_ok=True)
+            snap = self._snapshot_from_small(
+                small, size, capture_ok=True, native_frame_rgb=np.asarray(pil_full, dtype=np.uint8)
+            )
             self._last_salient_xy = snap.salient_xy_norm
             return snap
         try:
@@ -395,8 +547,14 @@ class ScreenRetinaSensor:
                 shot = sct.grab(mon)
                 img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
                 self._last_raw_image = img
+                native_rgb = np.asarray(img, dtype=np.uint8)
                 arr = np.asarray(img.resize((32, 24), Image.Resampling.BILINEAR), dtype=np.float64) / 255.0
-                snap = self._snapshot_from_small(arr, (int(shot.width), int(shot.height)), capture_ok=True)
+                snap = self._snapshot_from_small(
+                    arr,
+                    (int(shot.width), int(shot.height)),
+                    capture_ok=True,
+                    native_frame_rgb=native_rgb,
+                )
                 self._last_salient_xy = snap.salient_xy_norm
                 return snap
         except Exception as exc:
@@ -629,6 +787,7 @@ def extract_live_sensory_observables(
 _PHYSICAL_OS_ACTIONS = {
     "scroll_explore",
     "click_salient",
+    "move_pointer",
     "type_curiosity",
     "open_web_search",
 }
@@ -683,6 +842,24 @@ class UniversalMotorActuator:
                 "idle_threshold_s": float(idle_threshold_s),
             }
         if self.dry_run:
+            if action_kind == "move_pointer":
+                start_xy = None
+                try:
+                    import pyautogui
+                    start_xy = list(pyautogui.position())
+                except Exception:
+                    pass
+                target = payload.get("target_xy_norm", (0.5, 0.5))
+                tx = int(float(np.clip(float(target[0]), 0.0, 1.0)) * max(1, int(screen_size[0]) - 1))
+                ty = int(float(np.clip(float(target[1]), 0.0, 1.0)) * max(1, int(screen_size[1]) - 1))
+                return {
+                    "executed": True, "action_kind": action_kind, "dry_run": True,
+                    "purpose_ref": str(payload.get("purpose_ref", "")),
+                    "start_xy_px": start_xy, "planned_target_xy_px": [tx, ty],
+                    "planned_waypoints_xy_norm": payload.get("waypoints_xy_norm", [target]),
+                    "actual_path_xy_px": [], "actual_end_xy_px": start_xy,
+                    "endpoint_error_px": None, "failure_boundary": "dry_run_no_physical_transition",
+                }
             return {
                 "executed": True,
                 "action_kind": action_kind,
@@ -706,6 +883,47 @@ class UniversalMotorActuator:
             import pyautogui
 
             pyautogui.FAILSAFE = True
+            if action_kind == "move_pointer":
+                target = payload.get("target_xy_norm", (0.5, 0.5))
+                waypoints = payload.get("waypoints_xy_norm") or [target]
+                start_xy = tuple(int(v) for v in pyautogui.position())
+                path = [list(start_xy)]
+                width, height = max(1, int(screen_size[0])), max(1, int(screen_size[1]))
+                duration_s = max(0.0, float(payload.get("duration_s", 0.25)))
+                n = max(1, int(np.ceil(duration_s / 0.016)))
+                points = []
+                for wp in waypoints:
+                    points.append((
+                        int(float(np.clip(float(wp[0]), 0.0, 1.0)) * (width - 1)),
+                        int(float(np.clip(float(wp[1]), 0.0, 1.0)) * (height - 1)),
+                    ))
+                # Piecewise path is sampled as a continuous motor trajectory; each
+                # sample is both a control point and an observed OS cursor position.
+                import time as _time
+                for end_i, end_xy in enumerate(points):
+                    prev_xy = start_xy if end_i == 0 else points[end_i - 1]
+                    for step in range(1, n + 1):
+                        f = step / n
+                        commanded = (
+                            int(round(prev_xy[0] + (end_xy[0] - prev_xy[0]) * f)),
+                            int(round(prev_xy[1] + (end_xy[1] - prev_xy[1]) * f)),
+                        )
+                        pyautogui.moveTo(*commanded, duration=0)
+                        observed = tuple(int(v) for v in pyautogui.position())
+                        path.append(list(observed))
+                        if duration_s > 0:
+                            _time.sleep(duration_s / (n * max(1, len(points))))
+                end_xy = tuple(int(v) for v in pyautogui.position())
+                target_xy = points[-1] if points else start_xy
+                err = float(np.hypot(end_xy[0] - target_xy[0], end_xy[1] - target_xy[1]))
+                return {
+                    "executed": True, "action_kind": action_kind, "dry_run": False,
+                    "purpose_ref": str(payload.get("purpose_ref", "")),
+                    "start_xy_px": list(start_xy), "planned_target_xy_px": list(target_xy),
+                    "planned_waypoints_xy_norm": [list(map(float, p)) for p in waypoints],
+                    "actual_path_xy_px": path, "actual_end_xy_px": list(end_xy),
+                    "endpoint_error_px": err, "failure_boundary": "none" if err <= 1.0 else "os_motion_endpoint_mismatch",
+                }
             if action_kind == "scroll_explore":
                 clicks = int(payload.get("scroll_delta", -320))
                 pyautogui.scroll(clicks)

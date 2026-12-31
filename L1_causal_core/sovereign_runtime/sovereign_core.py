@@ -7970,8 +7970,11 @@ for j in jobs:
         """
         raw_s = str(raw_input or "")
         if any(k in raw_s.lower() for k in ("3d관측", "자기반성", "계층진단", "self_reflect_3d")):
-            return self.run_embodied_3d_observe_think_act_reflect()
-        res = self._respond_unified_dispatch(raw_input, desired_target=desired_target)
+            # A specialized reflective route is still one live turn. Keep its result
+            # inside the same downstream interlock and experience-assimilation path.
+            res = self.run_embodied_3d_observe_think_act_reflect()
+        else:
+            res = self._respond_unified_dispatch(raw_input, desired_target=desired_target)
         if isinstance(res, dict) and res.get("status") != "error":
             try:
                 res["scale_unit_interlock"] = self.unit_lang_rotor.resolve_expression_interlock(raw_input)

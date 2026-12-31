@@ -2455,25 +2455,22 @@ class ScaleWorldObjectAndMapSeparator:
 
 class MultiView3DGSCityBlockAndTemporalRotor:
     """
-    Breaks TWO fundamental AAA open-world walls simultaneously:
-      1. Single-View Occlusion Wall -> True 360° 6-DoF Multi-View 3D Gaussian Cloud:
-           Fuses 4 real world plates (front, right alley, back courtyard, left street +
-           ground plane) into ONE unified 3D Gaussian Cloud `(x, y, z, r, g, b)` with
-           depth relief, rendered from ANY 6-DoF free camera angle (`0°`, `90°`, `180°`,
-           `45° aerial`) on GTX 1060 CUDA — ZERO empty void behind buildings!
-      2. Fixed 60 FPS Clock Cage -> Adaptive Temporal Scale-Rotor (`Fold <-> Re-expand` in Time):
-           - Static Skyline (v=0): Folded to `0 Hz` (Static Ice — zero wasted GPU work!)
-           - Ambient Clouds/Water: `15 Hz`
-           - Active City Traffic/NPCs: `60 Hz`
-           - High-Speed Collision / Parry ROI: Locally `Re-expanded` to `240 Hz` (`dt = 4.17 ms`)!
-           Achieves >70% total pixel-update savings while delivering 4x finer collision precision!
+    Legacy image-plate scene builder and temporal update estimate.
+
+    The image builder places supplied plates on a developer-defined cuboid and adds
+    luminance-derived relief. It can render that constructed proxy from several angles,
+    but it does not recover camera pose, metric depth, hidden surfaces, or a real scene
+    from the images. Callers must not treat its output as verified 360-degree
+    reconstruction. The temporal evaluator is a cost estimate, not a measured engine run.
     """
 
     @staticmethod
     def build_multiview_3dgs_city_block(image_paths: Sequence[Path], grid_per_face: int = 56) -> Dict[str, np.ndarray]:
         """
-        Fuses 4 real image plates into a closed 360° 3D architectural block + walkable ground
-        with real depth relief extracted from each plate's luminance/edge structure!
+        Places up to four images on fixed cuboid faces and adds a luminance-based surface
+        perturbation. This is a textured proxy construction, not multi-view reconstruction:
+        face orientation, depth relief scale, and ground layout are supplied by code, and
+        no cross-view correspondence or hidden-surface evidence is used.
         """
         from PIL import Image
         pts_list: List[np.ndarray] = []
@@ -3652,6 +3649,8 @@ class CUDAContinuousFieldPrism:
         lr: float = 0.15,
         ridge: float = 0.05,
         persist_state: bool = True,
+        coordinate_basis: Optional[Dict[str, Any]] = None,
+        view_geometry_frames: Optional[np.ndarray] = None,
     ) -> Dict[str, Any]:
         """ONE unified continuous sensory-perceptual field (zero hardcoded object names,
         zero color string thresholds, zero separate per-feature tool silos):
@@ -3674,6 +3673,31 @@ class CUDAContinuousFieldPrism:
             raise ValueError(f"Expected [T>=8, H, W, 3] frames in [0,1], got {fr_np.shape}")
         fr_np = np.clip(fr_np, 0.0, 1.0)
         T, H_in, W_in, _ = fr_np.shape
+        basis = dict(coordinate_basis or {})
+        source_w_px = float(basis.get("source_width_px") or W_in)
+        source_h_px = float(basis.get("source_height_px") or H_in)
+        if not np.isfinite(source_w_px) or source_w_px <= 0.0:
+            source_w_px = float(W_in)
+        if not np.isfinite(source_h_px) or source_h_px <= 0.0:
+            source_h_px = float(H_in)
+        source_origin = basis.get("source_origin_px") or [0.0, 0.0]
+        try:
+            source_origin_x, source_origin_y = float(source_origin[0]), float(source_origin[1])
+        except (TypeError, ValueError, IndexError):
+            source_origin_x, source_origin_y = 0.0, 0.0
+        if not np.isfinite(source_origin_x) or not np.isfinite(source_origin_y):
+            source_origin_x, source_origin_y = 0.0, 0.0
+        source_px_per_input_px_x = source_w_px / float(W_in)
+        source_px_per_input_px_y = source_h_px / float(H_in)
+        sample_interval_s = basis.get("sample_interval_s")
+        try:
+            sample_interval_s = float(sample_interval_s) if sample_interval_s is not None else None
+        except (TypeError, ValueError):
+            sample_interval_s = None
+        if sample_interval_s is not None and (not np.isfinite(sample_interval_s) or sample_interval_s <= 0.0):
+            sample_interval_s = None
+        px_dims = np.asarray([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+        time_dims = np.asarray([0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0], dtype=np.float64)
 
         # Compute physical cone opponent coordinates (L*, a*=R-G, b*=Y-B) for the whole stream
         opp = OpponentChromaticSpectrumManifold.srgb_to_opponent_rotor(fr_np)
@@ -3689,6 +3713,222 @@ class CUDAContinuousFieldPrism:
             y0 = y_v - y_v.mean()
             den = float(np.linalg.norm(x0) * np.linalg.norm(y0))
             return round(float(np.dot(x0, y0) / den), 4) if den > 1e-8 else 0.0
+
+        def _px_ratio(numerator: float, denominator: float, label: str) -> Dict[str, Any]:
+            if not np.isfinite(numerator) or not np.isfinite(denominator) or denominator == 0.0:
+                return {"status": "unresolved_zero_or_nonfinite_denominator", "label": label}
+            ratio = ScaleUnitQuantity(numerator, px_dims, "px", f"{label}_numerator").div(
+                ScaleUnitQuantity(denominator, px_dims, "px", f"{label}_denominator"),
+                label=label,
+            )
+            return {"status": "measured", "quantity": ratio.to_dict()}
+
+        def _observe_pairwise_view_geometry() -> Dict[str, Any]:
+            """Retain image-pair projective relations without calling them object identity.
+
+            A fundamental matrix is evidence about how matched image locations relate
+            across two views. Metric camera pose is emitted only when the caller supplies
+            intrinsics and explicitly asserts a static-scene interval.
+            """
+            view_result: Dict[str, Any] = {
+                "basis": "adjacent sampled-frame feature correspondences and projective geometry",
+                "view_frame_source": "original_view_geometry_frames" if view_geometry_frames is not None else "analysis_frames",
+                "camera_intrinsics_status": "not_provided",
+                "static_scene_assumption": bool(basis.get("static_scene_for_view_geometry", False)),
+                "relative_camera_pose_status": "unresolved_without_intrinsics_and_static_scene_assumption",
+                "absolute_translation_scale": "unresolved_from_monocular_video",
+                "unobserved_view_geometry": "not reconstructed by pairwise image correspondences alone",
+                "declared_camera_angle_coverage": {"status": "not_provided", "azimuth_coverage_deg": None, "elevation_range_deg": None},
+                "pairwise_relations": [],
+            }
+            camera_angles = None
+            try:
+                candidate_angles = np.asarray(basis.get("camera_azimuth_elevation_deg"), dtype=np.float64)
+                if candidate_angles.shape == (T, 2) and np.isfinite(candidate_angles).all():
+                    camera_angles = candidate_angles
+                    azimuths = np.mod(candidate_angles[:, 0], 360.0)
+                    sorted_azimuths = np.sort(azimuths)
+                    circular_gaps = np.diff(np.r_[sorted_azimuths, sorted_azimuths[0] + 360.0])
+                    az_coverage = 0.0 if T < 2 else 360.0 - float(circular_gaps.max())
+                    view_result["declared_camera_angle_coverage"] = {
+                        "status": "measured_from_supplied_camera_angle_metadata",
+                        "azimuth_coverage_deg": round(az_coverage, 6),
+                        "elevation_range_deg": [round(float(candidate_angles[:, 1].min()), 6), round(float(candidate_angles[:, 1].max()), 6)],
+                    }
+            except (TypeError, ValueError):
+                pass
+            intrinsics = basis.get("camera_intrinsics")
+            K = None
+            if intrinsics is not None:
+                try:
+                    candidate_K = np.asarray(intrinsics, dtype=np.float64)
+                    if candidate_K.shape == (3, 3) and np.isfinite(candidate_K).all() and abs(float(np.linalg.det(candidate_K))) > 1e-10:
+                        K = candidate_K
+                        view_result["camera_intrinsics_status"] = "provided_valid_3x3"
+                    else:
+                        view_result["camera_intrinsics_status"] = "provided_invalid_3x3"
+                except (TypeError, ValueError):
+                    view_result["camera_intrinsics_status"] = "provided_invalid_3x3"
+            try:
+                import cv2 as _cv_view
+                view_np = np.asarray(view_geometry_frames) if view_geometry_frames is not None else fr_np
+                if view_np.ndim != 4 or view_np.shape[0] != T or view_np.shape[-1] != 3:
+                    view_np = fr_np
+                    view_result["view_frame_source"] = "analysis_frames_invalid_original_view_frames"
+                view_h_px, view_w_px = int(view_np.shape[1]), int(view_np.shape[2])
+                view_result["view_frame_extent_px"] = [view_w_px, view_h_px]
+                orb = _cv_view.ORB_create(nfeatures=1200, scaleFactor=1.2, nlevels=6, edgeThreshold=5, fastThreshold=7)
+                matcher = _cv_view.BFMatcher(_cv_view.NORM_HAMMING, crossCheck=False)
+                gray_frames = [
+                    _cv_view.cvtColor(
+                        np.clip(frame * 255.0, 0, 255).astype(np.uint8) if np.issubdtype(view_np.dtype, np.floating) else frame.astype(np.uint8),
+                        _cv_view.COLOR_RGB2GRAY,
+                    )
+                    for frame in view_np
+                ]
+                frame_ids = list(basis.get("sampled_source_frame_indices") or range(T))
+                pair_indices = [(frame_i, frame_i + 1, "adjacent_sampled_views") for frame_i in range(T - 1)]
+                if T > 2:
+                    pair_indices.append((0, T - 1, "window_endpoint_view_return_candidate"))
+                for frame_i, frame_j, pair_kind in pair_indices:
+                    kp_a, desc_a = orb.detectAndCompute(gray_frames[frame_i], None)
+                    kp_b, desc_b = orb.detectAndCompute(gray_frames[frame_j], None)
+                    relation: Dict[str, Any] = {
+                        "pair_kind": pair_kind,
+                        "sample_transition": [frame_i, frame_j],
+                        "source_frame_indices": [
+                            int(frame_ids[frame_i]) if frame_i < len(frame_ids) else frame_i,
+                            int(frame_ids[frame_j]) if frame_j < len(frame_ids) else frame_j,
+                        ],
+                        "camera_angles_deg": (
+                            [camera_angles[frame_i].tolist(), camera_angles[frame_j].tolist()]
+                            if camera_angles is not None else None
+                        ),
+                        "relation_kind": "unresolved_insufficient_correspondences",
+                        "matched_feature_pairs": 0,
+                        "projective_inlier_pairs": 0,
+                        "fundamental_matrix": None,
+                        "inlier_correspondence_xy_normalized": [],
+                        "relative_camera_pose": None,
+                        "pose_limit": "feature correspondence alone does not distinguish camera motion from independently moving scene parts",
+                    }
+                    try:
+                        if desc_a is not None and desc_b is not None and len(kp_a) >= 8 and len(kp_b) >= 8:
+                            knn = matcher.knnMatch(desc_a, desc_b, k=2)
+                            good = [pair[0] for pair in knn if len(pair) >= 2 and pair[0].distance < 0.78 * pair[1].distance]
+                            relation["matched_feature_pairs"] = int(len(good))
+                            if len(good) >= 8:
+                                pts_a = np.float32([kp_a[m.queryIdx].pt for m in good])
+                                pts_b = np.float32([kp_b[m.trainIdx].pt for m in good])
+                                try:
+                                    F_mat, inlier_mask = _cv_view.findFundamentalMat(
+                                        pts_a, pts_b, _cv_view.FM_RANSAC, 1.0, 0.995
+                                    )
+                                except Exception as fundamental_exc:
+                                    F_mat, inlier_mask = None, None
+                                    relation["fundamental_estimation_residual"] = str(fundamental_exc)[:180]
+                                if F_mat is not None and F_mat.shape == (3, 3) and inlier_mask is not None and int(np.count_nonzero(inlier_mask)) >= 8:
+                                    keep = inlier_mask.reshape(-1).astype(bool)
+                                    inlier_indices = np.flatnonzero(keep)
+                                    relation["relation_kind"] = "projective_image_pair_relation_observed"
+                                    relation["projective_inlier_pairs"] = int(len(inlier_indices))
+                                    relation["fundamental_matrix"] = np.round(F_mat, 10).tolist()
+                                    # Keep a bounded, spatially distributed record of paired evidence;
+                                    # the matrix is estimated from all robust inliers above.
+                                    if len(inlier_indices) > 256:
+                                        pick = np.linspace(0, len(inlier_indices) - 1, 256).astype(np.int32)
+                                        inlier_indices = inlier_indices[pick]
+                                    norm_a = pts_a[inlier_indices] / np.asarray([view_w_px, view_h_px], dtype=np.float32)
+                                    norm_b = pts_b[inlier_indices] / np.asarray([view_w_px, view_h_px], dtype=np.float32)
+                                    relation["inlier_correspondence_xy_normalized"] = np.round(
+                                        np.stack([norm_a, norm_b], axis=1), 6
+                                    ).tolist()
+                                    if K is not None and view_result["static_scene_assumption"]:
+                                        try:
+                                            E_mat = K.T @ F_mat @ K
+                                            _, R_rel, t_rel, pose_mask = _cv_view.recoverPose(
+                                                E_mat, pts_a, pts_b, K, mask=inlier_mask.copy()
+                                            )
+                                            relation["relative_camera_pose"] = {
+                                                "status": "estimated_under_calibrated_static_scene_assumption",
+                                                "rotation_matrix": np.round(R_rel, 8).tolist(),
+                                                "relative_rotation_angle_deg": round(float(np.degrees(np.arccos(np.clip((np.trace(R_rel) - 1.0) * 0.5, -1.0, 1.0)))), 6),
+                                                "translation_direction_unit": np.round(t_rel.reshape(-1), 8).tolist(),
+                                                "pose_inlier_pairs": int(np.asarray(pose_mask).astype(bool).sum()),
+                                                "translation_magnitude": "unknown; monocular scale ambiguity",
+                                            }
+                                        except Exception as pose_exc:
+                                            relation["relative_camera_pose"] = {
+                                                "status": "unresolved_pose_decomposition",
+                                                "reason": str(pose_exc)[:180],
+                                            }
+                                else:
+                                    # A planar/pure-rotation image relation can remain observable
+                                    # when epipolar estimation is degenerate. Preserve it as 2D
+                                    # registration evidence; it is not a recovered 3D camera pose.
+                                    try:
+                                        H_mat, H_mask = _cv_view.findHomography(pts_a, pts_b, _cv_view.RANSAC, 1.0)
+                                    except Exception as homography_exc:
+                                        H_mat, H_mask = None, None
+                                        relation["homography_estimation_residual"] = str(homography_exc)[:180]
+                                    if H_mat is not None and H_mat.shape == (3, 3) and H_mask is not None and int(np.count_nonzero(H_mask)) >= 4:
+                                        h_keep = H_mask.reshape(-1).astype(bool)
+                                        h_indices = np.flatnonzero(h_keep)
+                                        relation["relation_kind"] = "image_plane_homography_observed"
+                                        relation["image_registration_inlier_pairs"] = int(len(h_indices))
+                                        relation["homography_matrix"] = np.round(H_mat, 10).tolist()
+                                        if len(h_indices) > 256:
+                                            pick = np.linspace(0, len(h_indices) - 1, 256).astype(np.int32)
+                                            h_indices = h_indices[pick]
+                                        h_src = pts_a[h_indices] / np.asarray([view_w_px, view_h_px], dtype=np.float32)
+                                        h_dst = pts_b[h_indices] / np.asarray([view_w_px, view_h_px], dtype=np.float32)
+                                        relation["inlier_correspondence_xy_normalized"] = np.round(
+                                            np.stack([h_src, h_dst], axis=1), 6
+                                        ).tolist()
+                                        relation["camera_pose_limit"] = "2D homography does not establish a unique 3D shape or camera orbit"
+                                    else:
+                                        relation["relation_kind"] = "unresolved_insufficient_robust_inliers"
+                                        relation["image_registration_inlier_pairs"] = int(np.count_nonzero(H_mask)) if H_mask is not None else 0
+                            else:
+                                relation["relation_kind"] = "unresolved_insufficient_correspondences"
+                    except Exception as pair_exc:
+                        relation["relation_kind"] = "unresolved_pairwise_geometry_error"
+                        relation["observation_error"] = str(pair_exc)[:180]
+                    view_result["pairwise_relations"].append(relation)
+                pose_count = sum(1 for item in view_result["pairwise_relations"] if item.get("relative_camera_pose"))
+                if pose_count:
+                    view_result["relative_camera_pose_status"] = "some_pairwise_poses_estimated_under_declared_assumptions"
+                    pose_relations = [
+                        item["relative_camera_pose"] for item in view_result["pairwise_relations"]
+                        if (item.get("relative_camera_pose") or {}).get("rotation_matrix") is not None
+                    ]
+                    composed_rotation = np.eye(3, dtype=np.float64)
+                    path_angle_sum = 0.0
+                    for pose_relation in pose_relations:
+                        relative_rotation = np.asarray(pose_relation["rotation_matrix"], dtype=np.float64)
+                        composed_rotation = relative_rotation @ composed_rotation
+                        path_angle_sum += float(pose_relation.get("relative_rotation_angle_deg") or 0.0)
+                    net_angle = float(np.degrees(np.arccos(np.clip((np.trace(composed_rotation) - 1.0) * 0.5, -1.0, 1.0))))
+                    view_result["calibrated_rotation_path"] = {
+                        "pairwise_pose_count": len(pose_relations),
+                        "cumulative_relative_rotation_angle_deg": round(path_angle_sum, 6),
+                        "net_relative_rotation_angle_deg": round(net_angle, 6),
+                        "composed_rotation_matrix": np.round(composed_rotation, 8).tolist(),
+                        "scope": "relative path evidence only; orientation convention and static-scene assumption remain attached to source pairs",
+                    }
+                view_result["status"] = "ok"
+                view_result["pose_relation_count"] = pose_count
+                view_result["projective_relation_count"] = sum(
+                    1 for item in view_result["pairwise_relations"]
+                    if item["relation_kind"] in ("projective_image_pair_relation_observed", "image_plane_homography_observed")
+                )
+                return view_result
+            except Exception as exc:
+                view_result["status"] = "view_geometry_observation_failed"
+                view_result["error"] = str(exc)[:240]
+                return view_result
+
+        camera_view_relation = _observe_pairwise_view_geometry()
 
         def _local_corr_map(a_t: "torch.Tensor", b_t: "torch.Tensor") -> np.ndarray:
             ma = F.avg_pool2d(a_t, 3, stride=1, padding=1)
@@ -3762,7 +4002,31 @@ class CUDAContinuousFieldPrism:
                 rb_map = _local_corr_map(R_m, B_m)
                 rg_map = _local_corr_map(R_m, G_m)
                 gb_map = _local_corr_map(G_m, B_m)
-                motion_mag = float(torch.sqrt(vx_s * vx_s + vy_s * vy_s).mean().item())
+                # Flow is measured in cells of this scale per sampled frame. Convert
+                # both axes through their actual source-image footprint before any
+                # cross-scale comparison; a coarse cell and a fine cell are not equal
+                # distances in the source image.
+                source_cell_px_x = source_w_px / float(ws)
+                source_cell_px_y = source_h_px / float(hs)
+                source_flow_x = vx_s * source_cell_px_x
+                source_flow_y = vy_s * source_cell_px_y
+                source_flow_mag = torch.sqrt(source_flow_x * source_flow_x + source_flow_y * source_flow_y)
+                motion_mag = float(source_flow_mag.mean().item())
+                motion_history = source_flow_mag.mean(dim=(1, 2, 3)).detach().cpu().numpy().astype(np.float64)
+                motion_x_rms_by_step = torch.sqrt(torch.mean(source_flow_x * source_flow_x, dim=(1, 2, 3)))
+                motion_y_rms_by_step = torch.sqrt(torch.mean(source_flow_y * source_flow_y, dim=(1, 2, 3)))
+                motion_xy_rms = [
+                    float(motion_x_rms_by_step.mean().item()),
+                    float(motion_y_rms_by_step.mean().item()),
+                ]
+                motion_quantity = ScaleUnitQuantity(motion_mag, px_dims, "px", f"{sk}_mean_motion_per_sample")
+                motion_speed_quantity = (
+                    motion_quantity.div(
+                        ScaleUnitQuantity(sample_interval_s, time_dims, "s", "measured_sample_interval"),
+                        label=f"{sk}_mean_motion_speed",
+                    ) if sample_interval_s is not None else None
+                )
+                motion_speed_source_px_s = motion_speed_quantity.value_si if motion_speed_quantity is not None else None
 
                 # Per-scale online predictive delta step (NO single global scalar RMSE gate!)
                 ones_s = torch.ones((T - 1, 1, hs, ws), device=self.device, dtype=s_s.dtype)
@@ -3810,25 +4074,70 @@ class CUDAContinuousFieldPrism:
 
                 fin_ok = bool(torch.isfinite(W_work).all().item())
                 all_ch_regressed = fin_ok and len(converged_chs) == 0 and len(diverged_chs) == len(ch_names)
-                if fin_ok and not all_ch_regressed:
+                weight_delta_l2 = (
+                    float(torch.linalg.norm(W_work - W_prev).item()) if fin_ok else None
+                )
+                parameter_changed = bool(torch.any(W_work != W_prev).item()) if fin_ok else False
+                if fin_ok and not all_ch_regressed and parameter_changed:
                     W_final_by_scale[sk] = W_work
                     any_scale_updated = True
+                    scale_state_action = (
+                        "updated_with_residuals_preserved"
+                        if converged_chs or diverged_chs
+                        else "parameters_changed_prediction_error_held"
+                    )
                 else:
                     W_final_by_scale[sk] = W_prev
-                    tension_held_scales.append(sk)
+                    if not fin_ok or all_ch_regressed:
+                        tension_held_scales.append(sk)
+                    scale_state_action = (
+                        "held_prior_all_channels_regressed"
+                        if all_ch_regressed
+                        else ("held_prior_nonfinite_update" if not fin_ok else "no_parameter_change")
+                    )
 
                 scale_profiles[sk] = {
                     "grid_hw": [hs, ws],
+                    "scale_coordinate_relation": {
+                        "grid_cell_to_source_pixels_xy": [round(source_cell_px_x, 6), round(source_cell_px_y, 6)],
+                        "source_pixel_to_grid_cells_xy": [
+                            round(float(ws) / source_w_px, 8), round(float(hs) / source_h_px, 8)
+                        ],
+                        "grid_cell_footprint_quantity_xy": [
+                            ScaleUnitQuantity(source_cell_px_x, px_dims, "px", f"{sk}_cell_width").to_dict(),
+                            ScaleUnitQuantity(source_cell_px_y, px_dims, "px", f"{sk}_cell_height").to_dict(),
+                        ],
+                        "grid_cell_to_normalized_surface_xy": [round(1.0 / float(ws), 8), round(1.0 / float(hs), 8)],
+                        "flow_native_unit": "scale_grid_cells_per_sample",
+                        "flow_common_unit": "source_px_per_sample",
+                        "source_origin_px": [source_origin_x, source_origin_y],
+                        "coordinate_roundtrip": "source_px_to_grid_cells_to_source_px_preserves_coordinates_within_sampling_precision",
+                        "motion_quantity": motion_quantity.to_dict(),
+                        "motion_speed_quantity": motion_speed_quantity.to_dict() if motion_speed_quantity is not None else None,
+                        "sample_interval_s": sample_interval_s,
+                        "metric_length_calibration": "unavailable_without_camera_or_known_scale_reference",
+                    },
                     "temporal_rgb_corr": t_rgb_corr,
                     "spatial_rb_mean_corr": round(float(rb_map.mean()), 4),
                     "spatial_rg_mean_corr": round(float(rg_map.mean()), 4),
                     "spatial_gb_mean_corr": round(float(gb_map.mean()), 4),
                     "spatial_rb_linked_area_pct": round(100.0 * float((rb_map >= 0.5).mean()), 2),
                     "spatial_rb_separated_area_pct": round(100.0 * float((rb_map <= -0.2).mean()), 2),
+                    "mean_motion_source_px_per_sample": round(motion_mag, 5),
                     "mean_motion_mag_px": round(motion_mag, 5),
+                    "mean_motion_xy_rms_source_px_per_sample": [round(v, 6) for v in motion_xy_rms],
+                    "motion_magnitude_history_source_px_per_sample": [round(float(v), 7) for v in motion_history],
+                    "mean_motion_speed_source_px_s": (
+                        round(motion_speed_source_px_s, 5) if motion_speed_source_px_s is not None else None
+                    ),
                     "static_by_channel": {ch_names[i]: round(float(static_ch[i]), 6) for i in range(6)},
                     "before_by_channel": {ch_names[i]: round(float(before_ch[i]), 6) for i in range(6)},
                     "after_by_channel": {ch_names[i]: round(float(after_ch[i]), 6) for i in range(6)},
+                    "prediction_error_delta_by_channel": {
+                        ch_names[i]: round(float(after_ch[i] - before_ch[i]), 8) for i in range(6)
+                    },
+                    "weight_delta_l2": round(weight_delta_l2, 10) if weight_delta_l2 is not None else None,
+                    "parameter_changed": parameter_changed,
                     "channel_states": ch_states,
                     "converged_channels": converged_chs,
                     "diverged_channels": diverged_chs,
@@ -3838,7 +4147,7 @@ class CUDAContinuousFieldPrism:
                         "channel": ch_names[pc_i],
                         "magnitude": round(peak_div_val, 6),
                     },
-                    "scale_state_action": "tension_held_prior_kept" if (not fin_ok or all_ch_regressed) else "updated_with_residuals_preserved",
+                    "scale_state_action": scale_state_action,
                 }
 
                 if sk == "S_meso":
@@ -3871,11 +4180,18 @@ class CUDAContinuousFieldPrism:
 
             # === 2. CROSS-SCALE DIVERGENCE AS 1ST-CLASS DATA (§12.4) ===
             cross_scale_divergences: List[Dict[str, Any]] = []
+            cross_scale_motion_relations: List[Dict[str, Any]] = []
             for sa, sb in (("S_macro", "S_meso"), ("S_meso", "S_micro"), ("S_macro", "S_micro")):
                 pa, pb = scale_profiles[sa], scale_profiles[sb]
                 rb_t_diff = abs(float(pa["temporal_rgb_corr"]["R_B"]) - float(pb["temporal_rgb_corr"]["R_B"]))
                 rb_s_diff = abs(float(pa["spatial_rb_mean_corr"]) - float(pb["spatial_rb_mean_corr"]))
-                mot_diff = abs(float(pa["mean_motion_mag_px"]) - float(pb["mean_motion_mag_px"]))
+                # Both values are now expressed in the same source-image pixel
+                # coordinate system, so this comparison reflects scale disagreement
+                # instead of the number of grid cells used by each level.
+                mot_diff = abs(
+                    float(pa["mean_motion_source_px_per_sample"])
+                    - float(pb["mean_motion_source_px_per_sample"])
+                )
                 if rb_t_diff >= 0.12 or rb_s_diff >= 0.12:
                     cross_scale_divergences.append({
                         "scale_pair": [sa, sb],
@@ -3889,9 +4205,45 @@ class CUDAContinuousFieldPrism:
                     cross_scale_divergences.append({
                         "scale_pair": [sa, sb],
                         "axis": "motion_magnitude",
-                        "motion_a": pa["mean_motion_mag_px"],
-                        "motion_b": pb["mean_motion_mag_px"],
+                        "motion_a": pa["mean_motion_source_px_per_sample"],
+                        "motion_b": pb["mean_motion_source_px_per_sample"],
+                        "unit": "source_px_per_sample",
                     })
+
+                cell_a = pa["scale_coordinate_relation"]["grid_cell_to_source_pixels_xy"]
+                cell_b = pb["scale_coordinate_relation"]["grid_cell_to_source_pixels_xy"]
+                rms_a = pa["mean_motion_xy_rms_source_px_per_sample"]
+                rms_b = pb["mean_motion_xy_rms_source_px_per_sample"]
+                hist_a = np.asarray(pa["motion_magnitude_history_source_px_per_sample"], dtype=np.float64)
+                hist_b = np.asarray(pb["motion_magnitude_history_source_px_per_sample"], dtype=np.float64)
+                corr_resolved = (
+                    hist_a.shape == hist_b.shape
+                    and hist_a.size > 1
+                    and float(np.std(hist_a)) > np.finfo(np.float64).eps
+                    and float(np.std(hist_b)) > np.finfo(np.float64).eps
+                )
+                cross_scale_motion_relations.append({
+                    "scale_pair": [sa, sb],
+                    "source_pixel_footprint_ratio_a_over_b_xy": [
+                        _px_ratio(float(cell_a[0]), float(cell_b[0]), f"{sa}_to_{sb}_cell_width_ratio"),
+                        _px_ratio(float(cell_a[1]), float(cell_b[1]), f"{sa}_to_{sb}_cell_height_ratio"),
+                    ],
+                    "source_motion_amplitude_ratio_a_over_b": _px_ratio(
+                        float(pa["mean_motion_source_px_per_sample"]),
+                        float(pb["mean_motion_source_px_per_sample"]),
+                        f"{sa}_to_{sb}_motion_amplitude_ratio",
+                    ),
+                    "source_motion_component_rms_ratio_a_over_b_xy": [
+                        _px_ratio(float(rms_a[0]), float(rms_b[0]), f"{sa}_to_{sb}_motion_x_ratio"),
+                        _px_ratio(float(rms_a[1]), float(rms_b[1]), f"{sa}_to_{sb}_motion_y_ratio"),
+                    ],
+                    "temporal_relation": {
+                        "basis": "same sampled frame transitions after source-pixel scale conversion",
+                        "sample_interval_s": sample_interval_s,
+                        "motion_magnitude_correlation": _safe_corr(hist_a, hist_b) if corr_resolved else None,
+                        "correlation_status": "measured" if corr_resolved else "unresolved_constant_or_unmatched_history",
+                    },
+                })
 
             # === 3. EMERGENT OBJECTS & TORN BOUNDARIES ON S_meso (+ micro cross-read!) ===
             h_g, w_g = meso_cache["hs"], meso_cache["ws"]
@@ -3924,6 +4276,8 @@ class CUDAContinuousFieldPrism:
             rgb_m_np = rgb_g.mean(dim=0).permute(1, 2, 0).detach().cpu().numpy()
             vx_m_np = vx_t.mean(dim=0)[0].detach().cpu().numpy()
             vy_m_np = vy_t.mean(dim=0)[0].detach().cpu().numpy()
+            vx_steps_np = vx_t[:, 0].detach().cpu().numpy()
+            vy_steps_np = vy_t[:, 0].detach().cpu().numpy()
 
             rb_spatial_corr_map = meso_cache["rb_map"]
             rg_spatial_corr_map = meso_cache["rg_map"]
@@ -3960,6 +4314,7 @@ class CUDAContinuousFieldPrism:
         obj_map = np.full((h_g, w_g), -1, dtype=np.int32)
         objects: List[Dict[str, Any]] = []
         obj_motion_env: List[np.ndarray] = []
+        obj_region_masks: List[np.ndarray] = []
 
         for idx_o, (_, pts) in enumerate(sorted_c):
             ys = np.array([p[0] for p in pts], dtype=np.int32)
@@ -3986,20 +4341,80 @@ class CUDAContinuousFieldPrism:
                 if sub_m.size > 0:
                     micro_rb_val = round(float(sub_m.mean()), 4)
                     micro_div_flag = bool(abs(r_rb_t - micro_rb_val) >= 0.35)
+            region_mask = np.zeros((h_g, w_g), dtype=bool)
+            region_mask[ys, xs] = True
+            obj_region_masks.append(region_mask)
+            inside_h = region_mask[:, :-1] & region_mask[:, 1:]
+            inside_v = region_mask[:-1, :] & region_mask[1:, :]
+            inside_affinity = np.concatenate([aff_h_np[inside_h], aff_v_np[inside_v]])
+            crossing_h = region_mask[:, :-1] ^ region_mask[:, 1:]
+            crossing_v = region_mask[:-1, :] ^ region_mask[1:, :]
+            crossing_affinity = np.concatenate([aff_h_np[crossing_h], aff_v_np[crossing_v]])
+            temporal_segments = []
+            for transition_ids in np.array_split(np.arange(T - 1), min(3, T - 1)):
+                if transition_ids.size == 0:
+                    continue
+                segment_flow_x = float(vx_steps_np[transition_ids][:, ys, xs].mean()) * source_w_px / float(w_g)
+                segment_flow_y = float(vy_steps_np[transition_ids][:, ys, xs].mean()) * source_h_px / float(h_g)
+                segment_rgb_delta = o_dRGB[transition_ids].mean(axis=0)
+                temporal_segments.append({
+                    "transition_indices_in_sample": [int(transition_ids[0]), int(transition_ids[-1])],
+                    "mean_flow_source_px_per_sample_xy": [round(segment_flow_x, 6), round(segment_flow_y, 6)],
+                    "mean_rgb_change_by_channel": [round(float(v), 7) for v in segment_rgb_delta],
+                    "mean_chromatic_change_magnitude": round(float(np.linalg.norm(segment_rgb_delta)), 7),
+                })
             objects.append({
                 "obj_id": f"R{idx_o:02d}",
                 "cells": len(pts),
                 "area_pct": round(100.0 * len(pts) / float(h_g * w_g), 2),
                 "bbox_uv": bb,
+                "bbox_source_px": [
+                    round(source_origin_x + bb[0] * source_w_px, 3),
+                    round(source_origin_y + bb[1] * source_h_px, 3),
+                    round(source_origin_x + bb[2] * source_w_px, 3),
+                    round(source_origin_y + bb[3] * source_h_px, 3),
+                ],
+                "area_source_px2": round(float(len(pts) / float(h_g * w_g)) * source_w_px * source_h_px, 3),
+                "projection_support_xy_source_px": np.round(np.stack([
+                    source_origin_x + (xs.astype(np.float64) + 0.5) * source_w_px / float(w_g),
+                    source_origin_y + (ys.astype(np.float64) + 0.5) * source_h_px / float(h_g),
+                ], axis=1), 3).tolist(),
                 "centroid_uv": [round(float(xs.mean() + 0.5) / w_g, 3), round(float(ys.mean() + 0.5) / h_g, 3)],
                 "mean_rgb": [round(float(v), 4) for v in rgb_m_np[ys, xs].mean(axis=0)],
                 "mean_lab": [round(float(v), 4) for v in lab_m_np[ys, xs].mean(axis=0)],
                 "mean_flow_xy": [round(float(vx_m_np[ys, xs].mean()), 4), round(float(vy_m_np[ys, xs].mean()), 4)],
+                "mean_flow_xy_unit": "S_meso_grid_cells_per_sample",
+                "mean_flow_source_px_per_sample": [
+                    round(float(vx_m_np[ys, xs].mean()) * source_w_px / float(w_g), 5),
+                    round(float(vy_m_np[ys, xs].mean()) * source_h_px / float(h_g), 5),
+                ],
+                "mean_flow_source_px_per_second": (
+                    [
+                        round(float(vx_m_np[ys, xs].mean()) * source_w_px / float(w_g) / sample_interval_s, 5),
+                        round(float(vy_m_np[ys, xs].mean()) * source_h_px / float(h_g) / sample_interval_s, 5),
+                    ] if sample_interval_s is not None else None
+                ),
                 "temporal_change_energy": round(float(o_dmag.mean()), 5),
                 "temporal_rgb_corr": {"R_B": r_rb_t, "R_G": r_rg_t, "G_B": r_gb_t},
                 "rb_temporal_regime": rb_regime,
                 "micro_spatial_rb_corr": micro_rb_val,
                 "meso_vs_micro_rb_diverged": micro_div_flag,
+                "observed_region_structure": {
+                    "region_basis": "S_meso adjacent cells connected by measured appearance-and-motion affinity",
+                    "affinity_reference_median": round(float(aff_thr), 7),
+                    "internal_neighbor_links": int(inside_affinity.size),
+                    "internal_affinity_range": (
+                        [round(float(inside_affinity.min()), 7), round(float(inside_affinity.max()), 7)]
+                        if inside_affinity.size else None
+                    ),
+                    "crossing_neighbor_links": int(crossing_affinity.size),
+                    "crossing_affinity_range": (
+                        [round(float(crossing_affinity.min()), 7), round(float(crossing_affinity.max()), 7)]
+                        if crossing_affinity.size else None
+                    ),
+                    "temporal_segments": temporal_segments,
+                    "semantic_identity": "unresolved_from_visual_region_evidence",
+                },
             })
             obj_motion_env.append(o_dmag)
 
@@ -4027,6 +4442,144 @@ class CUDAContinuousFieldPrism:
                 "delta_rgb": [round(d_r, 4), round(d_g, 4), round(d_b, 4)],
                 "temporal_motion_corr": t_corr_oi_oj,
             })
+
+        # A region is a provisional structural hypothesis, not a semantic object label.
+        # Keep its observed composition, temporal changes, neighboring relations, and
+        # missing causal tests together so later re-observation can revise the same claim.
+        object_structure_hypotheses: List[Dict[str, Any]] = []
+        camera_K_for_rays = None
+        try:
+            raw_K = np.asarray(basis.get("camera_intrinsics"), dtype=np.float64)
+            if raw_K.shape == (3, 3) and np.isfinite(raw_K).all() and abs(float(np.linalg.det(raw_K))) > 1e-10:
+                camera_K_for_rays = raw_K
+        except (TypeError, ValueError):
+            camera_K_for_rays = None
+        for obj_index, obj in enumerate(objects):
+            adjacent_relations = [
+                {
+                    "other_region_id": (bd["pair"][1] if bd["pair"][0] == obj["obj_id"] else bd["pair"][0]),
+                    "observed_boundary": bd["boundary_kind"],
+                    "channel_difference_rgb": bd["delta_rgb"] if bd["pair"][0] == obj["obj_id"] else [-v for v in bd["delta_rgb"]],
+                    "motion_change_correlation": bd["temporal_motion_corr"],
+                }
+                for bd in boundaries if obj["obj_id"] in bd["pair"]
+            ]
+            region_structure = obj["observed_region_structure"]
+            projection_pixels = np.asarray(obj["projection_support_xy_source_px"], dtype=np.float64)
+            bearing_rays = None
+            if camera_K_for_rays is not None and projection_pixels.size:
+                homogeneous_pixels = np.concatenate([projection_pixels, np.ones((len(projection_pixels), 1), dtype=np.float64)], axis=1)
+                bearing_rays = (np.linalg.inv(camera_K_for_rays) @ homogeneous_pixels.T).T
+                bearing_rays /= np.maximum(np.linalg.norm(bearing_rays, axis=1, keepdims=True), 1e-12)
+            region_pair_relations = []
+            region_mask = obj_region_masks[obj_index]
+            for pair_relation in camera_view_relation.get("pairwise_relations") or []:
+                paired_uv = pair_relation.get("inlier_correspondence_xy_normalized") or []
+                if not paired_uv:
+                    continue
+                paired = np.asarray(paired_uv, dtype=np.float64)
+                source_uv = paired[:, 0, :]
+                cell_x = np.clip((source_uv[:, 0] * w_g).astype(np.int32), 0, w_g - 1)
+                cell_y = np.clip((source_uv[:, 1] * h_g).astype(np.int32), 0, h_g - 1)
+                inside = region_mask[cell_y, cell_x]
+                if bool(inside.any()):
+                    region_pair_relations.append({
+                        "source_frame_indices": pair_relation.get("source_frame_indices"),
+                        "relation_kind": pair_relation.get("relation_kind"),
+                        "source_points_inside_region": int(inside.sum()),
+                        "paired_source_target_xy_normalized": np.round(paired[inside], 6).tolist(),
+                        "camera_pose_status": (pair_relation.get("relative_camera_pose") or {}).get("status", "unresolved"),
+                    })
+            supports = [
+                {
+                    "observation": "spatial-temporal neighbor links formed this region",
+                    "evidence": {
+                        "link_count": region_structure["internal_neighbor_links"],
+                        "affinity_range": region_structure["internal_affinity_range"],
+                        "formation_reference": region_structure["affinity_reference_median"],
+                    },
+                },
+                {
+                    "observation": "appearance and motion were observed over multiple temporal segments",
+                    "evidence": region_structure["temporal_segments"],
+                },
+            ]
+            if obj.get("micro_spatial_rb_corr") is not None:
+                supports.append({
+                    "observation": "a finer spatial scale was measured over the same normalized region extent",
+                    "evidence": {
+                        "micro_spatial_rb_corr": obj["micro_spatial_rb_corr"],
+                        "meso_vs_micro_rb_diverged": obj["meso_vs_micro_rb_diverged"],
+                    },
+                })
+            hypothesis = {
+                "region_id": obj["obj_id"],
+                "claim_scope": "coherent visual region within this sampled clip and view",
+                "semantic_identity": "unresolved",
+                "structural_definition_basis": {
+                    "composition": {
+                        "source_bbox_px": obj["bbox_source_px"],
+                        "area_source_px2": obj["area_source_px2"],
+                        "mean_rgb": obj["mean_rgb"],
+                        "mean_lab": obj["mean_lab"],
+                    },
+                    "change": {
+                        "flow_source_px_per_sample_xy": obj["mean_flow_source_px_per_sample"],
+                        "temporal_rgb_relation": obj["temporal_rgb_corr"],
+                        "temporal_segments": region_structure["temporal_segments"],
+                    },
+                    "scale_relation": {
+                        "meso_grid_hw": scale_profiles["S_meso"]["grid_hw"],
+                        "micro_cross_read": obj.get("micro_spatial_rb_corr"),
+                        "scale_divergence_observed": obj.get("meso_vs_micro_rb_diverged"),
+                    },
+                    "environment": {
+                        "source_extent_px": [source_w_px, source_h_px],
+                        "sample_interval_s": sample_interval_s,
+                        "source_origin_px": [source_origin_x, source_origin_y],
+                        "camera_calibration": camera_view_relation.get("camera_intrinsics_status"),
+                        "viewpoint_relation_status": camera_view_relation.get("status"),
+                        "projective_pair_count": camera_view_relation.get("projective_relation_count", 0),
+                        "relative_camera_pose_status": camera_view_relation.get("relative_camera_pose_status"),
+                        "viewpoint_variation": "pairwise image relations are retained; camera pose is unresolved unless calibrated static-scene conditions are supplied",
+                    },
+                    "relations_to_neighbor_regions": adjacent_relations,
+                    "view_projection": {
+                        "observed_pixel_support_xy_source_px": obj["projection_support_xy_source_px"],
+                        "camera_intrinsics_status": "provided" if camera_K_for_rays is not None else "unresolved",
+                        "bearing_directions_camera_frame": np.round(bearing_rays, 8).tolist() if bearing_rays is not None else None,
+                        "depth_along_bearing_rays": "unresolved_from_this_view",
+                        "paired_view_relations_touching_region": region_pair_relations,
+                        "back_surface_status": "unobserved; candidate surfaces must remain conditional until other views or explicit shape priors constrain them",
+                    },
+                },
+                "supporting_observations": supports,
+                "contrary_evidence": {
+                    "observations": [],
+                    "status": "not_exhaustively_assessed; the listed observations do not test all competing explanations",
+                },
+                "unresolved_questions": [
+                    {
+                        "question": "Does the region remain one entity across viewpoint change, occlusion, or contact?",
+                        "status": "not_observed",
+                    },
+                    {
+                        "question": "Do the visual subregions correspond to physical parts or only image-space co-variation?",
+                        "status": "unresolved_without_part, depth, and interaction evidence",
+                    },
+                    {
+                        "question": "Does the persistent region identifier establish semantic object identity?",
+                        "status": "no; identifier tracks a candidate region correspondence only",
+                    },
+                ],
+                "next_discriminating_observation": {
+                    "available_now": "native-resolution crop re-observation can test whether coarse region structure separates at finer scale",
+                    "still_required": ["changed viewpoint", "occlusion and reappearance", "object-environment contact or controlled perturbation"],
+                },
+                "revision_policy": "retain prior evidence and append the new observation with its source, scale, and unresolved differences",
+            }
+            obj["structural_hypothesis"] = hypothesis
+            object_structure_hypotheses.append(hypothesis)
 
         # === 5. CROSS-MODAL AUDIO BAND <-> EMERGENT OBJECT CO-VARIATION BINDING ===
         audio_bindings: List[Dict[str, Any]] = []
@@ -4131,17 +4684,61 @@ class CUDAContinuousFieldPrism:
             if best_spr is not None:
                 discovered_protocols.append(best_spr)
 
+        # Keep temporal protocol relations tied to the measured sample interval.
+        # A lag in frame steps is not a duration until the source cadence is known.
+        for protocol in discovered_protocols:
+            lag_steps = protocol.get("optimal_lag_steps")
+            time_relation: Dict[str, Any] = {
+                "native_interval_unit": "sample_step",
+                "seconds_per_sample_step": sample_interval_s,
+                "conversion_process": "lag_sample_steps * measured_sample_interval_s",
+                "duration_status": "measured" if sample_interval_s is not None else "unresolved_sample_interval",
+            }
+            if sample_interval_s is not None and lag_steps is not None:
+                try:
+                    lag_s = float(lag_steps) * sample_interval_s
+                    if np.isfinite(lag_s):
+                        time_relation["lag_seconds"] = round(lag_s, 8)
+                        time_relation["lag_milliseconds"] = round(lag_s * 1000.0, 5)
+                except (TypeError, ValueError):
+                    time_relation["duration_status"] = "invalid_lag_measurement"
+            protocol["time_scale_relation"] = time_relation
+
         return {
             "status": "ok",
             "device": self.device,
             "frames_processed": int(T),
             "grid_hw": [h_g, w_g],
+                "coordinate_basis": {
+                    "source_image_extent_px": [source_w_px, source_h_px],
+                    "source_image_extent_quantity_xy": [
+                        ScaleUnitQuantity(source_w_px, px_dims, "px", "source_image_width").to_dict(),
+                        ScaleUnitQuantity(source_h_px, px_dims, "px", "source_image_height").to_dict(),
+                    ],
+                    "source_origin_px": [source_origin_x, source_origin_y],
+                    "analysis_image_extent_px": [int(W_in), int(H_in)],
+                    "source_px_per_analysis_px_xy": [source_px_per_input_px_x, source_px_per_input_px_y],
+                    "sample_interval_s": sample_interval_s,
+                    "sample_interval_quantity": (
+                        ScaleUnitQuantity(sample_interval_s, time_dims, "s", "measured_sample_interval").to_dict()
+                        if sample_interval_s is not None else None
+                    ),
+                    "source_frame_rate_hz": basis.get("source_frame_rate_hz"),
+                    "sampled_frame_step": basis.get("sampled_frame_step"),
+                    "sampled_source_frame_indices": list(basis.get("sampled_source_frame_indices") or []),
+                    "spatial_unit": "source_px",
+                    "time_unit": "s" if sample_interval_s is not None else "unknown",
+                    "metric_length_calibration": "unavailable_without_camera_or_known_scale_reference",
+                },
             "scales_observed": [sk for sk, _, _ in scales_spec],
             "scale_profiles": scale_profiles,
             "cross_scale_divergences": cross_scale_divergences,
+            "cross_scale_motion_relations": cross_scale_motion_relations,
+            "camera_view_relation": camera_view_relation,
             "affinity_median_threshold": round(aff_thr, 4),
             "emergent_objects_count": len(objects),
             "emergent_objects": objects,
+            "object_structure_hypotheses": object_structure_hypotheses,
             "adjacent_boundaries": boundaries,
             "discovered_protocols": discovered_protocols,
             "chromatic_field_coupling": {

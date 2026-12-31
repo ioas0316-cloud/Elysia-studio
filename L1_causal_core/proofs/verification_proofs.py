@@ -2130,11 +2130,10 @@ def run_scale_world_object_and_map_proof() -> Dict[str, Any]:
 
 def run_6dof_3dgs_and_temporal_scale_rotor_proof() -> Dict[str, Any]:
     """
-    Verifies BOTH:
-      1. Multi-View 6-DoF 3DGS City Block on GTX 1060 CUDA (`0° Front`, `90° Side`,
-         `180° Back Side — zero empty void!`, `45° Aerial`), saving 768x192 visual PNG.
-      2. Adaptive Temporal Scale-Rotor (`0Hz Fold` static skyline + `240Hz Re-expand`
-         impact ROI -> >70% GPU compute savings vs fixed 60 FPS with 4x finer impact precision!).
+    Legacy visualization of a cuboid image-plate proxy and a temporal update estimate.
+    The rendered angle strip checks that the proxy renderer emits images; it does not
+    verify scene reconstruction, hidden geometry, camera pose, collision precision, or
+    measured GPU savings. The input plates are assigned to faces by code.
     """
     from PIL import Image
 

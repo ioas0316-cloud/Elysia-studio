@@ -129,6 +129,7 @@ class CausalTransitionRotor:
     joy: float = 0.0
     boredom: float = 0.0
     frustration: float = 0.0
+    motor_causal_trace: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -150,6 +151,7 @@ class CausalTransitionRotor:
             joy=float(raw.get("joy", 0.0)),
             boredom=float(raw.get("boredom", 0.0)),
             frustration=float(raw.get("frustration", 0.0)),
+            motor_causal_trace=dict(raw.get("motor_causal_trace") or {}),
         )
 
 
@@ -376,6 +378,7 @@ class ScaleRotorEmbodiedMind:
         self.last_audio: Optional[Dict[str, Any]] = None
         self.last_body_pose: Optional[Dict[str, Any]] = None
         self.last_external_world: Optional[Dict[str, Any]] = None
+        self.last_screen_scale_structure: Dict[str, Any] = {}
         self._protocol_fabric: Any = None
         self._vertical_spine: Any = None
         self._seen_github_repos: set[str] = set()
@@ -711,6 +714,39 @@ class ScaleRotorEmbodiedMind:
         spatial_seq = frame_snap.frame_small.reshape(8, 3, 16, 2, 3).mean(axis=(1, 3)).reshape(8, 48)
         temp_seq = np.stack(self._recent_visual_vecs, axis=0)
         return np.vstack([temp_seq, spatial_seq]).astype(np.float64)
+
+    @staticmethod
+    def _screen_scale_structure(frame_snap: ScreenFrameSnapshot) -> Dict[str, Any]:
+        """Expose the preserved screen-space relation across native, detail, and time layers."""
+        layers = tuple(getattr(frame_snap, "scale_layers", ()) or ())
+        if not layers:
+            return {
+                "status": "native_scale_field_unavailable",
+                "source_extent_px": list(frame_snap.screen_size),
+                "claim_boundary": "legacy compact observation only; no native scale field is claimed",
+            }
+        return {
+            "status": "native_spatiotemporal_scale_field_observed",
+            "source_extent_px": list(layers[0].display_extent_px),
+            "captured_at_monotonic": float(getattr(frame_snap, "captured_at_monotonic", 0.0)),
+            "scale_layers": [
+                {
+                    "level": layer.level,
+                    "surface_extent_px": list(layer.resolution_px),
+                    "native_pixel_span_xy": list(layer.scale_xy),
+                    "detail_residual_retained": layer.detail_residual_rgb is not None,
+                    "temporal_residual_observed": layer.temporal_residual_rgb is not None,
+                }
+                for layer in layers
+            ],
+            "native_attention_surface_extent_px": (
+                list(frame_snap.attention_surface.shape[::-1])
+                if getattr(frame_snap, "attention_surface", None) is not None
+                else None
+            ),
+            "reconstruction_max_error_u8": getattr(frame_snap, "scale_reconstruction_max_error", None),
+            "claim_boundary": "native RGB surfaces and cross-scale detail/time residual arrays remain in the live ScreenFrameSnapshot; this trace exposes their boundaries without replacing those arrays with the 48-D legacy stream",
+        }
 
     def _to_small_visual_vec(self, raw_arr: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         arr = np.asarray(raw_arr)
@@ -1200,10 +1236,13 @@ class ScaleRotorEmbodiedMind:
         after_frame_provider: Optional[Callable[[], np.ndarray]] = None,
         foreground_window: str = "",
         audio_snap: Optional[AudioSnapshot] = None,
+        motor_intent: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         t0 = time.perf_counter()
         self.last_salient_xy = frame_snap.salient_xy_norm
         self.last_gaze_xy = getattr(frame_snap, "gaze_xy_norm", frame_snap.salient_xy_norm)
+        screen_scale_structure = self._screen_scale_structure(frame_snap)
+        self.last_screen_scale_structure = screen_scale_structure
         self.last_fovea = {
             "gaze_xy_norm": list(self.last_gaze_xy),
             "gaze_shift": float(getattr(frame_snap, "gaze_shift", 0.0)),
@@ -1295,7 +1334,11 @@ class ScaleRotorEmbodiedMind:
         self._last_active_obj_ids = [o.node_id for o in pre_objs]
 
         if agency_mode == AgencyMode.IDLE_FREE_ROAM and float(user_idle_s) >= float(idle_threshold_s):
-            candidate_actions = list(ALL_EMBODIED_ACTIONS)
+            candidate_actions = [a for a in ALL_EMBODIED_ACTIONS if a != "move_pointer"]
+            if motor_intent and motor_intent.get("target_xy_norm") is not None:
+                # A caller-supplied purpose opens this motor degree of freedom;
+                # this does not claim the goal was autonomously invented.
+                candidate_actions.append("move_pointer")
         else:
             candidate_actions = ["observe_attend", "speak_recombine"]
 
@@ -1317,6 +1360,13 @@ class ScaleRotorEmbodiedMind:
             "query": query,
             "text": query,
         }
+        if best_action == "move_pointer" and motor_intent:
+            payload.update({
+                "purpose_ref": str(motor_intent.get("purpose_ref", "")),
+                "target_xy_norm": list(motor_intent["target_xy_norm"]),
+                "waypoints_xy_norm": [list(p) for p in motor_intent.get("waypoints_xy_norm", [motor_intent["target_xy_norm"]])],
+                "duration_s": float(motor_intent.get("duration_s", 0.25)),
+            })
         if best_action == "speak_recombine":
             utt, _rmeta = self.recombine_utterance(seed_text="", obs=obs)
             payload["utterance"] = utt
@@ -1378,6 +1428,16 @@ class ScaleRotorEmbodiedMind:
             joy=round(feeling.joy, 4),
             boredom=round(feeling.boredom, 4),
             frustration=round(feeling.frustration, 4),
+            motor_causal_trace={
+                "intent_supplied": bool(motor_intent),
+                "purpose_ref": str((motor_intent or {}).get("purpose_ref", "")),
+                "intended_target_xy_norm": list((motor_intent or {}).get("target_xy_norm", ())),
+                "execution_observation": exec_res if best_action == "move_pointer" else {},
+                "failure_boundary": (
+                    exec_res.get("failure_boundary")
+                    or (exec_res.get("reason") if not exec_res.get("executed") else "not_a_pointer_transition")
+                ),
+            },
         )
         tr_idx = self.transition_memory.add_transition(tr)
         if best_action == "speak_recombine":
@@ -1480,6 +1540,7 @@ class ScaleRotorEmbodiedMind:
             "execution": exec_res,
             "chromatic": {"red": round(flux_red, 3), "blue": round(order_blue, 3), "yellow": round(entropy_yellow, 3)},
             "salient_xy_norm": list(frame_snap.salient_xy_norm),
+            "screen_scale_structure": screen_scale_structure,
             "eye_fovea": dict(self.last_fovea),
             "audio_ear": dict(self.last_audio) if self.last_audio is not None else None,
             "body_reality": dict(body_reality),

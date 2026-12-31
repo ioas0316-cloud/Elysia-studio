@@ -1,8 +1,9 @@
 """
 Concept-as-Rotor Algebra on CausalField (개념을 개념으로 대조·정의·분별·분리·통합하는 스케일 로터).
 
-Strict Non-Reductionist Closure:
-  - ZERO scalar similarity scores (`0.7893`, `cosine`, `L2 norm` are NOT used as discernment!).
+Structural Discernment Contract:
+  - Macro phase values may route storage into memory shells; they are not evidence for concept identity.
+  - Discernment uses exact components, perspectives, causal transitions, and transforms, and preserves ambiguity.
   - Every concept is a structured `ConceptRotor` defined purely by:
       * `components`   : role -> constituent ConceptRotor ID (구성요소 구조)
       * `perspectives` : axis -> perspective ConceptRotor ID (관점·스케일 축)
@@ -169,6 +170,10 @@ class ConceptRotorField:
         self._macro_counts = np.zeros((self.macro_shells,), dtype=np.int32)
         self._macro_members: List[List[str]] = [[] for _ in range(self.macro_shells)]
         self._concept_rotors: Dict[str, np.ndarray] = {}
+        # Exact native-structure index for discernment. Macro phase vectors may still
+        # support storage folding, but they are not evidence for concept identity.
+        self._structural_feature_index: Dict[Tuple[str, ...], set[str]] = {}
+        self._concept_structural_features: Dict[str, set[Tuple[str, ...]]] = {}
         self._batch_mode: bool = False
         self._dirty_ids: List[str] = []
         self._vmem: Optional["HypersphereRubikVMem"] = None
@@ -204,6 +209,7 @@ class ConceptRotorField:
 
     def _fold_into_macro_rotor(self, c: ConceptRotor) -> None:
         """Folds concept `c` into its resonating S4 Macro-Rotor shell & updates incremental causal adjacency."""
+        self._index_structural_features(c)
         for ca, op, ef in c.causal_links:
             edges = self._causal_adj.setdefault(ca, [])
             edge = (ca, op, ef)
@@ -237,6 +243,36 @@ class ConceptRotorField:
         self._macro_counts[shell_idx] = cnt + 1
         if c.concept_id not in self._macro_members[shell_idx]:
             self._macro_members[shell_idx].append(c.concept_id)
+
+    def _structural_features(self, concept: ConceptRotor) -> set[Tuple[str, ...]]:
+        """Return exact observed relations from a concept's native structure."""
+        features: set[Tuple[str, ...]] = set()
+        for role, value in concept.components.items():
+            features.add(("component_role_value", str(role), str(value)))
+            features.add(("component_value", str(value)))
+        for axis, value in concept.perspectives.items():
+            features.add(("perspective_axis_value", str(axis), str(value)))
+            features.add(("perspective_value", str(value)))
+        for cause, transform, effect in concept.causal_links:
+            features.add(("causal_transition", str(cause), str(transform), str(effect)))
+        for operator, target in concept.transforms.items():
+            features.add(("transform_application", str(operator), str(target)))
+        for locus, coordinates in concept.scale_loci.items():
+            features.add(("native_scale_locus", str(locus), json.dumps(coordinates, ensure_ascii=False, sort_keys=True, default=str)))
+        return features
+
+    def _index_structural_features(self, concept: ConceptRotor) -> None:
+        previous = self._concept_structural_features.get(concept.concept_id, set())
+        for feature in previous:
+            members = self._structural_feature_index.get(feature)
+            if members is not None:
+                members.discard(concept.concept_id)
+                if not members:
+                    self._structural_feature_index.pop(feature, None)
+        current = self._structural_features(concept)
+        self._concept_structural_features[concept.concept_id] = current
+        for feature in current:
+            self._structural_feature_index.setdefault(feature, set()).add(concept.concept_id)
 
     def _init_db(self) -> None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -710,7 +746,11 @@ class ConceptRotorField:
         if not self.db_path.exists():
             return
         with closing(sqlite3.connect(str(self.db_path))) as conn:
-            for cid, _, _, payload_json, _ in conn.execute("SELECT * FROM concept_rotors"):
+            # The shared canonical DB carries additional protocol columns; select the
+            # ConceptRotor contract explicitly instead of depending on table width/order.
+            for cid, _, _, payload_json, _ in conn.execute(
+                "SELECT concept_id, scale, kind, payload_json, updated_at FROM concept_rotors"
+            ):
                 c = ConceptRotor.from_dict(json.loads(payload_json))
                 self.concepts[cid] = c
                 self._fold_into_macro_rotor(c)
@@ -777,6 +817,8 @@ class ConceptRotorField:
         return len(rows)
 
     def _persist(self, concept: ConceptRotor) -> None:
+        # Every committed concept revision refreshes its exact structural retrieval path.
+        self._index_structural_features(concept)
         if self._batch_mode:
             self._dirty_ids.append(concept.concept_id)
             return
@@ -988,13 +1030,57 @@ class ConceptRotorField:
 
         shared_causals = [t for t in a.causal_links if t in b.causal_links]
 
+        shared_transforms: Dict[str, str] = {}
+        shifted_transforms: Dict[str, Dict[str, str]] = {}
+        only_transforms_a: Dict[str, str] = {}
+        only_transforms_b: Dict[str, str] = {}
+        for operator, target_a in a.transforms.items():
+            if operator in b.transforms:
+                target_b = b.transforms[operator]
+                if target_a == target_b:
+                    shared_transforms[operator] = target_a
+                else:
+                    shifted_transforms[operator] = {"from": target_a, "to": target_b}
+            else:
+                only_transforms_a[operator] = target_a
+        for operator, target_b in b.transforms.items():
+            if operator not in a.transforms:
+                only_transforms_b[operator] = target_b
+
+        shared_scale_loci: Dict[str, Any] = {}
+        shifted_scale_loci: Dict[str, Dict[str, Any]] = {}
+        only_scale_loci_a: Dict[str, Any] = {}
+        only_scale_loci_b: Dict[str, Any] = {}
+        for locus, value_a in a.scale_loci.items():
+            if locus in b.scale_loci:
+                value_b = b.scale_loci[locus]
+                same_native_locus = json.dumps(value_a, ensure_ascii=False, sort_keys=True, default=str) == json.dumps(value_b, ensure_ascii=False, sort_keys=True, default=str)
+                if same_native_locus:
+                    shared_scale_loci[locus] = value_a
+                else:
+                    shifted_scale_loci[locus] = {"from": value_a, "to": value_b}
+            else:
+                only_scale_loci_a[locus] = value_a
+        for locus, value_b in b.scale_loci.items():
+            if locus not in a.scale_loci:
+                only_scale_loci_b[locus] = value_b
+
         # Multi-hop causal chain discovery between A and B!
         causal_chain = self.find_causal_path(id_a, id_b)
+        causal_path_direction = "forward_registered_path" if causal_chain else "unobserved"
         if not causal_chain:
             rev_chain = self.find_causal_path(id_b, id_a)
             if rev_chain:
                 causal_chain = [(eff, f"역({op})", cause) for (cause, op, eff) in reversed(rev_chain)]
-        diff_causals = causal_chain if causal_chain else [(id_a, f"차이_전환({id_a}_to_{id_b})", id_b)]
+                causal_path_direction = "reverse_registered_path"
+        # A missing path stays missing; comparison itself does not create causal evidence.
+        diff_causals = causal_chain
+        causal_path_evidence = {
+            "registered_path_found": bool(causal_chain),
+            "search_direction": causal_path_direction,
+            "registered_path": [list(edge) for edge in causal_chain],
+            "interpretation": "registered_graph_path_only" if causal_chain else "no_registered_path_found",
+        }
 
         shared_id = f"공통({id_a}∩{id_b})"
         diff_id = f"차이({id_a}→{id_b})"
@@ -1006,6 +1092,18 @@ class ConceptRotorField:
             diff_components[f"분리_A고유_{k}"] = v
         for k, v in only_in_b.items():
             diff_components[f"분리_B고유_{k}"] = v
+        for k, v in shifted_transforms.items():
+            diff_components[f"변화_변환_{k}"] = json.dumps(v, ensure_ascii=False, sort_keys=True)
+        for k, v in only_transforms_a.items():
+            diff_components[f"분리_A고유_변환_{k}"] = str(v)
+        for k, v in only_transforms_b.items():
+            diff_components[f"분리_B고유_변환_{k}"] = str(v)
+        for k, v in shifted_scale_loci.items():
+            diff_components[f"변화_고유스케일_{k}"] = json.dumps(v, ensure_ascii=False, sort_keys=True)
+        for k, v in only_scale_loci_a.items():
+            diff_components[f"분리_A고유_고유스케일_{k}"] = json.dumps(v, ensure_ascii=False, sort_keys=True)
+        for k, v in only_scale_loci_b.items():
+            diff_components[f"분리_B고유_고유스케일_{k}"] = json.dumps(v, ensure_ascii=False, sort_keys=True)
         if causal_chain and len(causal_chain) >= 2:
             intermediates = [edge[2] for edge in causal_chain[:-1]]
             diff_components["다단계_인과_매개"] = " -> ".join(intermediates)
@@ -1017,6 +1115,8 @@ class ConceptRotorField:
                 components=shared_components,
                 perspectives=shared_perspectives,
                 causal_links=shared_causals,
+                transforms=shared_transforms,
+                scale_loci=shared_scale_loci,
                 derived_from=[id_a, id_b],
                 scale=max(a.scale, b.scale) + 1,
             )
@@ -1029,6 +1129,8 @@ class ConceptRotorField:
                 transforms={id_a: id_b},
                 derived_from=[id_a, id_b],
                 scale=max(a.scale, b.scale) + 1,
+                evidence={"causal_path": causal_path_evidence},
+                scale_loci={"contrast_difference": {"transforms": shifted_transforms, "scale_loci": shifted_scale_loci}},
             )
         else:
             shared_c = ConceptRotor(
@@ -1038,6 +1140,8 @@ class ConceptRotorField:
                 components=shared_components,
                 perspectives=shared_perspectives,
                 causal_links=shared_causals,
+                transforms=shared_transforms,
+                scale_loci=shared_scale_loci,
                 derived_from=[id_a, id_b],
             )
             diff_c = ConceptRotor(
@@ -1049,14 +1153,17 @@ class ConceptRotorField:
                 causal_links=diff_causals,
                 transforms={id_a: id_b},
                 derived_from=[id_a, id_b],
+                evidence={"causal_path": causal_path_evidence},
+                scale_loci={"contrast_difference": {"transforms": shifted_transforms, "scale_loci": shifted_scale_loci}},
             )
 
         return {
             "compared": [id_a, id_b],
             "shared_concept": shared_c.to_dict(),
             "difference_concept": diff_c.to_dict(),
-            "shared_roles_count": len(shared_components) + len(shared_perspectives) + len(shared_causals),
-            "divergent_roles_count": len(diff_components) + len(shifted_perspectives),
+            "causal_path_evidence": causal_path_evidence,
+            "shared_roles_count": len(shared_components) + len(shared_perspectives) + len(shared_causals) + len(shared_transforms) + len(shared_scale_loci),
+            "divergent_roles_count": len(diff_components) + len(shifted_perspectives) + len(shifted_transforms) + len(shifted_scale_loci),
         }
 
     # -------------------------------------------------------------------------
@@ -1162,68 +1269,108 @@ class ConceptRotorField:
         )
 
     # -------------------------------------------------------------------------
-    # 6. 개념으로 판단·분별 (S4 Macro-Rotor Fold -> Re-expand ONLY resonating shells!)
+    # 6. 개념으로 판단·분별 (native structural relations; ambiguity remains visible)
     # -------------------------------------------------------------------------
     def discern(self, unknown: ConceptRotor, top_shells: int = 2, max_candidates: int = 16) -> Dict[str, Any]:
+        """Compare native structures and keep incomparable candidates unresolved.
+
+        `top_shells` remains accepted for caller compatibility. The phase-vector shell
+        shortlist is intentionally not used as evidence for semantic identity.
         """
-        Scale-Rotor Hierarchical Discernment:
-          1. Resonate `unknown` against S4 Macro-Rotors (`[64, D] @ [D]`) — keeps >95% of universe FOLDED!
-          2. Re-expand ONLY the top resonating S4 macro shells and select top-k structural candidates.
-          3. Run exact Concept-on-Concept structural `contrast()` ONLY on those unfolded candidates!
-        """
-        active_shells = np.where(self._macro_counts > 0)[0]
-        if len(active_shells) == 0:
-            return {"status": "no_prior_concepts", "unknown": unknown.to_dict()}
+        unknown_features = self._structural_features(unknown)
+        if not unknown_features:
+            return {
+                "status": "unresolved_no_structural_anchor",
+                "unknown": unknown.to_dict(),
+                "missing_basis": "components_perspectives_causal_transitions_transforms",
+            }
 
-        v_unk = self._encode_concept_phase(unknown)
-        shell_sims = self._macro_centers[active_shells] @ v_unk
-        order = np.argsort(-shell_sims)[: min(top_shells, len(active_shells))]
-        chosen_shells = [int(active_shells[i]) for i in order]
+        candidate_ids: set[str] = set()
+        for feature in unknown_features:
+            candidate_ids.update(self._structural_feature_index.get(feature, set()))
+        candidate_ids.discard(unknown.concept_id)
+        if not candidate_ids:
+            return {
+                "status": "unresolved_no_exact_structural_candidate",
+                "unknown": unknown.to_dict(),
+                "candidate_scope": "loaded_working_memory_only" if self.lazy_load else "loaded_concept_field",
+            }
+        if len(candidate_ids) > max(1, int(max_candidates)):
+            return {
+                "status": "structural_candidate_branch_unfolding_required",
+                "unknown": unknown.to_dict(),
+                "candidate_count": len(candidate_ids),
+                "candidate_ids": sorted(candidate_ids)[: max(1, int(max_candidates))],
+                "candidate_scope": "loaded_working_memory_only" if self.lazy_load else "loaded_concept_field",
+            }
 
-        # Re-expand ONLY members inside the resonating S4 macro shells!
-        unfolded_ids: List[str] = []
-        for sh in chosen_shells:
-            unfolded_ids.extend(self._macro_members[sh])
-        unfolded_ids = [cid for cid in unfolded_ids if cid != unknown.concept_id and cid in self.concepts]
-        if not unfolded_ids:
-            return {"status": "no_prior_concepts", "unknown": unknown.to_dict()}
+        candidates: List[ConceptRotor] = []
+        for cid in sorted(candidate_ids):
+            candidate = self.concepts.get(cid)
+            if candidate is None and self.lazy_load:
+                candidate = self.get_concept_lazy(cid)
+            if candidate is not None:
+                candidates.append(candidate)
 
-        total_known = int(np.sum(self._macro_counts))
-        folded_pct = round(max(0.0, (1.0 - len(unfolded_ids) / max(1, total_known)) * 100.0), 2)
-
-        # If an unfolded shell is still large, narrow by vectorized rotor phase resonance to `max_candidates`
-        if len(unfolded_ids) > max_candidates:
-            mat = np.stack([self._concept_rotors[cid] for cid in unfolded_ids], axis=0)
-            c_sims = mat @ v_unk
-            top_idx = np.argpartition(-c_sims, max_candidates)[:max_candidates]
-            candidates = [self.concepts[unfolded_ids[int(i)]] for i in top_idx]
-        else:
-            candidates = [self.concepts[cid] for cid in unfolded_ids]
-
+        contrasts: List[Dict[str, Any]] = []
+        prior_unknown = self.concepts.get(unknown.concept_id)
         self.concepts[unknown.concept_id] = unknown
-        best_match: Optional[Dict[str, Any]] = None
-        best_key = (-1, 10**9)
         try:
-            for cand in candidates:
-                ct = self.contrast(cand.concept_id, unknown.concept_id, register=False)
-                key = (ct["shared_roles_count"], -ct["divergent_roles_count"])
-                if key > best_key:
-                    best_key = key
-                    best_match = ct
+            for candidate in candidates:
+                contrast = self.contrast(candidate.concept_id, unknown.concept_id, register=False)
+                shared = contrast["shared_concept"]
+                signature = frozenset(
+                    [("component", str(k), str(v)) for k, v in (shared.get("components") or {}).items()]
+                    + [("perspective", str(k), str(v)) for k, v in (shared.get("perspectives") or {}).items()]
+                    + [("causal", *map(str, edge)) for edge in (shared.get("causal_links") or [])]
+                    + [("transform", str(k), str(v)) for k, v in (shared.get("transforms") or {}).items()]
+                    + [("scale_locus", str(k), json.dumps(v, ensure_ascii=False, sort_keys=True, default=str)) for k, v in (shared.get("scale_loci") or {}).items()]
+                )
+                contrasts.append({"candidate": candidate.concept_id, "contrast": contrast, "shared_signature": signature})
         finally:
-            self.concepts.pop(unknown.concept_id, None)
+            if prior_unknown is None:
+                self.concepts.pop(unknown.concept_id, None)
+            else:
+                self.concepts[unknown.concept_id] = prior_unknown
+        if not contrasts:
+            return {"status": "unresolved_candidates_not_loaded", "unknown": unknown.to_dict()}
 
+        # Candidate retrieval can use a broad exact component-value anchor. A candidate
+        # is not a structural match unless contrast() finds at least one shared native
+        # relation with its role/perspective/causal/transform/scale context intact.
+        grounded_contrasts = [item for item in contrasts if item["shared_signature"]]
+        if not grounded_contrasts:
+            return {
+                "status": "unresolved_no_shared_native_relation",
+                "unknown": unknown.to_dict(),
+                "candidate_ids": [item["candidate"] for item in contrasts],
+                "candidate_scope": "loaded_working_memory_only" if self.lazy_load else "loaded_concept_field",
+            }
+
+        maximal = [
+            item for item in grounded_contrasts
+            if not any(item["shared_signature"] < other["shared_signature"] for other in grounded_contrasts)
+        ]
+        candidate_records = [
+            {
+                "matched_known_concept": item["candidate"],
+                "shared_invariant_concept": item["contrast"]["shared_concept"],
+                "exact_difference_concept": item["contrast"]["difference_concept"],
+                "causal_path_evidence": item["contrast"]["causal_path_evidence"],
+            }
+            for item in maximal
+        ]
+        if len(candidate_records) != 1:
+            return {
+                "status": "ambiguous_incomparable_structural_candidates",
+                "unknown": unknown.to_dict(),
+                "candidate_scope": "loaded_working_memory_only" if self.lazy_load else "loaded_concept_field",
+                "candidates": candidate_records,
+            }
         return {
-            "status": "discerned_by_concept_overlay",
-            "matched_known_concept": best_match["compared"][0],
-            "shared_invariant_concept": best_match["shared_concept"],
-            "exact_difference_concept": best_match["difference_concept"],
-            "scale_rotor_folding": {
-                "total_known_concepts": total_known,
-                "s4_shells_reexpanded": len(chosen_shells),
-                "candidates_evaluated": len(candidates),
-                "folded_zero_compute_pct": folded_pct,
-            },
+            "status": "discerned_by_exact_structural_contrast",
+            "candidate_scope": "loaded_working_memory_only" if self.lazy_load else "loaded_concept_field",
+            **candidate_records[0],
         }
 
     # -------------------------------------------------------------------------
@@ -1242,8 +1389,20 @@ class ConceptRotorField:
         self._persist(incoming)
         self._sync_to_causal_field(incoming)
 
-        if disc.get("status") != "discerned_by_concept_overlay":
-            return {"status": "registered_first_concept", "concept": incoming.to_dict(), "revised_parent": None}
+        if disc.get("status") == "ambiguous_incomparable_structural_candidates":
+            return {
+                "status": "registered_with_unresolved_structural_ambiguity",
+                "concept": incoming.to_dict(),
+                "candidate_contrasts": disc.get("candidates", []),
+                "revised_parent": None,
+            }
+        if disc.get("status") != "discerned_by_exact_structural_contrast":
+            return {
+                "status": "registered_without_structural_match",
+                "concept": incoming.to_dict(),
+                "discernment": disc,
+                "revised_parent": None,
+            }
 
         parent_id = disc["matched_known_concept"]
         parent = self.concepts[parent_id]
@@ -1788,6 +1947,7 @@ class ConceptRotorField:
             return None
         c = ConceptRotor.from_dict(json.loads(row[0]))
         self.concepts[concept_id] = c
+        self._index_structural_features(c)
         if self.lazy_load:
             self._wm_lru[concept_id] = time.time()
             self._wm_lru.move_to_end(concept_id)
@@ -3589,7 +3749,9 @@ class HypersphereRubikVMem:
         raw_edges: List[Tuple[int, str]] = []
         vecs_list: List[np.ndarray] = []
         with closing(sqlite3.connect(str(self.db_path))) as conn:
-            for idx, (cid, sc, kind, payload_json, _) in enumerate(conn.execute("SELECT * FROM concept_rotors")):
+            for idx, (cid, sc, kind, payload_json, _) in enumerate(conn.execute(
+                "SELECT concept_id, scale, kind, payload_json, updated_at FROM concept_rotors"
+            )):
                 c = ConceptRotor.from_dict(json.loads(payload_json))
                 cids.append(cid)
                 scales.append(int(sc))

@@ -1918,6 +1918,161 @@ class EpistemicBoundaryMixin:
             pass
         return hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:16]
 
+    def _compare_internal_external_relation_structure(
+        self,
+        target: str,
+        internal_concept_id: Optional[str],
+        external_concept_ids: List[str],
+        internal_evidence: Optional[Dict[str, Any]] = None,
+        max_relations_per_side: int = 96,
+    ) -> Dict[str, Any]:
+        """Compare observed relation neighborhoods without declaring lexical hits equivalent.
+
+        This preserves each source's native node/edge structure and reports where the two
+        sides cannot yet be compared. It deliberately does not infer an explanation from
+        edge-count overlap; causal explanation requires a separate process/result observation.
+        """
+        def _surface(value: str) -> str:
+            text = str(value or "").strip().casefold().replace("_", " ")
+            if text.startswith("wn:"):
+                text = text[3:]
+            text = re.sub(r"\.[nvars]\.\d+$", "", text)
+            if ":" in text:
+                text = text.rsplit(":", 1)[-1]
+            return re.sub(r"\s+", " ", text).strip()
+
+        requested = _surface(target)
+        internal_evidence = dict(internal_evidence or {})
+        internal_id = str(internal_concept_id or "").strip()
+        external_ids = list(dict.fromkeys(str(x).strip() for x in external_concept_ids if str(x).strip()))
+        conn = _sql.connect(self.db_path, timeout=10.0)
+        try:
+            node_ids = ([internal_id] if internal_id else []) + external_ids
+            node_rows: Dict[str, Dict[str, Any]] = {}
+            if node_ids:
+                marks = ",".join("?" for _ in node_ids)
+                for row in conn.execute(
+                    f"SELECT concept_id, kind, scale, payload_json, canonical_modality, canonical_scale "
+                    f"FROM concept_rotors WHERE concept_id IN ({marks})", node_ids
+                ).fetchall():
+                    try:
+                        payload = json.loads(row[3] or "{}")
+                    except Exception:
+                        payload = {}
+                    node_rows[str(row[0])] = {
+                        "kind": str(row[1] or ""), "scale": int(row[2] or 0),
+                        "payload": payload, "canonical_modality": str(row[4] or ""),
+                        "canonical_scale": int(row[5] or 0),
+                    }
+
+            def _relations_for(concept_id: str) -> List[Dict[str, Any]]:
+                facts: List[Dict[str, Any]] = []
+                if not concept_id or concept_id not in node_rows:
+                    return facts
+                rows = conn.execute(
+                    "SELECT src_id, dst_id, rel, channel_type, timescale_band, source_db "
+                    "FROM synapse_edges WHERE src_id=? OR dst_id=? ORDER BY rel, dst_id LIMIT ?",
+                    (concept_id, concept_id, int(max_relations_per_side)),
+                ).fetchall()
+                for src, dst, rel, channel, timescale, source_db in rows:
+                    outward = str(src) == concept_id
+                    facts.append({
+                        "direction": "out" if outward else "in",
+                        "relation": str(rel or ""),
+                        "neighbor": str(dst if outward else src),
+                        "channel": str(channel or ""),
+                        "timescale": str(timescale or ""),
+                        "source_db": str(source_db or ""),
+                        "origin": "materialized_edge",
+                    })
+                payload = node_rows[concept_id]["payload"]
+                components = payload.get("components") if isinstance(payload, dict) else {}
+                links = (components or {}).get("causal_links") or (payload.get("causal_links") if isinstance(payload, dict) else [])
+                for link in links if isinstance(links, list) else []:
+                    if not isinstance(link, (list, tuple)) or len(link) != 3:
+                        continue
+                    src, rel, dst = (str(x) for x in link)
+                    if src == concept_id or dst == concept_id:
+                        outward = src == concept_id
+                        facts.append({
+                            "direction": "out" if outward else "in",
+                            "relation": rel, "neighbor": dst if outward else src,
+                            "channel": "", "timescale": "",
+                            "source_db": str(node_rows[concept_id]["kind"]),
+                            "origin": "source_payload_causal_link",
+                        })
+                return facts[: int(max_relations_per_side)]
+
+            internal_node = node_rows.get(internal_id) if internal_id else None
+            ext_nodes = [node_rows[eid] for eid in external_ids if eid in node_rows]
+            internal_surface = _surface(internal_id) if internal_id else ""
+            aligned_external = [eid for eid in external_ids if _surface(eid) == requested]
+            aligned_internal = bool(internal_id and internal_surface == requested)
+            internal_relations = _relations_for(internal_id) if internal_node else []
+            relation_external_ids = aligned_external if aligned_internal else external_ids
+            external_relations = [
+                {**fact, "external_node": eid}
+                for eid in relation_external_ids for fact in _relations_for(eid)
+            ]
+
+            def _sig(fact: Dict[str, Any]) -> Tuple[str, str, str]:
+                return (str(fact.get("direction", "")), str(fact.get("relation", "")).casefold(), _surface(str(fact.get("neighbor", ""))))
+
+            internal_sigs = {_sig(f) for f in internal_relations}
+            external_sigs = {_sig(f) for f in external_relations}
+            shared = sorted(internal_sigs & external_sigs)
+            internal_only = sorted(internal_sigs - external_sigs)
+            external_only = sorted(external_sigs - internal_sigs)
+            comparable = bool(aligned_internal and aligned_external)
+            return {
+                "target_surface": requested,
+                "alignment": {
+                    "internal_node": internal_id or None,
+                    "external_nodes": external_ids,
+                    "internal_surface_matches_target": aligned_internal,
+                    "external_surfaces_matching_target": aligned_external,
+                    "same_target_alignment_established": comparable,
+                },
+                "observation_boundary": {
+                    "internal_node_observed": bool(internal_node),
+                    "internal_source_definition_observed": bool(
+                        internal_evidence.get("internal_def_found")
+                        or internal_evidence.get("compile_stage")
+                        or internal_evidence.get("file")
+                    ),
+                    "internal_source_location": internal_evidence.get("internal_def_loc") or internal_evidence.get("file"),
+                    "internal_relations_observed": bool(internal_relations),
+                    "external_nodes_observed": len(ext_nodes),
+                    "external_relations_observed": bool(external_relations),
+                    "internal_relation_count": len(internal_relations),
+                    "external_relation_count": len(external_relations),
+                },
+                "relation_contrast": {
+                    "basis": "direction + exact relation label + normalized endpoint identity",
+                    "status": "compared" if comparable else "not_compared_target_alignment_incomplete",
+                    "shared": [list(x) for x in shared[:32]] if comparable else [],
+                    "internal_only": [list(x) for x in internal_only[:32]] if comparable else [],
+                    "external_only": [list(x) for x in external_only[:32]] if comparable else [],
+                    "internal_candidate_relations": [list(x) for x in sorted(internal_sigs)[:32]] if not comparable else [],
+                    "external_candidate_relations": [list(x) for x in sorted(external_sigs)[:32]] if not comparable else [],
+                },
+                "explanation_boundary": "not_established_by_relation_neighborhood_alone",
+                "incomparable_reason": (
+                    None if comparable else "same_target_identity_not_established_on_both_sides"
+                ),
+                "internal_native_structure": ({
+                    "kind": internal_node["kind"], "scale": internal_node["scale"],
+                    "canonical_modality": internal_node["canonical_modality"],
+                    "canonical_scale": internal_node["canonical_scale"],
+                } if internal_node else None),
+                "external_native_structures": [
+                    {"kind": n["kind"], "scale": n["scale"], "canonical_modality": n["canonical_modality"], "canonical_scale": n["canonical_scale"]}
+                    for n in ext_nodes
+                ],
+            }
+        finally:
+            conn.close()
+
     def run_epistemic_boundary_cycle(
         self,
         target: Optional[str] = None,
@@ -2056,6 +2211,7 @@ class EpistemicBoundaryMixin:
         internal_evidence: Dict[str, Any] = {}
         divergence_token = q_token
         exists_internal_unlinked = False
+        internal_node_id: Optional[str] = None
 
         if tgt_kind == "cuda_kernel" and cu_cand is not None:
             orig_src = cu_cand.read_text(encoding="utf-8", errors="ignore")
@@ -2095,7 +2251,19 @@ class EpistemicBoundaryMixin:
                     "SELECT concept_id, kind FROM concept_rotors WHERE concept_id IN (?, ?) AND kind NOT IN ('open_kb:wordnet','open_kb:ko_wikipedia') LIMIT 1",
                     (q_token, f"프로젝트심볼:{q_token}"),
                 ).fetchone()
+                if not hot_row and q_token:
+                    # Exact suffix alignment recovers existing internally named nodes
+                    # whose local prefix convention differs, without substring guessing.
+                    hot_row = conn.execute(
+                        "SELECT concept_id, kind FROM concept_rotors "
+                        "WHERE kind NOT IN ('open_kb:wordnet','open_kb:ko_wikipedia') "
+                        "AND length(concept_id)>length(?) "
+                        "AND substr(concept_id, -length(?))=? "
+                        "AND substr(concept_id, -length(?) - 1, 1)=':' LIMIT 1",
+                        (q_token, q_token, q_token, q_token),
+                    ).fetchone()
                 matched_hot_id = str(hot_row[0]) if hot_row else q_token
+                internal_node_id = matched_hot_id if hot_row else None
                 hot_edges = int(conn.execute("SELECT COUNT(*) FROM synapse_edges WHERE src_id=? OR dst_id=?", (matched_hot_id, matched_hot_id)).fetchone()[0]) if hot_row else 0
                 cold_row = conn.execute(
                     "SELECT concept_id, kind FROM concept_rotors WHERE (concept_id=? OR lower(concept_id)=?) AND kind IN ('open_kb:wordnet','open_kb:ko_wikipedia') LIMIT 1",
@@ -2121,10 +2289,12 @@ class EpistemicBoundaryMixin:
                 if int_src_hit:
                     break
             internal_proof_ok = bool(hot_row and hot_edges > 0)
-            exists_internal_unlinked = bool((hot_row is not None or cold_row is not None or int_src_hit) and not internal_proof_ok)
+            # Cold open_kb presence is external evidence, never proof that the target
+            # already exists inside Elysia's internal graph. Keep those boundaries apart.
+            exists_internal_unlinked = bool((hot_row is not None or int_src_hit) and not internal_proof_ok)
             internal_evidence = {
                 "hot_row": bool(hot_row), "matched_hot_id": (matched_hot_id if hot_row else None),
-                "hot_edges": hot_edges, "cold_kb_exact": (cold_row[0] if cold_row else None),
+                "hot_edges": hot_edges, "external_cold_kb_exact": (cold_row[0] if cold_row else None),
                 "internal_def_found": int_src_hit, "internal_def_loc": int_src_loc,
             }
 
@@ -2336,6 +2506,26 @@ class EpistemicBoundaryMixin:
                 boundary_outcome = "external_unknown_outside_accessible_boundary"
                 next_probe_after = f"requires_internet_or_human_resource:{q_token}"
 
+        # Compare the internal and external causal neighborhoods at their native scales.
+        # A lexical hit alone is never treated as proof that both sides mean the same thing.
+        epistemic_comparison = self._compare_internal_external_relation_structure(
+            target=q_token,
+            internal_concept_id=internal_node_id,
+            external_concept_ids=[str(h.get("concept_id", "")) for h in external_hits.get("cold_kb_matches", [])],
+            internal_evidence=internal_evidence,
+        )
+        recompare["epistemic_structure_comparison"] = epistemic_comparison
+        if tgt_kind == "cuda_kernel" and boundary_outcome == "internalized_expanded":
+            epistemic_status = "sandbox_process_result_verified"
+        elif boundary_outcome == "internalized_expanded" and epistemic_comparison["relation_contrast"]["status"] != "compared":
+            epistemic_status = "external_evidence_found_comparison_incomplete"
+        elif epistemic_comparison["relation_contrast"]["status"] == "compared":
+            epistemic_status = "structural_relations_compared_causal_explanation_open"
+        elif boundary_outcome.startswith("external_unknown"):
+            epistemic_status = "external_boundary_not_found"
+        else:
+            epistemic_status = "internal_evidence_available_explanation_status_unverified"
+
         cycle_id = f"ep_{hashlib.sha1(f'{tgt}:{now_ts}'.encode('utf-8')).hexdigest()[:12]}"
         node_id = f"경계검증:{tgt[:48]}"
         pred_match_ep = (None if prior_ep_pred is None else (prior_ep_pred == boundary_outcome))
@@ -2346,6 +2536,8 @@ class EpistemicBoundaryMixin:
             "next_probe_after": next_probe_after, "condition_fp": live_fp,
             "prior_predicted_outcome": prior_ep_pred, "prediction_matches_reality": pred_match_ep,
             "external_hits": external_hits, "recompare": recompare,
+            "epistemic_structure_comparison": epistemic_comparison,
+            "epistemic_status": epistemic_status,
         }))
         new_edges.append(("아상:시스템관측자아", node_id, "verified_epistemic_boundary", 0.92, 1 if boundary_outcome == "internalized_expanded" else -1))
         if next_probe_after:
@@ -2389,6 +2581,8 @@ class EpistemicBoundaryMixin:
             "requires_external_search": requires_external,
             "external_hits": external_hits,
             "recompare": recompare,
+            "epistemic_structure_comparison": epistemic_comparison,
+            "epistemic_status": epistemic_status,
             "boundary_outcome": boundary_outcome,
             "next_probe_after": next_probe_after,
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
@@ -2562,14 +2756,22 @@ class EpistemicBoundaryMixin:
                         "role": role, "item": item,
                         "internal_proof_ok": bool(ep.get("internal_proof_ok")),
                         "attribution": ep.get("attribution"),
-                        "boundary_outcome": ep.get("boundary_outcome"),
+                        "boundary_outcome": (
+                            "external_evidence_found_comparison_incomplete"
+                            if ep.get("epistemic_status") == "external_evidence_found_comparison_incomplete"
+                            else ep.get("boundary_outcome")
+                        ),
+                        "epistemic_status": ep.get("epistemic_status"),
                         "external_matches": ext_m[:5],
                         "next_probe_after": ep.get("next_probe_after"),
                         "recompare": ep.get("recompare"),
                     }
-                    if ep.get("boundary_outcome") in ("internalized_expanded", "internal_model_diverges_external_evidence_linked"):
+                    if (
+                        ep.get("boundary_outcome") in ("internalized_expanded", "internal_model_diverges_external_evidence_linked")
+                        and ep.get("epistemic_status") != "external_evidence_found_comparison_incomplete"
+                    ):
                         discovered_external.extend(ext_m[:3])
-                    elif ep.get("boundary_outcome") in ("external_unknown_persists", "external_unknown_outside_accessible_boundary"):
+                    elif ep.get("epistemic_status") == "external_evidence_found_comparison_incomplete" or ep.get("boundary_outcome") in ("external_unknown_persists", "external_unknown_outside_accessible_boundary"):
                         blocked_items.append(item)
 
                 r_records.append(rec)
@@ -4646,10 +4848,12 @@ class EpistemicBoundaryMixin:
         start_sec: float = 1.0,
         persist_to_db: bool = True,
         enable_active_reobserve: bool = True,
+        persist_predictive_state: bool = False,
     ) -> Dict[str, Any]:
-        """Bridge ONE real continuous video + audio stream directly into CUDAContinuousFieldPrism
-        so emergent objects, chromatic R/G/B coupling vs separation, audio-visual bindings, and
-        persistent online predictive weights flow straight into Elysia's live neural web."""
+        """Bridge one real video + audio stream into the sensory path and preserve observed
+        region structure, relation evidence, and active re-observation in the causal memory.
+        Numeric predictive-state persistence is independently opt-in and is not treated as
+        semantic or structural learning."""
         import cv2 as _cv_cs
         import math as _math_cs
         import tempfile as _tf_cs
@@ -4673,18 +4877,25 @@ class EpistemicBoundaryMixin:
         if not cap.isOpened():
             return {"status": "video_open_failed", "video_path": rel_key}
         native_fps = float(cap.get(_cv_cs.CAP_PROP_FPS) or 25.0)
+        native_width = int(cap.get(_cv_cs.CAP_PROP_FRAME_WIDTH) or 0)
+        native_height = int(cap.get(_cv_cs.CAP_PROP_FRAME_HEIGHT) or 0)
         tot_frames = int(cap.get(_cv_cs.CAP_PROP_FRAME_COUNT) or 0)
         step = max(1, int(round(native_fps / max(sample_fps, 0.5))))
         start_idx = max(0, min(max(0, tot_frames - max_frames * step - 1), int(round(start_sec * native_fps))))
         frames_list: List[np.ndarray] = []
+        view_frames_list: List[np.ndarray] = []
+        sampled_frame_indices: List[int] = []
         idx_cur = start_idx
         while len(frames_list) < max_frames and idx_cur < max(tot_frames, idx_cur + 1):
             cap.set(_cv_cs.CAP_PROP_POS_FRAMES, idx_cur)
             ok, bgr = cap.read()
             if not ok or bgr is None:
                 break
+            view_rgb = _cv_cs.cvtColor(bgr, _cv_cs.COLOR_BGR2RGB).astype(np.float32) / 255.0
+            view_frames_list.append(view_rgb)
             rgb = _cv_cs.cvtColor(_cv_cs.resize(bgr, (128, 72), interpolation=_cv_cs.INTER_AREA), _cv_cs.COLOR_BGR2RGB).astype(np.float32) / 255.0
             frames_list.append(rgb)
+            sampled_frame_indices.append(int(idx_cur))
             idx_cur += step
         cap.release()
         if len(frames_list) < 8:
@@ -4693,9 +4904,21 @@ class EpistemicBoundaryMixin:
         frames_np = np.stack(frames_list, axis=0)
         dt_stream = step / max(native_fps, 1.0)
         dur_s = len(frames_list) * dt_stream
+        coordinate_basis = {
+            "source_width_px": int(native_width or frames_np.shape[2]),
+            "source_height_px": int(native_height or frames_np.shape[1]),
+            "analysis_width_px": int(frames_np.shape[2]),
+            "analysis_height_px": int(frames_np.shape[1]),
+            "sample_interval_s": float(dt_stream),
+            "source_frame_rate_hz": float(native_fps),
+            "sampled_frame_step": int(step),
+            "sampled_source_frame_indices": sampled_frame_indices,
+            "camera_metric_calibration": "unavailable_without_camera_or_known_scale_reference",
+        }
 
         # Extract synchronized 8 log-frequency audio bands aligned to exact frame intervals [t, t+dt]
         audio_bands: Optional[np.ndarray] = None
+        audio_band_edges_hz: Optional[np.ndarray] = None
         ff_bin = _sh.which("ffmpeg") or ""
         if ff_bin:
             tmp_wav = Path(_tf_cs.gettempdir()) / f"elysia_cstream_{hashlib.sha1(rel_key.encode('utf-8')).hexdigest()[:10]}.wav"
@@ -4710,7 +4933,7 @@ class EpistemicBoundaryMixin:
                         raw_b = wf.readframes(wf.getnframes())
                     if wf.getsampwidth() == 2 and len(raw_b) >= 512:
                         sig = np.frombuffer(raw_b, dtype=np.int16).astype(np.float32) / 32768.0
-                        edges_hz = np.geomspace(80.0, min(7000.0, sr * 0.48), 9)
+                        audio_band_edges_hz = np.geomspace(80.0, min(7000.0, sr * 0.48), 9)
                         n_seg = len(frames_list) - 1
                         seg_n = max(64, len(sig) // max(n_seg, 1))
                         b_rows = []
@@ -4721,7 +4944,7 @@ class EpistemicBoundaryMixin:
                                 continue
                             mag = np.abs(np.fft.rfft(chunk * np.hanning(chunk.size).astype(np.float32)))
                             frq = np.fft.rfftfreq(chunk.size, d=1.0 / max(sr, 1))
-                            row = [float(np.log1p(np.mean(mag[(frq >= edges_hz[bi]) & (frq < edges_hz[bi + 1])]))) if np.any((frq >= edges_hz[bi]) & (frq < edges_hz[bi + 1])) else 0.0 for bi in range(8)]
+                            row = [float(np.log1p(np.mean(mag[(frq >= audio_band_edges_hz[bi]) & (frq < audio_band_edges_hz[bi + 1])]))) if np.any((frq >= audio_band_edges_hz[bi]) & (frq < audio_band_edges_hz[bi + 1])) else 0.0 for bi in range(8)]
                             b_rows.append(np.array(row, dtype=np.float32))
                         audio_bands = np.stack(b_rows, axis=0)
                 except Exception:
@@ -4733,7 +4956,9 @@ class EpistemicBoundaryMixin:
             frames=frames_np,
             audio_bands=audio_bands,
             state_path=state_file,
-            persist_state=persist_to_db,
+            persist_state=persist_predictive_state,
+            coordinate_basis=coordinate_basis,
+            view_geometry_frames=np.stack(view_frames_list, axis=0),
         )
         res["video_path"] = rel_key
         res["stem"] = stem
@@ -4754,6 +4979,13 @@ class EpistemicBoundaryMixin:
                     "frames": int(res["frames_processed"]),
                     "dt_sec": round(dt_stream, 3),
                     "scales_observed": res.get("scales_observed"),
+                    "coordinate_basis": res.get("coordinate_basis"),
+                    "camera_view_relation_summary": {
+                        "status": (res.get("camera_view_relation") or {}).get("status"),
+                        "projective_relation_count": (res.get("camera_view_relation") or {}).get("projective_relation_count", 0),
+                        "relative_camera_pose_status": (res.get("camera_view_relation") or {}).get("relative_camera_pose_status"),
+                        "camera_intrinsics_status": (res.get("camera_view_relation") or {}).get("camera_intrinsics_status"),
+                    },
                 }
 
                 # --- Persistent Spatial Identity Matching (replaces area-rank O0..O7!) ---
@@ -4809,21 +5041,30 @@ class EpistemicBoundaryMixin:
                     if idx_new in matched_new:
                         pcid, iou_v, cdist, ldist = matched_new[idx_new]
                         stable_tag = pcid.split(":")[-1]
-                        obj["identity_event"] = "tracked_persistent"
+                        obj["region_correspondence_event"] = "candidate_region_continuity"
                         obj["match_iou"] = round(iou_v, 3)
                         obj["centroid_shift_uv"] = round(cdist, 3)
                         obj["lab_shift"] = round(ldist, 3)
                     else:
                         max_r_num += 1
                         stable_tag = f"R{max_r_num:02d}"
-                        obj["identity_event"] = "newly_emerged"
+                        obj["region_correspondence_event"] = "new_candidate_region"
                     obj["obj_id"] = stable_tag
+                    obj["semantic_identity_status"] = "unresolved; spatial/color correspondence does not establish what the physical object is"
+                    if isinstance(obj.get("structural_hypothesis"), dict):
+                        obj["structural_hypothesis"]["region_id"] = stable_tag
                     id_remap[raw_id] = stable_tag
-                    obj_identity_meta.append({"obj_id": stable_tag, "event": obj["identity_event"], "bbox_uv": obj["bbox_uv"]})
+                    obj_identity_meta.append({"obj_id": stable_tag, "event": obj["region_correspondence_event"], "semantic_identity": "unresolved", "bbox_uv": obj["bbox_uv"]})
 
                 absent_prev_ids = sorted(pcid.split(":")[-1] for pcid in prev_objs if pcid not in used_prev)
                 for bd in res["adjacent_boundaries"]:
                     bd["pair"] = [id_remap.get(bd["pair"][0], bd["pair"][0]), id_remap.get(bd["pair"][1], bd["pair"][1])]
+                for hypothesis in (res.get("object_structure_hypotheses") or []):
+                    old_region_id = str(hypothesis.get("region_id") or "")
+                    hypothesis["region_id"] = id_remap.get(old_region_id, old_region_id)
+                    for relation in ((hypothesis.get("structural_definition_basis") or {}).get("relations_to_neighbor_regions") or []):
+                        neighbor_id = str(relation.get("other_region_id") or "")
+                        relation["other_region_id"] = id_remap.get(neighbor_id, neighbor_id)
                 for ab_i in res["audio_visual_bindings"]:
                     ab_i["obj_id"] = id_remap.get(ab_i["obj_id"], ab_i["obj_id"])
                 for dp_i in (res.get("discovered_protocols") or []):
@@ -4849,9 +5090,12 @@ class EpistemicBoundaryMixin:
                             f"전환 {len(dp_i.get('regime_switches') or [])}회"
                         )
                 res["identity_tracking"] = {
-                    "tracked_persistent_count": sum(1 for x in obj_identity_meta if x["event"] == "tracked_persistent"),
-                    "newly_emerged_count": sum(1 for x in obj_identity_meta if x["event"] == "newly_emerged"),
+                    "tracked_persistent_count": sum(1 for x in obj_identity_meta if x["event"] == "candidate_region_continuity"),
+                    "newly_emerged_count": sum(1 for x in obj_identity_meta if x["event"] == "new_candidate_region"),
+                    "unmatched_prior_region_ids": absent_prev_ids,
                     "absent_or_occluded_ids": absent_prev_ids,
+                    "meaning": "spatial/color candidate-region correspondence across observations; unmatched does not establish physical absence or occlusion",
+                    "semantic_object_identity": "not_established_by_this_tracking_step",
                 }
 
                 stream_abs = {
@@ -4871,7 +5115,7 @@ class EpistemicBoundaryMixin:
                     transition_kind="sensory_stream_observation",
                     changed_elements={"video": rel_key, "start_sec": res["start_sec"], "emergent_objects_count": res["emergent_objects_count"], "identity_tracking": res["identity_tracking"]},
                     relation_delta={"cross_scale_divergences": res.get("cross_scale_divergences"), "peak_divergence_by_scale": (res.get("online_predictive_learning") or {}).get("peak_divergence_by_scale"), "channel_states_by_scale": (res.get("online_predictive_learning") or {}).get("channel_states_by_scale")},
-                    convergence_path=["decode_contiguous_frames", "sync_audio_bands" if res["audio_synced"] else "audio_absent", "3scale_nested_observation", "iou_lab_identity_tracking", "per_channel_residual_coordinates"],
+                    convergence_path=["decode_contiguous_frames", "sync_audio_bands" if res["audio_synced"] else "audio_absent", "3scale_nested_observation", "candidate_region_spatiotemporal_correspondence", "structural_evidence_and_unresolved_conditions"],
                     basis_protocol=stream_bp,
                     absence_phase=stream_abs,
                 )
@@ -4887,10 +5131,78 @@ class EpistemicBoundaryMixin:
                         residual_left={"peak_divergence_by_scale": (res.get("online_predictive_learning") or {}).get("peak_divergence_by_scale"), "cross_scale_divergences": res.get("cross_scale_divergences"), "tension_held_scales": (res.get("online_predictive_learning") or {}).get("tension_held_scales")},
                         basis_protocol=stream_bp,
                     )
+                # Preserve each measured acoustic trajectory as a native node in the same
+                # causal graph. Inline correlations alone cannot be revisited or compared
+                # against a later observation at the same temporal scale.
+                audio_band_node_ids: Dict[int, str] = {}
+                if audio_bands is not None and np.asarray(audio_bands).ndim == 2:
+                    audio_matrix = np.asarray(audio_bands, dtype=np.float32)
+                    for band_idx in range(audio_matrix.shape[1]):
+                        band_nid = f"음향대역:{stem}:f{start_idx:09d}:B{band_idx:02d}"
+                        band_values = audio_matrix[:, band_idx]
+                        band_start_times = [
+                            round(start_idx / max(native_fps, 1.0) + row_idx * dt_stream, 6)
+                            for row_idx in range(len(band_values))
+                        ]
+                        bounds_hz = (
+                            [round(float(audio_band_edges_hz[band_idx]), 4), round(float(audio_band_edges_hz[band_idx + 1]), 4)]
+                            if audio_band_edges_hz is not None and band_idx + 1 < len(audio_band_edges_hz)
+                            else None
+                        )
+                        band_components = {
+                            "source_video": rel_key,
+                            "source_start_frame": int(start_idx),
+                            "source_fps": float(native_fps),
+                            "sample_interval_s": float(dt_stream),
+                            "window_start_times_s": band_start_times,
+                            "window_end_times_s": [round(t + dt_stream, 6) for t in band_start_times],
+                            "frequency_bounds_hz": bounds_hz,
+                            "representation": "mono_pcm_log1p_mean_spectral_magnitude_per_video_interval",
+                            "physical_sound_pressure_calibration": "not_available_from_decoded_media_amplitude",
+                            "log_energy_trajectory": np.round(band_values, 7).tolist(),
+                            "change_between_windows": np.round(np.diff(band_values), 7).tolist(),
+                            "visual_binding_candidates": [],
+                            "causal_status": "measured_acoustic_trajectory; visual relation remains a candidate",
+                        }
+                        self._upsert_node_with_transition(
+                            conn,
+                            concept_id=band_nid, scale=2, kind="auditory_band_trajectory",
+                            payload_obj={"concept_id": band_nid, "scale": 2, "kind": "auditory_band_trajectory", "components": band_components},
+                            updated_at=now_ts, canonical_modality="M1_Auditory", canonical_scale=2,
+                            compartment_id=self.COMP_SENSORY, barrier_flags=self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED,
+                            fold_id=0, timescale_band_int=1, timescale_band_str="T1_sec",
+                            transition_kind="auditory_band_trajectory_observed",
+                            changed_elements={"source_video": rel_key, "band_index": band_idx, "window_count": len(band_values), "source_start_frame": int(start_idx)},
+                            relation_delta={"frequency_bounds_hz": bounds_hz, "sample_interval_s": float(dt_stream), "log_energy_trajectory": band_components["log_energy_trajectory"]},
+                            convergence_path=["decode_source_audio", "align_pcm_windows_to_video_intervals", "measure_log_spectral_band_trajectory"],
+                            basis_protocol={**stream_bp, "audio_band_index": band_idx, "frequency_bounds_hz": bounds_hz, "audio_representation": band_components["representation"]},
+                            absence_phase={"absolute_sound_pressure": "unmeasured", "source_separation": "not_performed"},
+                        )
+                        self._upsert_relational_edge(
+                            conn, sum_nid, band_nid, "contains_time_aligned_audio_band",
+                            1.0, now_ts, "sensory_perceptual_field", "T1_sec", round(dt_stream * 1000.0, 3), 1,
+                            self.COMP_SENSORY, self.COMP_SENSORY, 0, "continuous_sensory_field_v3",
+                            reversibility="asymmetric_bidirectional", dependency_kind="origin_existence",
+                            preserved_invariant={"source_video": rel_key, "sample_interval_s": float(dt_stream), "frequency_bounds_hz": bounds_hz},
+                            residual_left={"physical_sound_pressure_calibration": "not_available", "source_separation": "not_performed"},
+                            basis_protocol={**stream_bp, "audio_band_index": band_idx, "frequency_bounds_hz": bounds_hz},
+                        )
+                        audio_band_node_ids[band_idx] = band_nid
+
                 obj_nids: Dict[str, str] = {}
                 for obj in res["emergent_objects"]:
                     oid_s = f"감각객체:{stem}:{obj['obj_id']}"
                     obj_nids[obj["obj_id"]] = oid_s
+                    prior_region_row = conn.execute(
+                        "SELECT payload_json FROM concept_rotors WHERE concept_id=?", (oid_s,)
+                    ).fetchone()
+                    if prior_region_row and prior_region_row[0] and isinstance(obj.get("structural_hypothesis"), dict):
+                        prior_region_payload = json.loads(prior_region_row[0])
+                        prior_region_components = prior_region_payload.get("components") or {}
+                        prior_region_hypothesis = prior_region_components.get("structural_hypothesis") or {}
+                        prior_reobservations = list(prior_region_hypothesis.get("reobservations") or [])
+                        if prior_reobservations:
+                            obj["structural_hypothesis"]["reobservations"] = prior_reobservations
                     self._upsert_node_with_transition(
                         conn,
                         concept_id=oid_s, scale=2, kind="emergent_sensory_object",
@@ -4899,9 +5211,9 @@ class EpistemicBoundaryMixin:
                         compartment_id=self.COMP_SENSORY, barrier_flags=self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED,
                         fold_id=0, timescale_band_int=1, timescale_band_str="T1_sec",
                         transition_kind="emergent_object_update",
-                        changed_elements={"obj_id": obj["obj_id"], "identity_event": obj["identity_event"], "area_pct": obj["area_pct"], "bbox_uv": obj["bbox_uv"], "match_iou": obj.get("match_iou")},
-                        relation_delta={"temporal_rgb_corr": obj["temporal_rgb_corr"], "rb_temporal_regime": obj["rb_temporal_regime"], "micro_spatial_rb_corr": obj.get("micro_spatial_rb_corr"), "meso_vs_micro_rb_diverged": obj.get("meso_vs_micro_rb_diverged")},
-                        convergence_path=["S_meso_4neighbor_affinity", "iou_lab_identity_match", "S_micro_subscale_cross_check"],
+                        changed_elements={"obj_id": obj["obj_id"], "region_correspondence_event": obj.get("region_correspondence_event"), "semantic_identity_status": obj.get("semantic_identity_status"), "area_pct": obj["area_pct"], "bbox_uv": obj["bbox_uv"], "match_iou": obj.get("match_iou")},
+                        relation_delta={"structural_hypothesis": obj.get("structural_hypothesis"), "temporal_rgb_corr": obj["temporal_rgb_corr"], "rb_temporal_regime": obj["rb_temporal_regime"], "micro_spatial_rb_corr": obj.get("micro_spatial_rb_corr"), "meso_vs_micro_rb_diverged": obj.get("meso_vs_micro_rb_diverged")},
+                        convergence_path=["measured_spatiotemporal_neighbor_links", "candidate_region_correspondence_only", "cross_scale_and_boundary_evidence_retained"],
                         basis_protocol=stream_bp,
                         absence_phase={"no_preassigned_label": True, "unmatched_object_name": True},
                     )
@@ -4943,6 +5255,40 @@ class EpistemicBoundaryMixin:
                             residual_left={"rb_uncoupled_gap": round(1.0 - abs(rb_v), 4), "regime": obj["rb_temporal_regime"]},
                             basis_protocol={**stream_bp, "contrast_axis": "R_vs_B_temporal_covariation"},
                         )
+                # Bind region and sound trajectories through a first-class reversible
+                # relation, retaining the measured coupling and the competing common-cause
+                # explanation instead of promoting co-variation to physical causation.
+                persisted_audio_visual_edges = 0
+                for binding in (res.get("audio_visual_bindings") or []):
+                    obj_nid = obj_nids.get(str(binding.get("obj_id")))
+                    band_idx = int(binding.get("bound_audio_band_idx", -1))
+                    band_nid = audio_band_node_ids.get(band_idx)
+                    if not obj_nid or not band_nid:
+                        continue
+                    binding_evidence = {
+                        "temporal_correlation": float(binding.get("temporal_corr", 0.0)),
+                        "binding_method": "aligned_region_motion_envelope_vs_audio_band_change",
+                        "source_video": rel_key,
+                        "sample_interval_s": float(dt_stream),
+                        "candidate_region_identity": "unresolved",
+                    }
+                    self._upsert_relational_edge(
+                        conn, obj_nid, band_nid, "candidate_visual_audio_temporal_coupling",
+                        1.0, now_ts, "cross_modality_bridge", "T1_sec", round(dt_stream * 1000.0, 3),
+                        1 if binding_evidence["temporal_correlation"] >= 0.0 else -1,
+                        self.COMP_SENSORY, self.COMP_SENSORY, 0, "continuous_sensory_field_v3",
+                        reversibility="symmetric_bidirectional", dependency_kind="tension_coupling",
+                        preserved_invariant=binding_evidence,
+                        residual_left={
+                            "alternative_common_cause": "camera, edit, or shared environmental event may drive both modalities",
+                            "physical_source_identity": "unresolved",
+                        },
+                        basis_protocol={**stream_bp, "audio_band_index": band_idx, "relation_scope": "candidate co-variation, not source identity"},
+                    )
+                    persisted_audio_visual_edges += 1
+                res["first_class_audio_band_nodes"] = len(audio_band_node_ids)
+                res["first_class_audio_visual_edges"] = persisted_audio_visual_edges
+
                 for bd in res["adjacent_boundaries"]:
                     a_id = obj_nids.get(bd["pair"][0])
                     b_id = obj_nids.get(bd["pair"][1])
@@ -5406,6 +5752,7 @@ class EpistemicBoundaryMixin:
                         x1_px = max(x0_px + 32, min(nat_w, int(bu1 * nat_w)))
                         y1_px = max(y0_px + 32, min(nat_h, int(bv1 * nat_h)))
                         fov_frames: List[np.ndarray] = []
+                        fov_view_frames: List[np.ndarray] = []
                         if nat_w >= 64 and nat_h >= 64:
                             idx_f = start_idx
                             while len(fov_frames) < max_frames and idx_f < max(tot_frames, idx_f + 1):
@@ -5416,6 +5763,8 @@ class EpistemicBoundaryMixin:
                                 crop_f = bgr_f[y0_px:y1_px, x0_px:x1_px]
                                 if crop_f.size < 100:
                                     break
+                                fov_view_rgb = _cv_cs.cvtColor(crop_f, _cv_cs.COLOR_BGR2RGB).astype(np.float32) / 255.0
+                                fov_view_frames.append(fov_view_rgb)
                                 fov_rgb = _cv_cs.cvtColor(_cv_cs.resize(crop_f, (128, 72), interpolation=_cv_cs.INTER_AREA), _cv_cs.COLOR_BGR2RGB).astype(np.float32) / 255.0
                                 fov_frames.append(fov_rgb)
                                 idx_f += step
@@ -5428,6 +5777,17 @@ class EpistemicBoundaryMixin:
                                 audio_bands=audio_bands,
                                 state_path=None,
                                 persist_state=False,
+                                coordinate_basis={
+                                    "source_width_px": int(x1_px - x0_px),
+                                    "source_height_px": int(y1_px - y0_px),
+                                    "source_origin_px": [int(x0_px), int(y0_px)],
+                                    "sample_interval_s": float(dt_stream),
+                                    "source_frame_rate_hz": float(native_fps),
+                                    "sampled_frame_step": int(step),
+                                    "sampled_source_frame_indices": sampled_frame_indices[:len(fov_frames)],
+                                    "camera_metric_calibration": "unavailable_without_camera_or_known_scale_reference",
+                                },
+                                view_geometry_frames=np.stack(fov_view_frames, axis=0),
                             )
                             # Measure sharp stroke spectrum inside the native foveal mid-frame!
                             f_mid = fov_np[len(fov_np) // 2]
@@ -5443,18 +5803,33 @@ class EpistemicBoundaryMixin:
                             coarse_mic = (res.get("scale_profiles") or {}).get("S_micro") or {}
                             fov_mic = (fov_res.get("scale_profiles") or {}).get("S_micro") or {}
                             chosen_obj = next((o_m for o_m in (res.get("emergent_objects") or []) if o_m.get("obj_id") == chosen_attn.get("obj_id")), None) if chosen_attn.get("obj_id") else None
+                            coarse_region_candidates: List[Dict[str, Any]] = []
+                            if chosen_obj is None:
+                                cb = chosen_attn.get("bbox_uv")
+                                if isinstance(cb, list) and len(cb) == 4:
+                                    for region in (res.get("emergent_objects") or []):
+                                        rb = region.get("bbox_uv") or []
+                                        if len(rb) != 4:
+                                            continue
+                                        ix0, iy0 = max(float(cb[0]), float(rb[0])), max(float(cb[1]), float(rb[1]))
+                                        ix1, iy1 = min(float(cb[2]), float(rb[2])), min(float(cb[3]), float(rb[3]))
+                                        inter = max(0.0, ix1 - ix0) * max(0.0, iy1 - iy0)
+                                        if inter > 0.0:
+                                            coarse_region_candidates.append({"region_id": region.get("obj_id"), "overlap_uv2": round(inter, 8)})
+                                if len(coarse_region_candidates) == 1:
+                                    chosen_obj = next((o_m for o_m in (res.get("emergent_objects") or []) if o_m.get("obj_id") == coarse_region_candidates[0]["region_id"]), None)
                             if chosen_obj is not None:
                                 c_rb_t = float((chosen_obj.get("temporal_rgb_corr") or {}).get("R_B") or 0.0)
                                 c_rb_s = float(chosen_obj["micro_spatial_rb_corr"]) if chosen_obj.get("micro_spatial_rb_corr") is not None else float(coarse_mic.get("spatial_rb_mean_corr") or 0.0)
-                                c_mot = float(np.hypot(*(chosen_obj.get("mean_flow_xy") or [0.0, 0.0])))
+                                c_mot = float(np.hypot(*(chosen_obj.get("mean_flow_source_px_per_sample") or [0.0, 0.0])))
                                 baseline_scope = f"object_S_meso:{chosen_obj['obj_id']}"
                             else:
                                 c_rb_s = float(coarse_mic.get("spatial_rb_mean_corr") or 0.0)
-                                c_mot = float(coarse_mic.get("mean_motion_mag_px") or 0.0)
+                                c_mot = float(coarse_mic.get("mean_motion_source_px_per_sample") or 0.0)
                                 c_rb_t = float((coarse_mic.get("temporal_rgb_corr") or {}).get("R_B") or 0.0)
                                 baseline_scope = "whole_scene_S_micro_fallback"
                             f_rb_s = float(fov_mic.get("spatial_rb_mean_corr") or 0.0)
-                            f_mot = float(fov_mic.get("mean_motion_mag_px") or 0.0)
+                            f_mot = float(fov_mic.get("mean_motion_source_px_per_sample") or 0.0)
                             f_rb_t = float((fov_mic.get("temporal_rgb_corr") or {}).get("R_B") or 0.0)
 
                             rb_shift = abs(f_rb_s - c_rb_s)
@@ -5490,6 +5865,78 @@ class EpistemicBoundaryMixin:
                                 "foveal_cross_scale_divergences": fov_res.get("cross_scale_divergences"),
                                 "gap_outcome": gap_outcome,
                             }
+                            foveal_regions = [
+                                {
+                                    "local_region_id": region.get("obj_id"),
+                                    "bbox_in_crop_uv": region.get("bbox_uv"),
+                                    "mean_rgb": region.get("mean_rgb"),
+                                    "flow_source_px_per_sample": region.get("mean_flow_source_px_per_sample"),
+                                    "temporal_segments": (region.get("observed_region_structure") or {}).get("temporal_segments"),
+                                }
+                                for region in (fov_res.get("emergent_objects") or [])
+                            ]
+                            structural_reobservation = {
+                                "coarse_region_id": chosen_obj.get("obj_id") if chosen_obj else chosen_attn.get("obj_id"),
+                                "coarse_region_candidates": coarse_region_candidates,
+                                "coarse_region_mapping_status": (
+                                    "unique_spatial_overlap_candidate" if chosen_obj is not None
+                                    else ("ambiguous_spatial_overlap" if coarse_region_candidates else "no_region_overlap_candidate")
+                                ),
+                                "coarse_claim_scope": "candidate visual region; semantic identity unresolved",
+                                "crop_box_source_px": [x0_px, y0_px, x1_px, y1_px],
+                                "effective_zoom_x": fov_report["effective_zoom_x"],
+                                "foveal_region_count": len(foveal_regions),
+                                "foveal_regions": foveal_regions,
+                                "foveal_adjacent_boundaries": fov_res.get("adjacent_boundaries") or [],
+                                "coarse_vs_foveal_scale_relations": fov_res.get("cross_scale_motion_relations") or [],
+                                "coarse_projective_view_relations": {
+                                    "status": (res.get("camera_view_relation") or {}).get("status"),
+                                    "pair_count": (res.get("camera_view_relation") or {}).get("projective_relation_count", 0),
+                                    "relative_pose_status": (res.get("camera_view_relation") or {}).get("relative_camera_pose_status"),
+                                },
+                                "foveal_projective_view_relations": {
+                                    "status": (fov_res.get("camera_view_relation") or {}).get("status"),
+                                    "pair_count": (fov_res.get("camera_view_relation") or {}).get("projective_relation_count", 0),
+                                    "relative_pose_status": (fov_res.get("camera_view_relation") or {}).get("relative_camera_pose_status"),
+                                },
+                                "observation_question": "Does the coarse candidate region contain finer internally separated visual regions or different motion relations?",
+                                "interpretation_boundary": "A changed region partition is evidence about image-space organization only; it does not identify physical parts or prove object identity.",
+                                "one_to_one_region_correspondence": "not established by this crop comparison",
+                                "still_unobserved": ["viewpoint change", "occlusion and reappearance", "contact or controlled perturbation"],
+                            }
+                            fov_report["structural_reobservation"] = structural_reobservation
+                            linked_region_id = chosen_obj.get("obj_id") if chosen_obj else chosen_attn.get("obj_id")
+                            if linked_region_id:
+                                structural_reobservation["coarse_region_id"] = linked_region_id
+                                target_nid = f"감각객체:{stem}:{linked_region_id}"
+                                prior_obj_row = conn.execute(
+                                    "SELECT payload_json FROM concept_rotors WHERE concept_id=?", (target_nid,)
+                                ).fetchone()
+                                if prior_obj_row and prior_obj_row[0]:
+                                    prior_obj_payload = json.loads(prior_obj_row[0])
+                                    prior_obj_components = dict(prior_obj_payload.get("components") or {})
+                                    prior_hypothesis = dict(prior_obj_components.get("structural_hypothesis") or {})
+                                    observation_history = list(prior_hypothesis.get("reobservations") or [])
+                                    observation_history.append(structural_reobservation)
+                                    prior_hypothesis["reobservations"] = observation_history
+                                    prior_hypothesis["semantic_identity"] = "unresolved"
+                                    prior_obj_components["structural_hypothesis"] = prior_hypothesis
+                                    prior_obj_payload["components"] = prior_obj_components
+                                    self._upsert_node_with_transition(
+                                        conn,
+                                        concept_id=target_nid, scale=2, kind="emergent_sensory_object",
+                                        payload_obj=prior_obj_payload, updated_at=now_ts,
+                                        canonical_modality="M1_Visual_Motion", canonical_scale=2,
+                                        compartment_id=self.COMP_SENSORY,
+                                        barrier_flags=self.BARRIER_BBB_PERMITTED | self.BARRIER_SELF_VERIFIED,
+                                        fold_id=0, timescale_band_int=1, timescale_band_str="T1_sec",
+                                        transition_kind="structural_region_reobserved",
+                                        changed_elements={"crop_box_source_px": structural_reobservation["crop_box_source_px"], "foveal_region_count": len(foveal_regions)},
+                                        relation_delta={"coarse_claim": structural_reobservation["coarse_claim_scope"], "foveal_regions": foveal_regions, "foveal_boundaries": structural_reobservation["foveal_adjacent_boundaries"], "coarse_projective_view_relations": structural_reobservation["coarse_projective_view_relations"], "foveal_projective_view_relations": structural_reobservation["foveal_projective_view_relations"], "unresolved_identity": True},
+                                        convergence_path=["coarse_region_hypothesis", "native_resolution_crop", "foveal_partition_and_relation_observation", "retain_unresolved_semantic_identity"],
+                                        basis_protocol={**stream_bp, "stage": "structural_region_reobservation", "crop_box_source_px": structural_reobservation["crop_box_source_px"]},
+                                        absence_phase={"viewpoint_change": "not_observed", "occlusion_reappearance": "not_observed", "contact_or_perturbation": "not_observed"},
+                                    )
                             res["active_foveal_reobservation"] = fov_report
 
                             # --- §15.3 CIRCULAR SELF-MODIFICATION: reflux foveal truth into R* node & RGB edge! ---

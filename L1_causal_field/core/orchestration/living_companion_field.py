@@ -2102,6 +2102,34 @@ class LivingCompanionField:
             previous_event_id = event_id
 
         persisted_rotor_count = rotor_db.flush_db()
+        spectral_gear_result: Dict[str, Any] = {
+            "status": "blocked_missing_opt_in_screen_field",
+            "claim_boundary": "no spectral gear interaction was claimed from summary-only screen metrics",
+        }
+        field_event = next(
+            (ev for ev in events if isinstance(ev.get("screen_field_after"), list) and ev.get("screen_field_shape")),
+            None,
+        )
+        if field_event is not None:
+            try:
+                import numpy as np
+                from core.orchestration.desktop_embodiment import couple_screen_and_pointer_spectra
+
+                field_shape = tuple(int(v) for v in field_event["screen_field_shape"])
+                screen_field = np.asarray(field_event["screen_field_after"], dtype=np.float64).reshape(field_shape)
+                frame = field_event.get("coordinate_frame") or {}
+                spectral_gear_result = couple_screen_and_pointer_spectra(
+                    screen_field,
+                    events,
+                    display_extent_px=(int(frame.get("width_px", 0)), int(frame.get("height_px", 0))),
+                    resolution=(field_shape[1], field_shape[0]),
+                )
+            except Exception as exc:
+                spectral_gear_result = {
+                    "status": "blocked_spectral_interaction_error",
+                    "boundary": str(exc),
+                    "claim_boundary": "input and process trace remain available; no transformed field is claimed",
+                }
 
         if f"체화:{sname}" not in self.digested_sources:
             self.digested_sources.append(f"체화:{sname}")
@@ -2139,9 +2167,21 @@ class LivingCompanionField:
                 "native_scale_loci_preserved": ["display", "pointer", "keyboard", "time"],
                 "causal_boundary": "events are process/result records; observational co-occurrence is not causal proof",
             },
+            "spectral_gear_interaction": {
+                "status": spectral_gear_result.get("status"),
+                "shared_coordinate_frame": spectral_gear_result.get("shared_coordinate_frame"),
+                "input_modes": spectral_gear_result.get("input_modes"),
+                "interaction": spectral_gear_result.get("interaction"),
+                "interaction_delta": spectral_gear_result.get("interaction_delta"),
+                "resonance_before": spectral_gear_result.get("resonance_before"),
+                "resonance_after": spectral_gear_result.get("resonance_after"),
+                "claim_boundary": spectral_gear_result.get("claim_boundary"),
+            },
         }
         self.save_memory()
-        return self.get_state(rotor_state=None)
+        out = self.get_state(rotor_state=None)
+        out["spectral_gear_interaction"] = spectral_gear_result
+        return out
 
     def _compare_with_prior_observations(
         self,
