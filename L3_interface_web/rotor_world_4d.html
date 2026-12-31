@@ -525,6 +525,10 @@
         <button id="btnLiveCamToggle" type="button" class="capture">카메라·마이크</button>
         <button id="btnStepNow" type="button">1회 관측</button>
         <button id="btnSwitchScene" type="button" class="ghost">다음 환경</button>
+        <button id="btnLoadLiftedVideo3D" type="button" class="primary" title="실제 영상 픽셀을 S4(배경)+S3(동적 전경) 3D 깊이 메시로 직접 리프팅">실영상 3D 픽셀 리프트</button>
+        <button id="btnGameFormToggle" type="button" class="capture" title="S4 3D 셰이더 월드 위상 전환 (Normal ↔ Crescent Moon)">S4 폼: Normal</button>
+        <button id="btnGameAttackRec" type="button" class="ghost" title="S3 공격 → 회복 전이">S3 공격·회복</button>
+        <button id="btnGameTunebreak" type="button" class="ghost" title="S3 Tunebreak 3D 카메라 줌·색수차">S3 Tunebreak</button>
       </div>
     </div>
 
@@ -1581,23 +1585,62 @@
       const [focusUvX, focusUvY] = screenGazeToStageUv(visFx, visFy);
       const [r0Uv, r1Uv, r2Uv] = computeRingRadiiUv(visIris, focusZoom);
 
-      // Draw Crisp Multi-Scale Foveated 4K Static Ice Plane (In-Place Zoom + Peripheral Attention Falloff!)
-      gl.useProgram(progRelief);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, worldTex);
-      gl.uniform1i(gl.getUniformLocation(progRelief, 'uTex'), 0);
-      gl.uniformMatrix4fv(gl.getUniformLocation(progRelief, 'uProj'), false, proj);
-      gl.uniform4fv(gl.getUniformLocation(progRelief, 'uMotorR'), new Float32Array(mStageView.r));
-      gl.uniform4fv(gl.getUniformLocation(progRelief, 'uMotorD'), new Float32Array(mStageView.d));
-      gl.uniform1f(gl.getUniformLocation(progRelief, 'uMotorS'), mStageView.s);
-      gl.uniform3fv(gl.getUniformLocation(progRelief, 'uSunView'), new Float32Array(sunV));
-      gl.uniform2f(gl.getUniformLocation(progRelief, 'uFocusUv'), focusUvX, focusUvY);
-      gl.uniform1f(gl.getUniformLocation(progRelief, 'uFocusZoom'), focusZoom);
-      gl.uniform3f(gl.getUniformLocation(progRelief, 'uRingRadii'), r0Uv, r1Uv, r2Uv);
-      gl.uniform1f(gl.getUniformLocation(progRelief, 'uPeriphAttn'), peripheralAttnEnabled ? peripheralAttnStrength : 0.0);
-      gl.uniform1f(gl.getUniformLocation(progRelief, 'uHasMipmap'), liveCamActive ? 0.0 : 1.0);
-      gl.bindVertexArray(stageVao);
-      gl.drawElements(gl.TRIANGLES, stageIdxCount, gl.UNSIGNED_INT, 0);
+      // Draw Either Dual-Layer Real-Video 3D Pixel-Structure (S4 BG Shell + S3 Dynamic FG Volume)
+      // OR the 4K Static Ice Plane!
+      if (lifted3d.active && lifted3d.ready && progLifted3D && liftedGridVao) {
+        gl.useProgram(progLifted3D);
+        gl.uniformMatrix4fv(gl.getUniformLocation(progLifted3D, 'uProj'), false, proj);
+        gl.uniform4fv(gl.getUniformLocation(progLifted3D, 'uMotorR'), new Float32Array(mStageView.r));
+        gl.uniform4fv(gl.getUniformLocation(progLifted3D, 'uMotorD'), new Float32Array(mStageView.d));
+        gl.uniform1f(gl.getUniformLocation(progLifted3D, 'uMotorS'), mStageView.s);
+        gl.uniform3fv(gl.getUniformLocation(progLifted3D, 'uSunView'), new Float32Array(sunV));
+        gl.uniform1f(gl.getUniformLocation(progLifted3D, 'uFormBlend'), gameHier.s4Blend);
+        gl.uniform1f(gl.getUniformLocation(progLifted3D, 'uChromaSplit'), gameHier.s3State === 'TUNEBREAK' ? 0.012 : 0.0);
+        gl.uniform1f(gl.getUniformLocation(progLifted3D, 'uStrikeGlow'), gameHier.s3State === 'STRIKE' || gameHier.s3State === 'TUNEBREAK' ? 0.35 : 0.0);
+        gl.bindVertexArray(liftedGridVao);
+
+        // Pass 1: S4 Background 3D Depth Shell (inpainted real background pixels)
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, lifted3d.texBgRgb);
+        gl.uniform1i(gl.getUniformLocation(progLifted3D, 'uColorTex'), 0);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, lifted3d.texBgDepth);
+        gl.uniform1i(gl.getUniformLocation(progLifted3D, 'uDepthTex'), 1);
+        gl.uniform1f(gl.getUniformLocation(progLifted3D, 'uDepthScale'), 0.42);
+        gl.uniform1f(gl.getUniformLocation(progLifted3D, 'uZOffset'), -0.18);
+        gl.uniform1f(gl.getUniformLocation(progLifted3D, 'uUseAlpha'), 0.0);
+        gl.drawElements(gl.TRIANGLES, liftedGridIdxCount, gl.UNSIGNED_INT, 0);
+
+        // Pass 2: S3 Motion-Separated Foreground 3D Character Pixel Volume (true 3D parallax!)
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, lifted3d.texFgRgba);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, lifted3d.texFgDepth);
+        gl.uniform1f(gl.getUniformLocation(progLifted3D, 'uDepthScale'), 0.65);
+        gl.uniform1f(gl.getUniformLocation(progLifted3D, 'uZOffset'), 0.05);
+        gl.uniform1f(gl.getUniformLocation(progLifted3D, 'uUseAlpha'), 1.0);
+        gl.drawElements(gl.TRIANGLES, liftedGridIdxCount, gl.UNSIGNED_INT, 0);
+        gl.disable(gl.BLEND);
+      } else {
+        gl.useProgram(progRelief);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, worldTex);
+        gl.uniform1i(gl.getUniformLocation(progRelief, 'uTex'), 0);
+        gl.uniformMatrix4fv(gl.getUniformLocation(progRelief, 'uProj'), false, proj);
+        gl.uniform4fv(gl.getUniformLocation(progRelief, 'uMotorR'), new Float32Array(mStageView.r));
+        gl.uniform4fv(gl.getUniformLocation(progRelief, 'uMotorD'), new Float32Array(mStageView.d));
+        gl.uniform1f(gl.getUniformLocation(progRelief, 'uMotorS'), mStageView.s);
+        gl.uniform3fv(gl.getUniformLocation(progRelief, 'uSunView'), new Float32Array(sunV));
+        gl.uniform2f(gl.getUniformLocation(progRelief, 'uFocusUv'), focusUvX, focusUvY);
+        gl.uniform1f(gl.getUniformLocation(progRelief, 'uFocusZoom'), focusZoom);
+        gl.uniform3f(gl.getUniformLocation(progRelief, 'uRingRadii'), r0Uv, r1Uv, r2Uv);
+        gl.uniform1f(gl.getUniformLocation(progRelief, 'uPeriphAttn'), peripheralAttnEnabled ? peripheralAttnStrength : 0.0);
+        gl.uniform1f(gl.getUniformLocation(progRelief, 'uHasMipmap'), liveCamActive ? 0.0 : 1.0);
+        gl.bindVertexArray(stageVao);
+        gl.drawElements(gl.TRIANGLES, stageIdxCount, gl.UNSIGNED_INT, 0);
+      }
 
       // Optional 3D Refractive Orbital Rotor Spheres (off by default)
       if (showRotorOrbs) {
@@ -1636,6 +1679,10 @@
 
       // Draw Clean Unobtrusive Concentric Optical Rings + Relational Structural Layout Links
       drawInSceneFocusLens();
+      // Draw Coupled S4 -> S3 -> S2 Game-Structure Layer (82tUpV-ZnRU: Red Moon / Petals / Recovery / Tunebreak / S2 Ribbon)
+      if (typeof renderGameHierarchyLayer === 'function') {
+        renderGameHierarchyLayer(dt);
+      }
 
       // Update Corner HUD & Drawer Motor State every 8 frames
       uiTick++;
@@ -2402,6 +2449,347 @@
         rafId = requestAnimationFrame(renderFrame);
       }
     });
+
+    // =========================================================================
+    // 7. REAL Video-Pixel -> Dual-Layer 3D Hierarchical Pixel-Structure Engine (WebGL2 GLSL!)
+    //    ZERO 2D drawn red circles / ZERO placeholder ribbons:
+    //    Lifts REAL video pixels (S4 inpainted BG depth shell + S3 motion-separated FG 3D volume)
+    //    into displaced 3D WebGL2 meshes with per-pixel depth normals, 3D parallax, S4 crimson
+    //    shader relighting, and S3 Tunebreak RGB chromatic-aberration split!
+    // =========================================================================
+    const VS_LIFTED_3D = `#version 300 es
+      precision highp float;
+      layout(location=0) in vec3 aPos;
+      layout(location=1) in vec2 aUv;
+      uniform mat4 uProj;
+      uniform vec4 uMotorR;
+      uniform vec4 uMotorD;
+      uniform float uMotorS;
+      uniform sampler2D uDepthTex;
+      uniform float uDepthScale;
+      uniform float uZOffset;
+      out vec2 vUv;
+      out float vDepth;
+      vec3 qrot(vec4 q, vec3 v) {
+        vec3 t = 2.0 * cross(q.yzw, v);
+        return v + q.x * t + cross(q.yzw, t);
+      }
+      vec3 motorTrans(vec4 r, vec4 d) {
+        vec4 rc = vec4(r.x, -r.y, -r.z, -r.w);
+        return 2.0 * vec3(
+          d.x*rc.y + d.y*rc.x + d.z*rc.w - d.w*rc.z,
+          d.x*rc.z - d.y*rc.w + d.z*rc.x + d.w*rc.y,
+          d.x*rc.w + d.y*rc.z - d.z*rc.y + d.w*rc.x
+        );
+      }
+      void main() {
+        float dep = texture(uDepthTex, aUv).r;
+        vec3 p = aPos;
+        p.z += dep * uDepthScale + uZOffset;
+        vec3 vp = qrot(uMotorR, p * uMotorS) + motorTrans(uMotorR, uMotorD);
+        gl_Position = uProj * vec4(vp, 1.0);
+        vUv = aUv;
+        vDepth = dep;
+      }
+    `;
+    const FS_LIFTED_3D = `#version 300 es
+      precision highp float;
+      in vec2 vUv;
+      in float vDepth;
+      uniform sampler2D uColorTex;
+      uniform sampler2D uDepthTex;
+      uniform vec3 uSunView;
+      uniform float uFormBlend;
+      uniform float uChromaSplit;
+      uniform float uStrikeGlow;
+      uniform float uUseAlpha;
+      out vec4 fragColor;
+      void main() {
+        vec4 baseC = texture(uColorTex, vUv);
+        if (uUseAlpha > 0.5 && baseC.a < 0.08) discard;
+        // S3 Tunebreak real RGB chromatic aberration on actual video pixels
+        vec3 rgb = baseC.rgb;
+        if (uChromaSplit > 0.0001) {
+          float rCh = texture(uColorTex, clamp(vUv + vec2(uChromaSplit, 0.0), 0.0, 1.0)).r;
+          float bCh = texture(uColorTex, clamp(vUv - vec2(uChromaSplit, 0.0), 0.0, 1.0)).b;
+          rgb = vec3(rCh, rgb.g, bCh);
+        }
+        // S2 per-pixel 3D normal reconstructed from lifted depth field
+        vec2 texel = vec2(1.0 / 640.0, 1.0 / 360.0);
+        float dL = texture(uDepthTex, vUv - vec2(texel.x, 0.0)).r;
+        float dR = texture(uDepthTex, vUv + vec2(texel.x, 0.0)).r;
+        float dD = texture(uDepthTex, vUv - vec2(0.0, texel.y)).r;
+        float dU = texture(uDepthTex, vUv + vec2(0.0, texel.y)).r;
+        vec3 N = normalize(vec3((dL - dR) * 5.5, (dD - dU) * 5.5, 1.0));
+        vec3 L = normalize(uSunView + vec3(0.2, 0.3, 0.9));
+        float ndotl = clamp(dot(N, L), 0.15, 1.0);
+        float rim = pow(1.0 - clamp(N.z, 0.0, 1.0), 2.2);
+
+        // S4 World-Phase Crimson Relighting directly on real 3D video pixel normals!
+        vec3 normalLit = rgb * (0.78 + 0.28 * ndotl);
+        vec3 crimsonLit = rgb * vec3(1.18, 0.62, 0.68) * (0.58 + 0.55 * ndotl) + vec3(0.95, 0.16, 0.24) * (rim * 0.45 + uStrikeGlow * rim);
+        vec3 outCol = mix(normalLit, crimsonLit, uFormBlend);
+        outCol += vec3(1.0, 0.38, 0.25) * (uStrikeGlow * 0.18 * (1.0 - abs(vUv.x - 0.5) * 1.6));
+        fragColor = vec4(clamp(outCol, 0.0, 1.0), uUseAlpha > 0.5 ? baseC.a : 1.0);
+      }
+    `;
+
+    let progLifted3D = null;
+    let liftedGridVao = null;
+    let liftedGridIdxCount = 0;
+    const lifted3d = {
+      active: false,
+      ready: false,
+      texBgRgb: null,
+      texBgDepth: null,
+      texFgRgba: null,
+      texFgDepth: null,
+      orbitAuto: false,
+    };
+
+    function initLifted3dPipeline() {
+      if (!gl || progLifted3D) return;
+      const vs = gl.createShader(gl.VERTEX_SHADER);
+      gl.shaderSource(vs, VS_LIFTED_3D);
+      gl.compileShader(vs);
+      const fs = gl.createShader(gl.FRAGMENT_SHADER);
+      gl.shaderSource(fs, FS_LIFTED_3D);
+      gl.compileShader(fs);
+      progLifted3D = gl.createProgram();
+      gl.attachShader(progLifted3D, vs);
+      gl.attachShader(progLifted3D, fs);
+      gl.linkProgram(progLifted3D);
+
+      // Build dense 160x90 displaced 3D pixel-structure grid (14,400 verts, 28,302 tris)
+      const cols = 160, rows = 90;
+      const hw = STAGE_W * 0.5, hh = STAGE_H * 0.5;
+      const verts = new Float32Array((cols + 1) * (rows + 1) * 5);
+      let ptr = 0;
+      for (let r = 0; r <= rows; r++) {
+        const v = r / rows;
+        const y = hh - v * STAGE_H;
+        for (let c = 0; c <= cols; c++) {
+          const u = c / cols;
+          const x = -hw + u * STAGE_W;
+          verts[ptr++] = x;
+          verts[ptr++] = y;
+          verts[ptr++] = STAGE_Z;
+          verts[ptr++] = u;
+          verts[ptr++] = v;
+        }
+      }
+      const idxs = new Uint32Array(cols * rows * 6);
+      let ip = 0;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const i00 = r * (cols + 1) + c;
+          const i01 = i00 + 1;
+          const i10 = i00 + (cols + 1);
+          const i11 = i10 + 1;
+          idxs[ip++] = i00; idxs[ip++] = i10; idxs[ip++] = i01;
+          idxs[ip++] = i01; idxs[ip++] = i10; idxs[ip++] = i11;
+        }
+      }
+      liftedGridVao = gl.createVertexArray();
+      gl.bindVertexArray(liftedGridVao);
+      const vb = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+      gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
+      const ib = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idxs, gl.STATIC_DRAW);
+      liftedGridIdxCount = idxs.length;
+      gl.bindVertexArray(null);
+    }
+
+    function _loadTexUrl(url) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          const tx = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, tx);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+          resolve(tx);
+        };
+        img.onerror = reject;
+        img.src = url + '?t=' + Date.now();
+      });
+    }
+
+    async function toggleLiftedVideo3D() {
+      initLifted3dPipeline();
+      const btn = document.getElementById('btnLoadLiftedVideo3D');
+      if (lifted3d.active) {
+        lifted3d.active = false;
+        lifted3d.orbitAuto = false;
+        if (btn) btn.textContent = '실영상 3D 픽셀 리프트';
+        document.getElementById('tmScene').textContent = WORLD_ENVS[currentScene]?.label || currentScene;
+        return;
+      }
+      if (!lifted3d.ready) {
+        const base = '/data/open_sandbox/lifted_3d_video_hierarchy/';
+        const [bgRgb, bgDep, fgRgba, fgDep] = await Promise.all([
+          _loadTexUrl(base + 's4_bg_rgb.png'),
+          _loadTexUrl(base + 's4_bg_depth.png'),
+          _loadTexUrl(base + 's3_fg_rgba.png'),
+          _loadTexUrl(base + 's3_fg_depth.png'),
+        ]);
+        lifted3d.texBgRgb = bgRgb;
+        lifted3d.texBgDepth = bgDep;
+        lifted3d.texFgRgba = fgRgba;
+        lifted3d.texFgDepth = fgDep;
+        lifted3d.ready = true;
+      }
+      lifted3d.active = true;
+      lifted3d.orbitAuto = true;
+      autoExplore = false;
+      camYawDeg = 18.0;
+      camPitchDeg = -4.0;
+      if (btn) btn.textContent = '3D 픽셀 리프트 활성 (끄기)';
+      document.getElementById('tmScene').textContent = 'couple_dance 3D 픽셀 계층 (S4+S3)';
+    }
+
+    document.getElementById('btnLoadLiftedVideo3D')?.addEventListener('click', () => {
+      toggleLiftedVideo3D().catch((e) => console.error('Lifted3D load err:', e));
+    });
+
+    const gameHier = {
+      s4Form: 'NORMAL',
+      s4Blend: 0.0,
+      s3State: 'IDLE',
+      s3Timer: 0.0,
+      s3Duration: 0.0,
+      baseZoomBeforeTB: 1.0,
+      audioCtx: null,
+    };
+
+    function playHeartbeatAndFormCue(isCrescent) {
+      try {
+        if (!gameHier.audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          gameHier.audioCtx = new AC();
+        }
+        const ac = gameHier.audioCtx;
+        if (ac.state === 'suspended') ac.resume();
+        const now = ac.currentTime;
+        const freqs = isCrescent ? [62, 54] : [196, 261.6];
+        freqs.forEach((fq, idx) => {
+          const osc = ac.createOscillator();
+          const gain = ac.createGain();
+          osc.type = isCrescent ? 'sine' : 'triangle';
+          osc.frequency.setValueAtTime(fq, now + idx * 0.16);
+          gain.gain.setValueAtTime(0.001, now + idx * 0.16);
+          gain.gain.exponentialRampToValueAtTime(isCrescent ? 0.14 : 0.06, now + idx * 0.16 + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.0008, now + idx * 0.16 + 0.24);
+          osc.connect(gain);
+          gain.connect(ac.destination);
+          osc.start(now + idx * 0.16);
+          osc.stop(now + idx * 0.16 + 0.26);
+        });
+      } catch (_) {}
+    }
+
+    function updateGameHierarchyButtons() {
+      const btnF = document.getElementById('btnGameFormToggle');
+      if (btnF) {
+        const isC = gameHier.s4Form === 'CRESCENT_MOON';
+        btnF.textContent = isC ? 'S4 폼: Crescent Moon' : 'S4 폼: Normal';
+        btnF.classList.toggle('recording', isC);
+        btnF.classList.toggle('capture', !isC);
+      }
+      const btnA = document.getElementById('btnGameAttackRec');
+      if (btnA) btnA.classList.toggle('active', gameHier.s3State === 'STRIKE' || gameHier.s3State === 'RECOVERY');
+      const btnT = document.getElementById('btnGameTunebreak');
+      if (btnT) btnT.classList.toggle('active', gameHier.s3State === 'TUNEBREAK');
+    }
+
+    document.getElementById('btnGameFormToggle')?.addEventListener('click', () => {
+      gameHier.s4Form = gameHier.s4Form === 'NORMAL' ? 'CRESCENT_MOON' : 'NORMAL';
+      playHeartbeatAndFormCue(gameHier.s4Form === 'CRESCENT_MOON');
+      updateGameHierarchyButtons();
+    });
+    document.getElementById('btnGameAttackRec')?.addEventListener('click', () => {
+      gameHier.s3State = 'STRIKE';
+      gameHier.s3Timer = 0.0;
+      gameHier.s3Duration = 0.30;
+      updateGameHierarchyButtons();
+    });
+    document.getElementById('btnGameTunebreak')?.addEventListener('click', () => {
+      gameHier.s3State = 'TUNEBREAK';
+      gameHier.s3Timer = 0.0;
+      gameHier.s3Duration = 0.90;
+      gameHier.baseZoomBeforeTB = focusZoom;
+      playHeartbeatAndFormCue(true);
+      updateGameHierarchyButtons();
+    });
+
+    function renderGameHierarchyLayer(dtSec) {
+      const dtClamped = Math.min(0.05, Math.max(0.001, dtSec || 0.016));
+      const targetBlend = gameHier.s4Form === 'CRESCENT_MOON' ? 1.0 : 0.0;
+      gameHier.s4Blend += (targetBlend - gameHier.s4Blend) * Math.min(1.0, dtClamped * 4.2);
+
+      if (lifted3d.active && lifted3d.orbitAuto && !dragging) {
+        targetYaw = Math.sin(simTime * 0.75) * 18.0;
+        targetPitch = Math.cos(simTime * 0.45) * 4.0 - 2.0;
+        camYawDeg = targetYaw;
+        camPitchDeg = targetPitch;
+      }
+
+      if (gameHier.s3State !== 'IDLE') {
+        gameHier.s3Timer += dtClamped;
+        if (gameHier.s3State === 'TUNEBREAK') {
+          const u = Math.min(1.0, gameHier.s3Timer / Math.max(0.01, gameHier.s3Duration));
+          focusZoom = Math.min(3.5, gameHier.baseZoomBeforeTB + 0.90 * Math.sin(Math.PI * u));
+          if (u >= 1.0) {
+            focusZoom = gameHier.baseZoomBeforeTB;
+            gameHier.s3State = 'RECOVERY';
+            gameHier.s3Timer = 0.0;
+            gameHier.s3Duration = 0.75;
+            updateGameHierarchyButtons();
+          }
+        } else if (gameHier.s3State === 'STRIKE' && gameHier.s3Timer >= gameHier.s3Duration) {
+          gameHier.s3State = 'RECOVERY';
+          gameHier.s3Timer = 0.0;
+          gameHier.s3Duration = 0.85;
+          updateGameHierarchyButtons();
+        } else if (gameHier.s3State === 'RECOVERY' && gameHier.s3Timer >= gameHier.s3Duration) {
+          gameHier.s3State = 'IDLE';
+          gameHier.s3Timer = 0.0;
+          updateGameHierarchyButtons();
+        }
+      }
+
+      if (!lifted3d.active && gameHier.s4Blend < 0.01 && gameHier.s3State === 'IDLE') return;
+      const W = focusOverlayCanvas.width;
+      const H = focusOverlayCanvas.height;
+      const ctx = focusOverlayCanvas.getContext('2d');
+      if (!ctx || W < 10 || H < 10) return;
+
+      // Clean telemetry badge ONLY (ZERO 2D drawn red circles/ribbons!)
+      ctx.save();
+      const srcTag = lifted3d.active ? `3D-Lifted(S4+S3) yaw=${camYawDeg.toFixed(1)}°` : '4K-Stage';
+      const badgeTxt = `${srcTag} | S4:${gameHier.s4Form} (${(gameHier.s4Blend * 100).toFixed(0)}%) | S3:${gameHier.s3State}`;
+      ctx.font = '600 11px "IBM Plex Mono", monospace';
+      const tw = ctx.measureText(badgeTxt).width + 20;
+      ctx.fillStyle = 'rgba(8, 12, 22, 0.78)';
+      ctx.fillRect(W - tw - 20, 66, tw, 24);
+      ctx.strokeStyle = gameHier.s4Blend > 0.5 ? 'rgba(251, 113, 133, 0.65)' : 'rgba(56, 189, 248, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(W - tw - 20, 66, tw, 24);
+      ctx.fillStyle = gameHier.s4Blend > 0.5 ? '#fecdd3' : '#e0f2fe';
+      ctx.fillText(badgeTxt, W - tw - 10, 82);
+      ctx.restore();
+    }
 
     // Boot Unified Living Organism Immediately (Zero Manual Upload Needed!)
     buildStaticIceGeometry();

@@ -24,5 +24,17 @@ from L1_causal_core.math_substrate.rotor_math import (
     FractalStructuralDiscernment,
     GenerativeScaleRotor,
     ReverseTopoAutodiffScalar,
+    AlgebraicGroup,
+    AlgebraicVectorSpace,
+    make_scalar_space,
+    make_tuple_vector_space,
+    make_function_space,
+    make_matrix_space,
+    make_integer_additive_group,
+    make_causal_rotor_group,
+    ScaleUnitQuantity,
+    make_scale_unit_multiplicative_group,
+    SlotCandidate,
+    StructuralCausalEquation,
 )
-__all__ = ['skew_symmetrize', 'expm_skew', 'logm_orthogonal_approx', 'CausalRotor', 'CausalFractalNode', 'CausalFractalAtlas', 'DialBasis', 'DualRotorDialLearner', 'DualRotorProtocolGate', 'BASE_AXES', 'UnitSpec', 'LanguageCognitiveUnit', 'DimensionalUnitRotor', 'LoadPathScalePrism', 'UniversalAssociativeRotorProcess', 'OpponentChromaticSpectrumManifold', 'LogScaleRetinexAndUniversalUnitEngine', 'RotorAxis', 'RotorProgramField', 'SelfDifferentiatingRotorNode', 'BreathScaleRotorFrame', 'PurePrismRotorField', 'FractalStructuralDiscernment', 'GenerativeScaleRotor', 'ReverseTopoAutodiffScalar']
+__all__ = ['skew_symmetrize', 'expm_skew', 'logm_orthogonal_approx', 'CausalRotor', 'CausalFractalNode', 'CausalFractalAtlas', 'DialBasis', 'DualRotorDialLearner', 'DualRotorProtocolGate', 'BASE_AXES', 'UnitSpec', 'LanguageCognitiveUnit', 'DimensionalUnitRotor', 'LoadPathScalePrism', 'UniversalAssociativeRotorProcess', 'OpponentChromaticSpectrumManifold', 'LogScaleRetinexAndUniversalUnitEngine', 'RotorAxis', 'RotorProgramField', 'SelfDifferentiatingRotorNode', 'BreathScaleRotorFrame', 'PurePrismRotorField', 'FractalStructuralDiscernment', 'GenerativeScaleRotor', 'ReverseTopoAutodiffScalar', 'AlgebraicGroup', 'AlgebraicVectorSpace', 'make_scalar_space', 'make_tuple_vector_space', 'make_function_space', 'make_matrix_space', 'make_integer_additive_group', 'make_causal_rotor_group', 'ScaleUnitQuantity', 'make_scale_unit_multiplicative_group', 'SlotCandidate', 'StructuralCausalEquation']

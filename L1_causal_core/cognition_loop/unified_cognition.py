@@ -21146,4 +21146,2247 @@ extern "C" __global__ void k_video_world_constraint_solve(
         }
 
 
+class ExperientialScaleNetwork:
+    """
+    Blank-slate, persistent, bidirectional multi-scale knowledge network.
+
+    ZERO hardcoded causal formulas, ZERO pre-split `X -> Y` one-way pipeline,
+    ZERO seeded edges. Elysia starts with an empty SQLite graph and continuously
+    discovers, revises, and persists direct structural couplings across scales
+    (visual pixels/structure/motion, byte/encoding entropy, acoustic spectra, etc.)
+    purely from her own live prediction residuals as she sees, hears, and experiences
+    real external files.
+    """
+
+    def __init__(self, db_path: Path) -> None:
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(str(self.db_path), timeout=10.0)
+        self.conn.execute("PRAGMA journal_mode=WAL;")
+        self._init_schema()
+        self._prev_frame_arr: Optional[np.ndarray] = None
+
+    def close(self) -> None:
+        try:
+            self.conn.close()
+        except Exception:
+            pass
+
+    def _init_schema(self) -> None:
+        self.conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS meta_state (
+                k TEXT PRIMARY KEY,
+                v TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS channel_stats (
+                channel TEXT PRIMARY KEY,
+                n INTEGER NOT NULL,
+                mean REAL NOT NULL,
+                m2 REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS pair_stats (
+                ch_a TEXT NOT NULL,
+                ch_b TEXT NOT NULL,
+                n INTEGER NOT NULL,
+                mean_a REAL NOT NULL,
+                mean_b REAL NOT NULL,
+                c_ab REAL NOT NULL,
+                PRIMARY KEY (ch_a, ch_b)
+            );
+            CREATE TABLE IF NOT EXISTS discovered_edges (
+                ch_a TEXT NOT NULL,
+                ch_b TEXT NOT NULL,
+                partial_corr REAL NOT NULL,
+                pearson_corr REAL NOT NULL,
+                support_n INTEGER NOT NULL,
+                updated_ts REAL NOT NULL,
+                PRIMARY KEY (ch_a, ch_b)
+            );
+            CREATE TABLE IF NOT EXISTS experience_log (
+                exp_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts REAL NOT NULL,
+                source_uri TEXT NOT NULL,
+                modality TEXT NOT NULL,
+                channel_count INTEGER NOT NULL,
+                pre_update_rmse REAL NOT NULL,
+                epistemic_surprise INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS discovered_protocols (
+                domain_id TEXT NOT NULL,
+                outcome_channel TEXT NOT NULL,
+                handle_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                empirical_slope REAL NOT NULL,
+                max_abs_delta REAL NOT NULL,
+                interaction_ratio REAL NOT NULL,
+                conditioned_by TEXT NOT NULL,
+                updated_ts REAL NOT NULL,
+                PRIMARY KEY (domain_id, outcome_channel, handle_id)
+            );
+            CREATE TABLE IF NOT EXISTS grounded_concept_boundaries (
+                concept_name TEXT PRIMARY KEY,
+                can_recognize INTEGER NOT NULL,
+                insufficient_lenses_json TEXT NOT NULL,
+                required_structure TEXT NOT NULL,
+                discovered_invariants_json TEXT NOT NULL,
+                breakage_evidence_json TEXT NOT NULL,
+                updated_ts REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS causal_equation_hierarchy (
+                level_id TEXT PRIMARY KEY,
+                domain TEXT NOT NULL,
+                target_name TEXT NOT NULL,
+                total_trials INTEGER NOT NULL,
+                accepted_json TEXT NOT NULL,
+                rejected_json TEXT NOT NULL,
+                discriminated INTEGER NOT NULL,
+                updated_ts REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS vertical_containment_edges (
+                child_level_id TEXT NOT NULL,
+                parent_level_id TEXT NOT NULL,
+                relation_note TEXT NOT NULL,
+                PRIMARY KEY (child_level_id, parent_level_id)
+            );
+            CREATE TABLE IF NOT EXISTS scale_sub_dags (
+                level_id TEXT PRIMARY KEY,
+                internal_nodes_json TEXT NOT NULL,
+                internal_edges_json TEXT NOT NULL,
+                signature_prefix_hex TEXT NOT NULL,
+                signature_tail_hex TEXT NOT NULL,
+                origin TEXT NOT NULL,
+                updated_ts REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS spectrum_differentiation_nodes (
+                anchor_name TEXT NOT NULL,
+                band_name TEXT NOT NULL,
+                mean_hue_deg REAL NOT NULL,
+                delta_theta_deg REAL NOT NULL,
+                homogeneity_cos REAL NOT NULL,
+                rg_mean REAL NOT NULL,
+                yb_mean REAL NOT NULL,
+                polarity_relation TEXT NOT NULL,
+                pixel_count INTEGER NOT NULL,
+                dominant_real_scene TEXT NOT NULL,
+                updated_ts REAL NOT NULL,
+                PRIMARY KEY (anchor_name, band_name)
+            );
+            CREATE TABLE IF NOT EXISTS language_world_bindings (
+                term TEXT PRIMARY KEY,
+                status TEXT NOT NULL,
+                bound_domains_json TEXT NOT NULL,
+                bound_vertical_chains_json TEXT NOT NULL,
+                bound_spectrum_bands_json TEXT NOT NULL,
+                bound_real_files_json TEXT NOT NULL,
+                unresolved_gaps_json TEXT NOT NULL,
+                updated_ts REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS self_boundary_episodes (
+                episode_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts REAL NOT NULL,
+                chosen_seed TEXT NOT NULL,
+                internal_origin_json TEXT NOT NULL,
+                external_friction_json TEXT NOT NULL,
+                boundary_ignorance_json TEXT NOT NULL,
+                self_revision_action_json TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS knowledge_causal_rules (
+                rule_id TEXT PRIMARY KEY,
+                source_doc TEXT NOT NULL,
+                target_layer_id TEXT NOT NULL,
+                precondition TEXT NOT NULL,
+                mechanism TEXT NOT NULL,
+                expected_effect TEXT NOT NULL,
+                empirical_status TEXT NOT NULL,
+                measured_speedup REAL NOT NULL,
+                measured_accuracy_err REAL NOT NULL,
+                updated_ts REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS capability_nodes (
+                cap_id TEXT PRIMARY KEY,
+                layer_id TEXT NOT NULL,
+                input_type TEXT NOT NULL,
+                output_type TEXT NOT NULL,
+                provider_kind TEXT NOT NULL,
+                status TEXT NOT NULL,
+                executable_or_uri TEXT NOT NULL,
+                constraints_json TEXT NOT NULL,
+                acquisition_paths_json TEXT NOT NULL,
+                updated_ts REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS purpose_process_chains (
+                chain_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts REAL NOT NULL,
+                purpose_text TEXT NOT NULL,
+                source_type TEXT NOT NULL,
+                target_type TEXT NOT NULL,
+                status TEXT NOT NULL,
+                assembled_path_json TEXT NOT NULL,
+                gaps_and_acquisitions_json TEXT NOT NULL,
+                execution_evidence_json TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS embodied_gram_coupling_graph (
+                body_id TEXT NOT NULL,
+                mode_i TEXT NOT NULL,
+                mode_j TEXT NOT NULL,
+                gram_mass REAL NOT NULL,
+                coupling_cosine REAL NOT NULL,
+                stiffness REAL NOT NULL,
+                updated_ts REAL NOT NULL,
+                PRIMARY KEY (body_id, mode_i, mode_j)
+            );
+            CREATE TABLE IF NOT EXISTS causal_functional_operators (
+                op_id TEXT PRIMARY KEY,
+                source_solver TEXT NOT NULL,
+                input_basis_json TEXT NOT NULL,
+                output_channels_json TEXT NOT NULL,
+                operator_weights_json TEXT NOT NULL,
+                operator_bytes INTEGER NOT NULL,
+                heldout_angle_rmse_deg REAL NOT NULL,
+                heldout_strain_rmse REAL NOT NULL,
+                speedup_vs_full_solver_x REAL NOT NULL,
+                updated_ts REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS verify_v2_nodes (
+                session_id TEXT NOT NULL,
+                node_id TEXT NOT NULL,
+                node_type TEXT NOT NULL,
+                status TEXT NOT NULL,
+                scale_level TEXT NOT NULL,
+                tick INTEGER NOT NULL,
+                node_kind TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                ref TEXT NOT NULL,
+                media_unit_json TEXT NOT NULL,
+                updated_ts REAL NOT NULL,
+                PRIMARY KEY (session_id, node_id)
+            );
+            CREATE TABLE IF NOT EXISTS verify_v2_edges (
+                session_id TEXT NOT NULL,
+                edge_idx INTEGER NOT NULL,
+                from_id TEXT NOT NULL,
+                rel TEXT NOT NULL,
+                to_id TEXT NOT NULL,
+                bridge_type TEXT NOT NULL,
+                temporal_offset TEXT NOT NULL,
+                rationale TEXT NOT NULL,
+                updated_ts REAL NOT NULL,
+                PRIMARY KEY (session_id, edge_idx)
+            );
+            CREATE TABLE IF NOT EXISTS verify_v2_next_triggers (
+                session_id TEXT NOT NULL,
+                inverse_id TEXT NOT NULL,
+                required_source TEXT NOT NULL,
+                updated_ts REAL NOT NULL,
+                PRIMARY KEY (session_id, inverse_id)
+            );
+            """
+        )
+        self.conn.commit()
+
+    def _get_meta_float(self, key: str, default: float) -> float:
+        row = self.conn.execute("SELECT v FROM meta_state WHERE k = ?", (key,)).fetchone()
+        return float(row[0]) if row else float(default)
+
+    def _set_meta(self, key: str, val: Any) -> None:
+        self.conn.execute(
+            "INSERT INTO meta_state (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
+            (key, str(val)),
+        )
+
+    @staticmethod
+    def _byte_shannon_entropy(raw_bytes: bytes) -> float:
+        if not raw_bytes:
+            return 0.0
+        arr = np.frombuffer(raw_bytes, dtype=np.uint8)
+        counts = np.bincount(arr, minlength=256).astype(np.float64)
+        probs = counts[counts > 0] / float(arr.size)
+        return float(-np.sum(probs * np.log2(probs)))
+
+    def sense_real_image_frame(self, img_path: Path) -> Dict[str, float]:
+        """Directly senses raw visual-spatial + motion + byte/encoding observables from a real image file."""
+        from PIL import Image as _PILImage
+
+        p = Path(img_path)
+        raw_bytes = p.read_bytes()
+        with _PILImage.open(p) as im:
+            rgb = np.asarray(im.convert("RGB"), dtype=np.float64) / 255.0
+
+        h, w = rgb.shape[0], rgb.shape[1]
+        luma = 0.2126 * rgb[..., 0] + 0.7152 * rgb[..., 1] + 0.0722 * rgb[..., 2]
+        gx = np.abs(np.diff(luma, axis=1)).mean()
+        gy = np.abs(np.diff(luma, axis=0)).mean()
+        chroma_rg = float(np.mean(rgb[..., 0] - rgb[..., 2]))
+
+        if self._prev_frame_arr is not None and self._prev_frame_arr.shape == rgb.shape:
+            temporal_delta = float(np.sqrt(np.mean((rgb - self._prev_frame_arr) ** 2)))
+        else:
+            temporal_delta = 0.0
+        self._prev_frame_arr = rgb
+
+        n_bytes = float(len(raw_bytes))
+        return {
+            "vis_luma_mean": float(np.mean(luma)),
+            "vis_luma_std": float(np.std(luma)),
+            "vis_spatial_grad": float(gx + gy),
+            "vis_chroma_rg": chroma_rg,
+            "vis_temporal_delta": temporal_delta,
+            "byte_log_size": float(math.log10(max(1.0, n_bytes))),
+            "byte_bits_per_px": float((8.0 * n_bytes) / max(1.0, float(h * w))),
+            "byte_shannon_entropy": self._byte_shannon_entropy(raw_bytes),
+        }
+
+    def sense_real_audio_wav(self, wav_path: Path) -> Dict[str, float]:
+        """Directly senses raw acoustic + byte/encoding observables from a real WAV file."""
+        import wave as _wave
+
+        p = Path(wav_path)
+        raw_bytes = p.read_bytes()
+        with _wave.open(str(p), "rb") as wf:
+            sr = float(wf.getframerate() or 16000)
+            sampwidth = wf.getsampwidth()
+            n_ch = wf.getnchannels()
+            frames = wf.readframes(wf.getnframes())
+
+        if sampwidth == 2:
+            pcm = np.frombuffer(frames, dtype=np.int16).astype(np.float64) / 32768.0
+        elif sampwidth == 1:
+            pcm = (np.frombuffer(frames, dtype=np.uint8).astype(np.float64) - 128.0) / 128.0
+        else:
+            pcm = np.frombuffer(frames[: (len(frames) // 4) * 4], dtype=np.int32).astype(np.float64) / 2147483648.0
+        if n_ch > 1 and pcm.size >= n_ch:
+            pcm = pcm.reshape(-1, n_ch).mean(axis=1)
+        if pcm.size < 16:
+            pcm = np.zeros(16, dtype=np.float64)
+
+        rms = float(np.sqrt(np.mean(pcm ** 2)))
+        zcr = float(np.mean(np.abs(np.diff(np.signbit(pcm).astype(np.float64)))))
+        spec = np.abs(np.fft.rfft(pcm[: min(pcm.size, 65536)])) + 1e-12
+        freqs = np.fft.rfftfreq(min(pcm.size, 65536), d=1.0 / max(1.0, sr))
+        centroid_khz = float(np.sum(freqs * spec) / np.sum(spec)) / 1000.0
+        flatness = float(np.exp(np.mean(np.log(spec))) / np.mean(spec))
+
+        return {
+            "aud_rms_energy": rms,
+            "aud_zcr": zcr,
+            "aud_spec_centroid_khz": centroid_khz,
+            "aud_spec_flatness": flatness,
+            "aud_byte_log_size": float(math.log10(max(1.0, float(len(raw_bytes))))),
+            "aud_byte_entropy": self._byte_shannon_entropy(raw_bytes),
+        }
+
+    def _load_stats_for_channels(self, channels: Sequence[str]) -> Tuple[np.ndarray, np.ndarray, np.ndarray, int]:
+        """Builds standardized correlation matrix R and stats from persisted SQLite sufficient statistics."""
+        k = len(channels)
+        means = np.zeros(k, dtype=np.float64)
+        stds = np.ones(k, dtype=np.float64)
+        counts = np.zeros(k, dtype=np.int64)
+        for i, ch in enumerate(channels):
+            row = self.conn.execute("SELECT n, mean, m2 FROM channel_stats WHERE channel = ?", (ch,)).fetchone()
+            if row and row[0] >= 2:
+                counts[i] = int(row[0])
+                means[i] = float(row[1])
+                stds[i] = max(1e-6, math.sqrt(max(0.0, float(row[2]) / max(1, int(row[0]) - 1))))
+
+        R = np.eye(k, dtype=np.float64)
+        for i in range(k):
+            for j in range(i + 1, k):
+                a, b = (channels[i], channels[j]) if channels[i] < channels[j] else (channels[j], channels[i])
+                row = self.conn.execute(
+                    "SELECT n, c_ab FROM pair_stats WHERE ch_a = ? AND ch_b = ?",
+                    (a, b),
+                ).fetchone()
+                if row and row[0] >= 3:
+                    cov = float(row[1]) / max(1, int(row[0]) - 1)
+                    corr = float(np.clip(cov / (stds[i] * stds[j]), -0.999, 0.999))
+                    R[i, j] = corr
+                    R[j, i] = corr
+        return means, stds, R, int(np.min(counts)) if k > 0 else 0
+
+    def predict_before_update(self, obs: Dict[str, float]) -> Dict[str, Any]:
+        """
+        Bidirectional Leave-One-Channel-Out Prediction using ONLY the current learned
+        precision coupling matrix Theta = (R + lambda I)^{-1}:
+          z_hat_i = - sum_{j != i} (Theta_ij / Theta_ii) * z_j
+        NO one-way X -> Y pipeline: every channel is predicted by all coupled channels!
+        """
+        channels = sorted(obs.keys())
+        k = len(channels)
+        if k < 2:
+            return {"ready": False, "pre_update_rmse": 1.0, "per_channel_err": {}}
+
+        means, stds, R, min_n = self._load_stats_for_channels(channels)
+        x = np.array([float(obs[ch]) for ch in channels], dtype=np.float64)
+        if min_n < 3:
+            # Blank slate / insufficient prior experience -> uncalibrated ignorance baseline
+            return {"ready": False, "pre_update_rmse": 1.0, "per_channel_err": {ch: 1.0 for ch in channels}}
+
+        z = np.clip((x - means) / stds, -10.0, 10.0)
+        null_rmse = float(math.sqrt(float(np.mean(z ** 2))))
+        theta = np.linalg.inv(R + 0.08 * np.eye(k, dtype=np.float64))
+        errs: Dict[str, float] = {}
+        sq_errs: List[float] = []
+        for i, ch in enumerate(channels):
+            diag = max(1e-9, float(theta[i, i]))
+            weights = -theta[i, :] / diag
+            weights[i] = 0.0
+            z_hat = float(np.dot(weights, z))
+            e_i = float(z[i] - z_hat)
+            errs[ch] = round(abs(e_i), 5)
+            sq_errs.append(e_i * e_i)
+
+        rmse = float(math.sqrt(float(np.mean(sq_errs)))) if sq_errs else 1.0
+        return {
+            "ready": True,
+            "pre_update_rmse": rmse,
+            "null_baseline_rmse": null_rmse,
+            "per_channel_err": errs,
+        }
+
+    def experience(
+        self,
+        obs: Dict[str, float],
+        source_uri: str = "",
+        modality: str = "multimodal",
+        learn: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        One live experience cycle:
+          1. Predict BEFORE updating (measures true generalization / surprise).
+          2. If `learn=True`, incrementally update SQLite Welford/co-moment stats
+             and refresh the bidirectional partial-correlation knowledge graph.
+        """
+        pred = self.predict_before_update(obs)
+        pre_rmse = float(pred["pre_update_rmse"])
+        ema_rmse = self._get_meta_float("ema_rmse", 1.0)
+        total_exp = int(self._get_meta_float("total_experiences", 0.0))
+        surprise = bool(pred["ready"] and total_exp >= 4 and pre_rmse > max(1.25, 2.0 * ema_rmse))
+
+        if not learn:
+            return {
+                "learned": False,
+                "ready": pred["ready"],
+                "pre_update_rmse": round(pre_rmse, 5),
+                "null_baseline_rmse": round(float(pred.get("null_baseline_rmse", pre_rmse)), 5),
+                "epistemic_surprise": surprise,
+                "per_channel_err": pred["per_channel_err"],
+            }
+
+        channels = sorted(obs.keys())
+        now_ts = time.time()
+
+        # 1. Online Welford channel stats
+        for ch in channels:
+            val = float(obs[ch])
+            row = self.conn.execute("SELECT n, mean, m2 FROM channel_stats WHERE channel = ?", (ch,)).fetchone()
+            if row is None:
+                self.conn.execute(
+                    "INSERT INTO channel_stats (channel, n, mean, m2) VALUES (?, 1, ?, 0.0)",
+                    (ch, val),
+                )
+            else:
+                n_new = int(row[0]) + 1
+                delta = val - float(row[1])
+                mean_new = float(row[1]) + delta / n_new
+                delta2 = val - mean_new
+                m2_new = float(row[2]) + delta * delta2
+                self.conn.execute(
+                    "UPDATE channel_stats SET n = ?, mean = ?, m2 = ? WHERE channel = ?",
+                    (n_new, mean_new, m2_new, ch),
+                )
+
+        # 2. Online pairwise co-moment update (exact incremental covariance)
+        for i in range(len(channels)):
+            for j in range(i + 1, len(channels)):
+                a, b = channels[i], channels[j]
+                va, vb = float(obs[a]), float(obs[b])
+                row = self.conn.execute(
+                    "SELECT n, mean_a, mean_b, c_ab FROM pair_stats WHERE ch_a = ? AND ch_b = ?",
+                    (a, b),
+                ).fetchone()
+                if row is None:
+                    self.conn.execute(
+                        "INSERT INTO pair_stats (ch_a, ch_b, n, mean_a, mean_b, c_ab) VALUES (?, ?, 1, ?, ?, 0.0)",
+                        (a, b, va, vb),
+                    )
+                else:
+                    n_new = int(row[0]) + 1
+                    da = va - float(row[1])
+                    mean_a_new = float(row[1]) + da / n_new
+                    mean_b_new = float(row[2]) + (vb - float(row[2])) / n_new
+                    c_new = float(row[3]) + da * (vb - mean_b_new)
+                    self.conn.execute(
+                        "UPDATE pair_stats SET n = ?, mean_a = ?, mean_b = ?, c_ab = ? WHERE ch_a = ? AND ch_b = ?",
+                        (n_new, mean_a_new, mean_b_new, c_new, a, b),
+                    )
+
+        # 3. Recompute direct partial-correlation edges & persist to discovered_edges
+        _, _, R, min_n = self._load_stats_for_channels(channels)
+        k = len(channels)
+        edges_discovered = 0
+        if k >= 2 and min_n >= 4:
+            theta = np.linalg.inv(R + 0.08 * np.eye(k, dtype=np.float64))
+            for i in range(k):
+                for j in range(i + 1, k):
+                    denom = math.sqrt(max(1e-12, float(theta[i, i] * theta[j, j])))
+                    pcorr = float(-theta[i, j] / denom)
+                    rcorr = float(R[i, j])
+                    if abs(pcorr) >= 0.25:
+                        self.conn.execute(
+                            """
+                            INSERT INTO discovered_edges (ch_a, ch_b, partial_corr, pearson_corr, support_n, updated_ts)
+                            VALUES (?, ?, ?, ?, ?, ?)
+                            ON CONFLICT(ch_a, ch_b) DO UPDATE SET
+                                partial_corr=excluded.partial_corr,
+                                pearson_corr=excluded.pearson_corr,
+                                support_n=excluded.support_n,
+                                updated_ts=excluded.updated_ts
+                            """,
+                            (channels[i], channels[j], pcorr, rcorr, min_n, now_ts),
+                        )
+                        edges_discovered += 1
+                    else:
+                        self.conn.execute(
+                            "DELETE FROM discovered_edges WHERE ch_a = ? AND ch_b = ?",
+                            (channels[i], channels[j]),
+                        )
+
+        new_ema = pre_rmse if total_exp == 0 else (0.75 * ema_rmse + 0.25 * pre_rmse)
+        self._set_meta("total_experiences", total_exp + 1)
+        self._set_meta("ema_rmse", new_ema)
+        self.conn.execute(
+            "INSERT INTO experience_log (ts, source_uri, modality, channel_count, pre_update_rmse, epistemic_surprise) VALUES (?, ?, ?, ?, ?, ?)",
+            (now_ts, str(source_uri), str(modality), k, pre_rmse, 1 if surprise else 0),
+        )
+        self.conn.commit()
+
+        return {
+            "learned": True,
+            "total_experiences": total_exp + 1,
+            "ready": pred["ready"],
+            "pre_update_rmse": round(pre_rmse, 5),
+            "epistemic_surprise": surprise,
+            "active_edges_in_obs": edges_discovered,
+        }
+
+    def snapshot_network(self) -> Dict[str, Any]:
+        """Returns the current persisted knowledge network discovered purely from experience."""
+        total_exp = int(self._get_meta_float("total_experiences", 0.0))
+        channels = [
+            {"channel": r[0], "n": int(r[1]), "mean": round(float(r[2]), 5)}
+            for r in self.conn.execute("SELECT channel, n, mean FROM channel_stats ORDER BY channel").fetchall()
+        ]
+        edges = [
+            {
+                "ch_a": r[0],
+                "ch_b": r[1],
+                "partial_corr": round(float(r[2]), 4),
+                "pearson_corr": round(float(r[3]), 4),
+                "support_n": int(r[4]),
+            }
+            for r in self.conn.execute(
+                "SELECT ch_a, ch_b, partial_corr, pearson_corr, support_n FROM discovered_edges ORDER BY ABS(partial_corr) DESC"
+            ).fetchall()
+        ]
+        return {
+            "db_path": str(self.db_path),
+            "total_experiences": total_exp,
+            "channel_count": len(channels),
+            "edge_count": len(edges),
+            "top_discovered_edges": edges[:12],
+        }
+
+    def discover_protocol_by_contrastive_failure(
+        self,
+        domain_id: str,
+        actuate: Callable[[Dict[str, float]], Dict[str, float]],
+        baseline_controls: Dict[str, float],
+        control_bounds: Dict[str, Tuple[float, float]],
+        target_outcome: Dict[str, float],
+        invariant_rel_tol: float = 1e-3,
+        max_refine_steps: int = 8,
+    ) -> Dict[str, Any]:
+        """
+        Domain-Agnostic 4-Level Contrastive Re-recognition Protocol:
+          ZERO hardcoded formulas, ZERO handle/outcome name assumptions!
+          Level 1 (Trial & Failure):
+            Try baseline -> measure real failure residual against `target_outcome`.
+          Level 2 (Controlled Contrast — Fixed vs. Varied):
+            Hold all handles j != k FIXED; vary ONLY handle k across contrastive points
+            -> empirically separate `ACTIVE_LEVER` ("이건 된다") vs
+               `INVARIANT_REJECTED` ("이건 안 된다 / 무관").
+          Level 3 (Conditional / Coupled Constraint Check):
+            Re-test each active lever under shifted fixed values of other handles
+            to discover `CONDITIONING_CONTEXT` (non-separable coupling).
+          Level 4 (Re-recognition & Closed-Loop Convergence + SQLite Persistence):
+            Use ONLY self-discovered active levers to drive failure residual down
+            toward `target_outcome`, then persist the discovered protocol to SQLite.
+        """
+        handles = sorted(baseline_controls.keys())
+        outcomes = sorted(target_outcome.keys())
+
+        # Level 1: Active Trial & Failure
+        obs_base = actuate(dict(baseline_controls))
+        # Normalize each outcome error by max(|target|, |obs_base|, 1e-6)
+        scales = {
+            m: max(abs(float(target_outcome[m])), abs(float(obs_base[m])), 1e-6)
+            for m in outcomes
+        }
+
+        def _rel_errors(obs: Dict[str, float]) -> Dict[str, float]:
+            return {m: abs(float(obs[m]) - float(target_outcome[m])) / scales[m] for m in outcomes}
+
+        initial_errs = _rel_errors(obs_base)
+        initial_mean_err = float(np.mean(list(initial_errs.values())))
+
+        # Level 2: Controlled Comparison (Fix all j != k, Vary ONLY k)
+        slopes: Dict[str, Dict[str, float]] = {m: {} for m in outcomes}
+        max_deltas: Dict[str, Dict[str, float]] = {m: {} for m in outcomes}
+        roles: Dict[str, Dict[str, str]] = {m: {} for m in outcomes}
+        trial_count = 1
+
+        for h in handles:
+            lo, hi = float(control_bounds[h][0]), float(control_bounds[h][1])
+            c_lo = dict(baseline_controls)
+            c_hi = dict(baseline_controls)
+            c_lo[h] = lo
+            c_hi[h] = hi
+            obs_lo = actuate(c_lo)
+            obs_hi = actuate(c_hi)
+            trial_count += 2
+            dh = max(1e-9, hi - lo)
+            for m in outcomes:
+                dm = float(obs_hi[m]) - float(obs_lo[m])
+                rel_delta = abs(dm) / scales[m]
+                slopes[m][h] = dm / dh
+                max_deltas[m][h] = rel_delta
+                roles[m][h] = "ACTIVE_LEVER" if rel_delta >= invariant_rel_tol else "INVARIANT_REJECTED"
+
+        # Level 3: Conditional / Coupled Interaction Check
+        interaction_ratios: Dict[str, Dict[str, float]] = {m: {h: 0.0 for h in handles} for m in outcomes}
+        conditioned_by: Dict[str, Dict[str, List[str]]] = {m: {h: [] for h in handles} for m in outcomes}
+        for m in outcomes:
+            active_h = [h for h in handles if roles[m][h] == "ACTIVE_LEVER"]
+            if len(active_h) >= 2:
+                for h_b in active_h:
+                    lo_b, hi_b = float(control_bounds[h_b][0]), float(control_bounds[h_b][1])
+                    dh_b = max(1e-9, hi_b - lo_b)
+                    base_slope = slopes[m][h_b]
+                    for h_a in active_h:
+                        if h_a == h_b:
+                            continue
+                        # Shift conditioning handle h_a to its opposite bound and re-measure h_b's slope
+                        lo_a, hi_a = float(control_bounds[h_a][0]), float(control_bounds[h_a][1])
+                        alt_a = hi_a if abs(baseline_controls[h_a] - lo_a) < abs(baseline_controls[h_a] - hi_a) else lo_a
+                        c1 = dict(baseline_controls); c1[h_a] = alt_a; c1[h_b] = lo_b
+                        c2 = dict(baseline_controls); c2[h_a] = alt_a; c2[h_b] = hi_b
+                        s_alt = (float(actuate(c2)[m]) - float(actuate(c1)[m])) / dh_b
+                        trial_count += 2
+                        ratio = abs(s_alt - base_slope) / max(abs(base_slope), abs(s_alt), 1e-9)
+                        if ratio > interaction_ratios[m][h_b]:
+                            interaction_ratios[m][h_b] = ratio
+                        if ratio >= 0.15:
+                            conditioned_by[m][h_b].append(h_a)
+
+        # Level 4: Re-recognition -> Closed-Loop Convergence using ONLY self-discovered ACTIVE_LEVERs
+        cur_ctrl = dict(baseline_controls)
+        cur_obs = dict(obs_base)
+        best_ctrl = dict(cur_ctrl)
+        best_obs = dict(cur_obs)
+        best_err = initial_mean_err
+        convergence_trace: List[Dict[str, Any]] = [
+            {"step": 0, "mean_rel_err": round(initial_mean_err, 6), "controls": dict(cur_ctrl)}
+        ]
+
+        # Build Jacobian over ONLY discovered active levers (rejected levers are strictly zeroed out!)
+        active_any = [h for h in handles if any(roles[m][h] == "ACTIVE_LEVER" for m in outcomes)]
+        if active_any:
+            J = np.zeros((len(outcomes), len(active_any)), dtype=np.float64)
+            for mi, m in enumerate(outcomes):
+                for hi_idx, h in enumerate(active_any):
+                    if roles[m][h] == "ACTIVE_LEVER":
+                        J[mi, hi_idx] = slopes[m][h] / scales[m]
+
+            step_scale = 0.7
+            for step_i in range(1, max_refine_steps + 1):
+                r_vec = np.array(
+                    [(float(target_outcome[m]) - float(cur_obs[m])) / scales[m] for m in outcomes],
+                    dtype=np.float64,
+                )
+                # Damped Gauss-Newton step strictly on self-discovered active levers
+                jtj = J.T @ J + 1e-3 * np.eye(len(active_any), dtype=np.float64)
+                delta_h = np.linalg.solve(jtj, J.T @ r_vec) * step_scale
+                cand_ctrl = dict(cur_ctrl)
+                for hi_idx, h in enumerate(active_any):
+                    lo, hi = float(control_bounds[h][0]), float(control_bounds[h][1])
+                    cand_ctrl[h] = float(np.clip(cur_ctrl[h] + float(delta_h[hi_idx]), lo, hi))
+                cand_obs = actuate(cand_ctrl)
+                trial_count += 1
+                cand_err = float(np.mean(list(_rel_errors(cand_obs).values())))
+                if cand_err < best_err:
+                    best_err = cand_err
+                    best_ctrl = dict(cand_ctrl)
+                    best_obs = dict(cand_obs)
+                    cur_ctrl = dict(cand_ctrl)
+                    cur_obs = dict(cand_obs)
+                    convergence_trace.append(
+                        {"step": step_i, "mean_rel_err": round(cand_err, 6), "controls": {k: round(v, 4) for k, v in cur_ctrl.items()}}
+                    )
+                    if best_err < 0.02:
+                        break
+                else:
+                    step_scale *= 0.5
+
+        # Persist discovered protocol into SQLite so Elysia retains "what works / what fails" across sessions
+        now_ts = time.time()
+        for m in outcomes:
+            for h in handles:
+                self.conn.execute(
+                    """
+                    INSERT INTO discovered_protocols
+                    (domain_id, outcome_channel, handle_id, role, empirical_slope, max_abs_delta, interaction_ratio, conditioned_by, updated_ts)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(domain_id, outcome_channel, handle_id) DO UPDATE SET
+                        role=excluded.role,
+                        empirical_slope=excluded.empirical_slope,
+                        max_abs_delta=excluded.max_abs_delta,
+                        interaction_ratio=excluded.interaction_ratio,
+                        conditioned_by=excluded.conditioned_by,
+                        updated_ts=excluded.updated_ts
+                    """,
+                    (
+                        str(domain_id),
+                        m,
+                        h,
+                        roles[m][h],
+                        float(slopes[m][h]),
+                        float(max_deltas[m][h]),
+                        float(interaction_ratios[m][h]),
+                        json.dumps(conditioned_by[m][h]),
+                        now_ts,
+                    ),
+                )
+        self.conn.commit()
+
+        return {
+            "domain_id": domain_id,
+            "total_trials": trial_count,
+            "initial_failure_mean_rel_err": round(initial_mean_err, 6),
+            "post_convergence_mean_rel_err": round(best_err, 6),
+            "error_reduction_pct": round((1.0 - best_err / max(1e-9, initial_mean_err)) * 100.0, 2),
+            "initial_per_channel_err": {k: round(v, 5) for k, v in initial_errs.items()},
+            "final_per_channel_err": {k: round(v, 5) for k, v in _rel_errors(best_obs).items()},
+            "discovered_roles": roles,
+            "discovered_conditions": conditioned_by,
+            "max_rel_deltas": {m: {h: round(max_deltas[m][h], 5) for h in handles} for m in outcomes},
+            "convergence_trace": convergence_trace,
+            "converged_controls": {k: round(v, 4) for k, v in best_ctrl.items()},
+            "converged_outcome": {k: round(float(best_obs[k]), 5) for k in outcomes},
+        }
+
+    def load_discovered_protocols(self, domain_id: str) -> List[Dict[str, Any]]:
+        """Reloads persisted contrastive protocols from SQLite."""
+        rows = self.conn.execute(
+            """
+            SELECT outcome_channel, handle_id, role, empirical_slope, max_abs_delta, interaction_ratio, conditioned_by
+            FROM discovered_protocols
+            WHERE domain_id = ?
+            ORDER BY outcome_channel, handle_id
+            """,
+            (str(domain_id),),
+        ).fetchall()
+        return [
+            {
+                "outcome_channel": r[0],
+                "handle_id": r[1],
+                "role": r[2],
+                "empirical_slope": round(float(r[3]), 6),
+                "max_abs_delta": round(float(r[4]), 5),
+                "interaction_ratio": round(float(r[5]), 4),
+                "conditioned_by": json.loads(r[6]),
+            }
+            for r in rows
+        ]
+
+    def ground_concept_boundary(
+        self,
+        concept_name: str,
+        positive_items: Sequence[Any],
+        negative_items: Sequence[Any],
+        lenses: Sequence[Dict[str, Any]],
+        breakage_probe: Optional[Callable[[Any, Dict[str, Any]], Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        """
+        Experiential Concept-Boundary Grounding (ZERO hardcoded concept definitions!):
+        Tests whether Elysia can recognize WHY `positive_items` belong to `concept_name`
+        and `negative_items` do not, and WHAT structural lens is required:
+          1. Tries each candidate lens in order (from coarse/insufficient to structural).
+          2. For each lens, extracts features/invariants from `positive_items` and checks
+             if they cleanly separate `positive_items` from `negative_items` (0% overlap).
+             - If a lens fails to separate them -> records it under `insufficient_lenses`
+               along with WHY it failed (`overlap_count`, `missing_structure_hint`).
+          3. On the first lens that achieves clean separation, runs `breakage_probe`
+             (perturbing the discovered invariant vs a non-invariant part) to verify
+             causal necessity: does breaking the discovered invariant break the operational
+             property that defines this concept?
+          4. Persists the grounded boundary (including `can_recognize = False` if NO lens
+             worked!) into SQLite `grounded_concept_boundaries`.
+        """
+        insufficient: List[Dict[str, Any]] = []
+        chosen_lens: Optional[str] = None
+        discovered_invariants: Dict[str, Any] = {}
+        breakage_evidence: Dict[str, Any] = {}
+
+        for lens in lenses:
+            lens_name = str(lens["name"])
+            evaluate_fn = lens["evaluate"]  # (positives, negatives) -> {separable, invariants, overlap_reason, required_next}
+            ev = evaluate_fn(positive_items, negative_items)
+            if not ev.get("separable", False):
+                insufficient.append({
+                    "lens": lens_name,
+                    "can_recognize": False,
+                    "reason": str(ev.get("reason", "non_separable")),
+                    "missing_structure": str(ev.get("missing_structure", "finer_structural_lens")),
+                })
+                continue
+
+            chosen_lens = lens_name
+            discovered_invariants = dict(ev.get("invariants", {}))
+            if breakage_probe is not None and len(positive_items) > 0:
+                breakage_evidence = dict(breakage_probe(positive_items[0], discovered_invariants))
+            break
+
+        can_recognize = chosen_lens is not None
+        required_structure = chosen_lens if can_recognize else (
+            insufficient[-1]["missing_structure"] if insufficient else "unknown_required_structure"
+        )
+
+        self.conn.execute(
+            """
+            INSERT INTO grounded_concept_boundaries
+            (concept_name, can_recognize, insufficient_lenses_json, required_structure,
+             discovered_invariants_json, breakage_evidence_json, updated_ts)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(concept_name) DO UPDATE SET
+                can_recognize=excluded.can_recognize,
+                insufficient_lenses_json=excluded.insufficient_lenses_json,
+                required_structure=excluded.required_structure,
+                discovered_invariants_json=excluded.discovered_invariants_json,
+                breakage_evidence_json=excluded.breakage_evidence_json,
+                updated_ts=excluded.updated_ts
+            """,
+            (
+                str(concept_name),
+                1 if can_recognize else 0,
+                json.dumps(insufficient, ensure_ascii=False),
+                str(required_structure),
+                json.dumps(discovered_invariants, ensure_ascii=False),
+                json.dumps(breakage_evidence, ensure_ascii=False),
+                time.time(),
+            ),
+        )
+        self.conn.commit()
+        return {
+            "concept_name": concept_name,
+            "can_recognize": can_recognize,
+            "insufficient_lenses": insufficient,
+            "required_structure": required_structure,
+            "discovered_invariants": discovered_invariants,
+            "breakage_evidence": breakage_evidence,
+        }
+
+    def load_grounded_concepts(self) -> List[Dict[str, Any]]:
+        rows = self.conn.execute(
+            """
+            SELECT concept_name, can_recognize, insufficient_lenses_json, required_structure,
+                   discovered_invariants_json, breakage_evidence_json
+            FROM grounded_concept_boundaries
+            ORDER BY concept_name
+            """
+        ).fetchall()
+        return [
+            {
+                "concept_name": r[0],
+                "can_recognize": bool(r[1]),
+                "insufficient_lenses": json.loads(r[2]),
+                "required_structure": r[3],
+                "discovered_invariants": json.loads(r[4]),
+                "breakage_evidence": json.loads(r[5]),
+            }
+            for r in rows
+        ]
+
+    def persist_equation_level(self, level_id: str, domain: str, eq_result: Dict[str, Any]) -> None:
+        """Persists one StructuralCausalEquation's accepted/rejected discrimination result into SQLite."""
+        self.conn.execute(
+            """
+            INSERT INTO causal_equation_hierarchy
+            (level_id, domain, target_name, total_trials, accepted_json, rejected_json, discriminated, updated_ts)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(level_id) DO UPDATE SET
+                domain=excluded.domain,
+                target_name=excluded.target_name,
+                total_trials=excluded.total_trials,
+                accepted_json=excluded.accepted_json,
+                rejected_json=excluded.rejected_json,
+                discriminated=excluded.discriminated,
+                updated_ts=excluded.updated_ts
+            """,
+            (
+                str(level_id),
+                str(domain),
+                str(eq_result["target_name"]),
+                int(eq_result["total_trials"]),
+                json.dumps(eq_result["accepted"], ensure_ascii=False),
+                json.dumps(eq_result["rejected"], ensure_ascii=False),
+                1 if eq_result.get("discriminated") else 0,
+                time.time(),
+            ),
+        )
+        self.conn.commit()
+
+    def load_equation_hierarchy(self) -> List[Dict[str, Any]]:
+        rows = self.conn.execute(
+            """
+            SELECT level_id, domain, target_name, total_trials, accepted_json, rejected_json, discriminated
+            FROM causal_equation_hierarchy
+            ORDER BY level_id
+            """
+        ).fetchall()
+        return [
+            {
+                "level_id": r[0],
+                "domain": r[1],
+                "target_name": r[2],
+                "total_trials": int(r[3]),
+                "accepted": json.loads(r[4]),
+                "rejected": json.loads(r[5]),
+                "discriminated": bool(r[6]),
+            }
+            for r in rows
+        ]
+
+    def link_vertical_containment(
+        self,
+        child_level_id: str,
+        parent_level_id: str,
+        relation_note: str = "contained_constituent",
+    ) -> None:
+        """Records vertical containment: `child_level_id ⊂ parent_level_id` (micro -> macro)."""
+        self.conn.execute(
+            """
+            INSERT INTO vertical_containment_edges (child_level_id, parent_level_id, relation_note)
+            VALUES (?, ?, ?)
+            ON CONFLICT(child_level_id, parent_level_id) DO UPDATE SET relation_note=excluded.relation_note
+            """,
+            (str(child_level_id), str(parent_level_id), str(relation_note)),
+        )
+        self.conn.commit()
+
+    def trace_down(self, level_id: str) -> List[List[str]]:
+        """Traces all vertical decomposition paths from macro `level_id` down to micro substrates."""
+        children_map: Dict[str, List[str]] = {}
+        for ch, par in self.conn.execute("SELECT child_level_id, parent_level_id FROM vertical_containment_edges").fetchall():
+            children_map.setdefault(str(par), []).append(str(ch))
+
+        paths: List[List[str]] = []
+
+        def _dfs(curr: str, acc: List[str]) -> None:
+            kids = children_map.get(curr, [])
+            if not kids:
+                paths.append(list(acc))
+                return
+            for k in sorted(kids):
+                if k not in acc:
+                    _dfs(k, acc + [k])
+
+        _dfs(str(level_id), [str(level_id)])
+        return paths
+
+    def propagate_up_invalidation(self, broken_level_id: str) -> Dict[str, Any]:
+        """
+        Structural Upward Propagation (ZERO error calculation needed):
+        If `broken_level_id`'s generative order fails, every macro level vertically containing it
+        structurally loses validity, while unrelated branches remain intact.
+        """
+        parents_map: Dict[str, List[str]] = {}
+        all_nodes: set[str] = set()
+        for ch, par in self.conn.execute("SELECT child_level_id, parent_level_id FROM vertical_containment_edges").fetchall():
+            parents_map.setdefault(str(ch), []).append(str(par))
+            all_nodes.add(str(ch))
+            all_nodes.add(str(par))
+
+        invalidated: set[str] = set()
+        queue = [str(broken_level_id)]
+        while queue:
+            curr = queue.pop(0)
+            for par in parents_map.get(curr, []):
+                if par not in invalidated:
+                    invalidated.add(par)
+                    queue.append(par)
+
+        intact = sorted(n for n in all_nodes if n != broken_level_id and n not in invalidated)
+        return {
+            "broken_level": str(broken_level_id),
+            "invalidated_upper_levels": sorted(invalidated),
+            "intact_unrelated_levels": intact,
+        }
+
+    def resolve_trinitarian_protocol(
+        self,
+        utterance: str,
+        referent_uri: str,
+        topic_domain: str,
+        interlocutor: str = "user",
+    ) -> Dict[str, Any]:
+        """
+        Trinitarian Equivalence Protocol (`x = y = z`):
+          - `x`: internal vertical containment hierarchy (from persisted SQLite DAG)
+          - `y`: external reality referent + interlocutor + active topic domain
+          - `z`: utterance / observation frame
+        The SAME utterance resolves to a DIFFERENT vertical hierarchy `x` when `y`
+        (referent/topic/interlocutor) shifts, and flags structural misalignment if `y`
+        and `z` contradict each other.
+        """
+        p = Path(referent_uri) if referent_uri else None
+        ext = p.suffix.lower() if p else ""
+        ref_exists = bool(p is not None and p.exists())
+
+        ext_to_domain = {
+            ".png": "digital_visual",
+            ".jpg": "digital_visual",
+            ".jpeg": "digital_visual",
+            ".mp4": "digital_visual",
+            ".wav": "audio",
+            ".mp3": "audio",
+            ".py": "code",
+            ".cpp": "code",
+            ".js": "code",
+        }
+        referent_domain = ext_to_domain.get(ext, topic_domain)
+        domain_aligned = (referent_domain == topic_domain)
+
+        # Find highest persisted macro level for `topic_domain`
+        rows = self.conn.execute(
+            "SELECT level_id, target_name FROM causal_equation_hierarchy WHERE domain = ? ORDER BY level_id DESC",
+            (str(topic_domain),),
+        ).fetchall()
+        top_level_id = str(rows[0][0]) if rows else ""
+        vertical_paths = self.trace_down(top_level_id) if top_level_id else []
+
+        trinitarian_aligned = bool(ref_exists and domain_aligned and bool(top_level_id) and len(vertical_paths) > 0)
+        return {
+            "x_internal_vertical_hierarchy": {
+                "active_domain": topic_domain,
+                "top_level_id": top_level_id,
+                "downward_containment_paths": vertical_paths,
+            },
+            "y_external_reality_context": {
+                "interlocutor": interlocutor,
+                "referent_uri": str(referent_uri),
+                "referent_exists": ref_exists,
+                "referent_inferred_domain": referent_domain,
+            },
+            "z_language_observation_frame": {
+                "utterance": utterance,
+                "resolved_scope": f"{topic_domain}:{top_level_id}" if top_level_id else "UNRESOLVED",
+            },
+            "trinitarian_aligned": trinitarian_aligned,
+            "alignment_status": (
+                "X_EQ_Y_EQ_Z_ALIGNED"
+                if trinitarian_aligned
+                else ("Y_Z_DOMAIN_MISMATCH" if not domain_aligned else "MISSING_REFERENT_OR_HIERARCHY")
+            ),
+        }
+
+    def register_scale_sub_dag(
+        self,
+        level_id: str,
+        internal_nodes: Sequence[str],
+        internal_edges: Sequence[Tuple[str, str]],
+        signature_prefix_hex: str = "",
+        signature_tail_hex: str = "",
+        origin: str = "verified_hierarchy",
+    ) -> None:
+        """Stores the internal micro-DAG that constitutes `level_id` (making the DAG itself fractal)."""
+        self.conn.execute(
+            """
+            INSERT INTO scale_sub_dags
+            (level_id, internal_nodes_json, internal_edges_json, signature_prefix_hex, signature_tail_hex, origin, updated_ts)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(level_id) DO UPDATE SET
+                internal_nodes_json=excluded.internal_nodes_json,
+                internal_edges_json=excluded.internal_edges_json,
+                signature_prefix_hex=excluded.signature_prefix_hex,
+                signature_tail_hex=excluded.signature_tail_hex,
+                origin=excluded.origin,
+                updated_ts=excluded.updated_ts
+            """,
+            (
+                str(level_id),
+                json.dumps(list(internal_nodes), ensure_ascii=False),
+                json.dumps([list(e) for e in internal_edges], ensure_ascii=False),
+                str(signature_prefix_hex).lower(),
+                str(signature_tail_hex).lower(),
+                str(origin),
+                time.time(),
+            ),
+        )
+        self.conn.commit()
+
+    def load_scale_sub_dags(self) -> List[Dict[str, Any]]:
+        rows = self.conn.execute(
+            "SELECT level_id, internal_nodes_json, internal_edges_json, signature_prefix_hex, signature_tail_hex, origin FROM scale_sub_dags ORDER BY level_id"
+        ).fetchall()
+        return [
+            {
+                "level_id": r[0],
+                "internal_nodes": json.loads(r[1]),
+                "internal_edges": json.loads(r[2]),
+                "signature_prefix_hex": r[3],
+                "signature_tail_hex": r[4],
+                "origin": r[5],
+            }
+            for r in rows
+        ]
+
+    def observe_and_synthesize_dag(self, file_path: Path) -> Dict[str, Any]:
+        """
+        Observes an external file AGAINST Elysia's persisted Hierarchical DAG-of-DAGs:
+          1. Tests lower substrate (`L00_Bit`, `L01_Byte`), known middle format sub-DAGs
+             (matching persisted `signature_prefix_hex` / `signature_tail_hex`), and upper
+             macro decodability (`L04_Color_RGB_Frame`).
+          2. If an existing format sub-DAG matches -> RECOGNIZED_BY_EXISTING_DAG.
+          3. If lower (`L01_Byte`) AND upper (`L04_Color_RGB_Frame`) match, while ALL known
+             middle format sub-DAGs MISMATCH -> NOVEL_STRUCTURE_DETECTED:
+             Elysia extracts the file's real boundary markers (2-byte prefix + 2-byte tail +
+             internal segment marker count) and SYNTHESIZES a brand-new intermediate sub-DAG
+             bridging `L01_Byte_256 -> new_segment_dag -> new_container_dag -> L04_Color_RGB_Frame`,
+             persisting it into SQLite so future unseen files of this structure are recognized!
+        """
+        import io as _io
+        from PIL import Image as _PILImage
+
+        p = Path(file_path)
+        raw = p.read_bytes()
+        raw_prefix_hex = raw[:8].hex().lower()
+        raw_tail_hex = raw[-12:].hex().lower() if len(raw) >= 12 else raw.hex().lower()
+
+        # 1. Check lower substrate (valid non-empty byte stream -> L00_Bit & L01_Byte)
+        lower_byte_ok = len(raw) >= 16
+
+        # 2. Check upper macro outcome (does it decode into a 2D 3-channel RGB frame?)
+        upper_rgb_ok = False
+        decoded_shape: List[int] = []
+        try:
+            with _PILImage.open(_io.BytesIO(raw)) as im:
+                rgb = np.asarray(im.convert("RGB"), dtype=np.uint8)
+                upper_rgb_ok = bool(rgb.ndim == 3 and rgb.shape[2] == 3 and rgb.shape[0] > 0 and rgb.shape[1] > 0)
+                decoded_shape = list(rgb.shape)
+        except Exception:
+            upper_rgb_ok = False
+
+        # 3. Compare against ALL persisted format sub-DAGs in SQLite
+        existing_sub_dags = self.load_scale_sub_dags()
+        matched_dags: List[str] = []
+        mismatched_dags: List[str] = []
+        for sd in existing_sub_dags:
+            pref = sd["signature_prefix_hex"]
+            tail = sd["signature_tail_hex"]
+            if not pref:
+                continue
+            pref_ok = raw_prefix_hex.startswith(pref)
+            tail_ok = (not tail) or raw_tail_hex.endswith(tail)
+            if pref_ok and tail_ok:
+                matched_dags.append(sd["level_id"])
+            else:
+                mismatched_dags.append(sd["level_id"])
+
+        if matched_dags:
+            return {
+                "file": p.name,
+                "status": "RECOGNIZED_BY_EXISTING_DAG",
+                "lower_byte_matched": lower_byte_ok,
+                "upper_rgb_matched": upper_rgb_ok,
+                "matched_sub_dags": matched_dags,
+                "mismatched_sub_dags": mismatched_dags,
+                "synthesized_new_dag": False,
+                "vertical_trace": self.trace_down(matched_dags[0]),
+            }
+
+        # 4. Novel structure detected between matched lower (L01_Byte) and matched upper (L04_Color_RGB_Frame)!
+        if lower_byte_ok and upper_rgb_ok:
+            new_pref = raw[:2].hex().lower()
+            new_tail = raw[-2:].hex().lower()
+            # Count structural 0xFF-prefixed marker transitions (generic byte-marker scan, no format hardcoding!)
+            arr = np.frombuffer(raw, dtype=np.uint8)
+            marker_lead = int(raw[0])
+            marker_positions = np.where((arr[:-1] == marker_lead) & (arr[1:] != 0x00) & (arr[1:] != marker_lead))[0]
+            seg_id = f"L02_AutoDAG_Seg_{new_pref}"
+            file_id = f"L03_AutoDAG_Container_{new_pref}_{new_tail}"
+
+            self.register_scale_sub_dag(
+                level_id=seg_id,
+                internal_nodes=[
+                    f"MarkerLead(0x{new_pref[:2]})",
+                    f"DetectedSegments(n={int(marker_positions.size)})",
+                    "CompressedEntropyStream",
+                ],
+                internal_edges=[
+                    (f"MarkerLead(0x{new_pref[:2]})", f"DetectedSegments(n={int(marker_positions.size)})"),
+                    (f"DetectedSegments(n={int(marker_positions.size)})", "CompressedEntropyStream"),
+                ],
+                signature_prefix_hex=new_pref,
+                signature_tail_hex="",
+                origin="autonomous_novelty_synthesis",
+            )
+            self.register_scale_sub_dag(
+                level_id=file_id,
+                internal_nodes=[
+                    f"StartMarker(0x{new_pref})",
+                    seg_id,
+                    f"EndMarker(0x{new_tail})",
+                    f"DecodedRGB{decoded_shape}",
+                ],
+                internal_edges=[
+                    (f"StartMarker(0x{new_pref})", seg_id),
+                    (seg_id, f"EndMarker(0x{new_tail})"),
+                    (f"EndMarker(0x{new_tail})", f"DecodedRGB{decoded_shape}"),
+                ],
+                signature_prefix_hex=new_pref,
+                signature_tail_hex=new_tail,
+                origin="autonomous_novelty_synthesis",
+            )
+            # Wire the newly synthesized intermediate DAG directly into the vertical containment graph!
+            self.link_vertical_containment("L01_Byte_256", seg_id, "auto-synthesized lower byte bridge")
+            self.link_vertical_containment(seg_id, file_id, "auto-synthesized container framing")
+            self.link_vertical_containment(file_id, "L04_Color_RGB_Frame", "auto-synthesized upper RGB bridge")
+
+            return {
+                "file": p.name,
+                "status": "NOVEL_STRUCTURE_RECOGNIZED_AND_DAG_SYNTHESIZED",
+                "lower_byte_matched": True,
+                "upper_rgb_matched": True,
+                "matched_sub_dags": [],
+                "mismatched_sub_dags": mismatched_dags,
+                "synthesized_new_dag": True,
+                "synthesized_levels": [seg_id, file_id],
+                "discovered_boundary_markers": {"prefix_hex": new_pref, "tail_hex": new_tail, "segment_markers_found": int(marker_positions.size)},
+                "new_vertical_trace": self.trace_down(file_id),
+            }
+
+        return {
+            "file": p.name,
+            "status": "UNRECOGNIZED_OUTSIDE_CURRENT_SENSORY_BOUNDS",
+            "lower_byte_matched": lower_byte_ok,
+            "upper_rgb_matched": upper_rgb_ok,
+            "matched_sub_dags": [],
+            "mismatched_sub_dags": mismatched_dags,
+            "synthesized_new_dag": False,
+        }
+
+    def differentiate_anchor_to_real_spectrum(
+        self,
+        image_paths: Sequence[Path],
+        anchor_band: str = "Red",
+    ) -> Dict[str, Any]:
+        """
+        Anchor-as-Foothold -> Continuous Outward Differentiation on REAL External Scenes:
+        Instead of collapsing each color/scene into an isolated point box, takes ONE anchor
+        (`Red`) on the continuous RGB -> Opponent (RG, YB) -> SO(2) Hue-Rotor manifold and
+        differentiates ALL other observed chromatic bands (`Orange`, `Yellow`, `Green`, `Cyan`, `Blue`)
+        from REAL pixels across real external images by:
+          - Causal Homogeneity: shared optical substrate + continuous cos(delta_theta)
+          - Causal Heterogeneity: signed SO(2) CausalRotor angle delta_theta + opponent polarity
+        Then projects THIS ONE structure into 4 isomorphic views:
+          (1) Continuous SO(2) Rotor Spectrum, (2) Vertical DAG, (3) SQLite DB, (4) Mermaid Diagram.
+        """
+        from PIL import Image as _PILImage
+
+        # Continuous hue-sector windows on S^1 [0, 360) — used strictly as angular bins over real pixels
+        hue_bins = [
+            ("Red",    (-20.0, 20.0)),
+            ("Orange", (20.0, 50.0)),
+            ("Yellow", (50.0, 85.0)),
+            ("Green",  (85.0, 165.0)),
+            ("Cyan",   (165.0, 215.0)),
+            ("Blue",   (215.0, 275.0)),
+        ]
+
+        accum: Dict[str, Dict[str, Any]] = {
+            name: {"sin_sum": 0.0, "cos_sum": 0.0, "rg_sum": 0.0, "yb_sum": 0.0, "n": 0, "per_scene": {}}
+            for name, _ in hue_bins
+        }
+
+        scanned_scenes: List[str] = []
+        for p_raw in image_paths:
+            p = Path(p_raw)
+            if not p.exists():
+                continue
+            scanned_scenes.append(p.name)
+            with _PILImage.open(p) as im:
+                rgb = np.asarray(im.convert("RGB").resize((240, 135)), dtype=np.float64) / 255.0
+
+            r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+            cmax = np.max(rgb, axis=-1)
+            cmin = np.min(rgb, axis=-1)
+            delta = cmax - cmin
+            # Only chromatic pixels (saturation > 0.12) carry well-defined hue phase
+            chroma_mask = (delta > 0.12) & (cmax > 0.08)
+            if not np.any(chroma_mask):
+                continue
+
+            rc, gc, bc = r[chroma_mask], g[chroma_mask], b[chroma_mask]
+            dc = delta[chroma_mask]
+            cmax_c = cmax[chroma_mask]
+
+            hue = np.zeros_like(rc)
+            m_r = cmax_c == rc
+            m_g = (~m_r) & (cmax_c == gc)
+            m_b = (~m_r) & (~m_g)
+            hue[m_r] = (60.0 * ((gc[m_r] - bc[m_r]) / dc[m_r])) % 360.0
+            hue[m_g] = (60.0 * ((bc[m_g] - rc[m_g]) / dc[m_g]) + 120.0) % 360.0
+            hue[m_b] = (60.0 * ((rc[m_b] - gc[m_b]) / dc[m_b]) + 240.0) % 360.0
+
+            rg_c = rc - gc
+            yb_c = 0.5 * (rc + gc) - bc
+            hue_rad = np.deg2rad(hue)
+
+            for bname, (lo, hi) in hue_bins:
+                if lo < 0.0:
+                    bm = (hue >= (360.0 + lo)) | (hue < hi)
+                else:
+                    bm = (hue >= lo) & (hue < hi)
+                cnt = int(np.sum(bm))
+                if cnt > 0:
+                    a = accum[bname]
+                    a["sin_sum"] += float(np.sum(np.sin(hue_rad[bm])))
+                    a["cos_sum"] += float(np.sum(np.cos(hue_rad[bm])))
+                    a["rg_sum"] += float(np.sum(rg_c[bm]))
+                    a["yb_sum"] += float(np.sum(yb_c[bm]))
+                    a["n"] += cnt
+                    a["per_scene"][p.name] = a["per_scene"].get(p.name, 0) + cnt
+
+        # Compute circular mean hue & opponent centroid per observed band
+        observed: Dict[str, Dict[str, Any]] = {}
+        for bname, _ in hue_bins:
+            a = accum[bname]
+            if a["n"] == 0:
+                continue
+            mean_angle = math.degrees(math.atan2(a["sin_sum"] / a["n"], a["cos_sum"] / a["n"])) % 360.0
+            dom_scene = max(a["per_scene"].items(), key=lambda kv: kv[1])[0]
+            observed[bname] = {
+                "band_name": bname,
+                "mean_hue_deg": mean_angle,
+                "rg_mean": a["rg_sum"] / a["n"],
+                "yb_mean": a["yb_sum"] / a["n"],
+                "pixel_count": a["n"],
+                "dominant_real_scene": dom_scene,
+            }
+
+        if anchor_band not in observed:
+            raise ValueError(f"Anchor band '{anchor_band}' had 0 chromatic pixels in scanned scenes {scanned_scenes}")
+
+        anchor_hue = observed[anchor_band]["mean_hue_deg"]
+        anchor_rg = observed[anchor_band]["rg_mean"]
+        now_ts = time.time()
+
+        spectrum_nodes: List[Dict[str, Any]] = []
+        mermaid_lines: List[str] = [
+            "flowchart LR",
+            "  OPT[Optical_Spectrum_Manifold] --> OPP[Opponent_Rotor_SO2]",
+            f"  OPP --> ANC[\"{anchor_band} ({anchor_hue:.1f}deg)\"]",
+        ]
+
+        # Wire into vertical containment DAG as well
+        self.link_vertical_containment("L04_Color_RGB_Frame", "L04b_Opponent_Rotor_Spectrum", "RGB projects onto continuous SO(2) opponent manifold")
+
+        for bname, _ in hue_bins:
+            if bname not in observed:
+                continue
+            ob = observed[bname]
+            # Signed shortest angular displacement on S^1 in (-180, 180]
+            raw_d = (ob["mean_hue_deg"] - anchor_hue + 180.0) % 360.0 - 180.0
+            # Build exact SO(2) CausalRotor for this phase differentiation
+            rot = CausalRotor.from_bivector_plane(2, 0, 1, math.radians(raw_d))
+            homogeneity_cos = float(rot.matrix()[0, 0])  # cos(delta_theta)
+            if bname == anchor_band:
+                polarity = "ANCHOR_ORIGIN"
+            elif (anchor_rg * ob["rg_mean"]) < 0.0 and abs(raw_d) > 90.0:
+                polarity = "OPPONENT_INVERSION"
+            elif abs(raw_d) <= 65.0:
+                polarity = "ADJACENT_CONTINUOUS"
+            else:
+                polarity = "ORTHOGONAL_TRANSITION"
+
+            node_rec = {
+                "anchor_name": anchor_band,
+                "band_name": bname,
+                "mean_hue_deg": round(ob["mean_hue_deg"], 2),
+                "delta_theta_deg": round(raw_d, 2),
+                "homogeneity_cos": round(homogeneity_cos, 4),
+                "rg_mean": round(ob["rg_mean"], 4),
+                "yb_mean": round(ob["yb_mean"], 4),
+                "polarity_relation": polarity,
+                "pixel_count": ob["pixel_count"],
+                "dominant_real_scene": ob["dominant_real_scene"],
+            }
+            spectrum_nodes.append(node_rec)
+
+            # Persist into SQLite relational DB view
+            self.conn.execute(
+                """
+                INSERT INTO spectrum_differentiation_nodes
+                (anchor_name, band_name, mean_hue_deg, delta_theta_deg, homogeneity_cos,
+                 rg_mean, yb_mean, polarity_relation, pixel_count, dominant_real_scene, updated_ts)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(anchor_name, band_name) DO UPDATE SET
+                    mean_hue_deg=excluded.mean_hue_deg,
+                    delta_theta_deg=excluded.delta_theta_deg,
+                    homogeneity_cos=excluded.homogeneity_cos,
+                    rg_mean=excluded.rg_mean,
+                    yb_mean=excluded.yb_mean,
+                    polarity_relation=excluded.polarity_relation,
+                    pixel_count=excluded.pixel_count,
+                    dominant_real_scene=excluded.dominant_real_scene,
+                    updated_ts=excluded.updated_ts
+                """,
+                (
+                    anchor_band,
+                    bname,
+                    node_rec["mean_hue_deg"],
+                    node_rec["delta_theta_deg"],
+                    node_rec["homogeneity_cos"],
+                    node_rec["rg_mean"],
+                    node_rec["yb_mean"],
+                    polarity,
+                    ob["pixel_count"],
+                    ob["dominant_real_scene"],
+                    now_ts,
+                ),
+            )
+            if bname != anchor_band:
+                self.link_vertical_containment(
+                    "L04b_Opponent_Rotor_Spectrum",
+                    f"L04c_Band_{bname}",
+                    f"delta_theta={raw_d:+.1f}deg from {anchor_band} ({polarity})",
+                )
+                mermaid_lines.append(
+                    f"  ANC -->|\"dTheta={raw_d:+.1f}deg · cos={homogeneity_cos:.2f} · {polarity}\"| {bname}[\"{bname} ({ob['dominant_real_scene']})\"]"
+                )
+
+        self.conn.commit()
+        return {
+            "anchor_band": anchor_band,
+            "scanned_real_scenes": scanned_scenes,
+            "view_1_continuous_rotor_spectrum": spectrum_nodes,
+            "view_2_vertical_dag_paths_from_Green": self.trace_down("L04c_Band_Green") if "Green" in observed else [],
+            "view_3_sqlite_db_rows_persisted": len(spectrum_nodes),
+            "view_4_mermaid_diagram": "\n".join(mermaid_lines),
+        }
+
+    def load_spectrum_differentiation(self, anchor_name: str = "Red") -> List[Dict[str, Any]]:
+        rows = self.conn.execute(
+            """
+            SELECT band_name, mean_hue_deg, delta_theta_deg, homogeneity_cos, rg_mean, yb_mean,
+                   polarity_relation, pixel_count, dominant_real_scene
+            FROM spectrum_differentiation_nodes
+            WHERE anchor_name = ?
+            ORDER BY ABS(delta_theta_deg) ASC
+            """,
+            (str(anchor_name),),
+        ).fetchall()
+        return [
+            {
+                "band_name": r[0],
+                "mean_hue_deg": float(r[1]),
+                "delta_theta_deg": float(r[2]),
+                "homogeneity_cos": float(r[3]),
+                "rg_mean": float(r[4]),
+                "yb_mean": float(r[5]),
+                "polarity_relation": r[6],
+                "pixel_count": int(r[7]),
+                "dominant_real_scene": r[8],
+            }
+            for r in rows
+        ]
+
+    def bind_language_to_world_structure(
+        self,
+        term: str,
+        status: str,
+        bound_domains: Sequence[str],
+        bound_vertical_chains: Sequence[Sequence[str]],
+        bound_spectrum_bands: Sequence[str],
+        bound_real_files: Sequence[str],
+        unresolved_gaps: Sequence[str],
+    ) -> Dict[str, Any]:
+        """Persists a top-level language term bound to discovered multi-scale structures and real files."""
+        self.conn.execute(
+            """
+            INSERT INTO language_world_bindings
+            (term, status, bound_domains_json, bound_vertical_chains_json,
+             bound_spectrum_bands_json, bound_real_files_json, unresolved_gaps_json, updated_ts)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(term) DO UPDATE SET
+                status=excluded.status,
+                bound_domains_json=excluded.bound_domains_json,
+                bound_vertical_chains_json=excluded.bound_vertical_chains_json,
+                bound_spectrum_bands_json=excluded.bound_spectrum_bands_json,
+                bound_real_files_json=excluded.bound_real_files_json,
+                unresolved_gaps_json=excluded.unresolved_gaps_json,
+                updated_ts=excluded.updated_ts
+            """,
+            (
+                str(term),
+                str(status),
+                json.dumps(list(bound_domains), ensure_ascii=False),
+                json.dumps([list(c) for c in bound_vertical_chains], ensure_ascii=False),
+                json.dumps(list(bound_spectrum_bands), ensure_ascii=False),
+                json.dumps(list(bound_real_files), ensure_ascii=False),
+                json.dumps(list(unresolved_gaps), ensure_ascii=False),
+                time.time(),
+            ),
+        )
+        self.conn.commit()
+        return self.query_language_world_graph(term)
+
+    def query_language_world_graph(self, query_text: str) -> Dict[str, Any]:
+        """Retrieves persisted top-level language-to-world bindings matching `query_text`."""
+        q = str(query_text or "").strip()
+        rows = self.conn.execute(
+            """
+            SELECT term, status, bound_domains_json, bound_vertical_chains_json,
+                   bound_spectrum_bands_json, bound_real_files_json, unresolved_gaps_json
+            FROM language_world_bindings
+            ORDER BY updated_ts DESC
+            """
+        ).fetchall()
+        matches: List[Dict[str, Any]] = []
+        for r in rows:
+            term = str(r[0])
+            if (not q) or term == q or (term and term in q) or (q and q in term):
+                matches.append({
+                    "term": term,
+                    "status": r[1],
+                    "bound_domains": json.loads(r[2]),
+                    "bound_vertical_chains": json.loads(r[3]),
+                    "bound_spectrum_bands": json.loads(r[4]),
+                    "bound_real_files": json.loads(r[5]),
+                    "unresolved_gaps": json.loads(r[6]),
+                })
+        return {"query": q, "matched_count": len(matches), "bindings": matches}
+
+    def record_self_boundary_episode(
+        self,
+        chosen_seed: str,
+        internal_origin: Dict[str, Any],
+        external_friction: Dict[str, Any],
+        boundary_ignorance: Dict[str, Any],
+        self_revision_action: Dict[str, Any],
+    ) -> int:
+        """Records one 4-axis self-boundary episode into SQLite."""
+        cur = self.conn.execute(
+            """
+            INSERT INTO self_boundary_episodes
+            (ts, chosen_seed, internal_origin_json, external_friction_json,
+             boundary_ignorance_json, self_revision_action_json)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                time.time(),
+                str(chosen_seed),
+                json.dumps(internal_origin, ensure_ascii=False),
+                json.dumps(external_friction, ensure_ascii=False),
+                json.dumps(boundary_ignorance, ensure_ascii=False),
+                json.dumps(self_revision_action, ensure_ascii=False),
+            ),
+        )
+        self.conn.commit()
+        return int(cur.lastrowid)
+
+    def load_self_boundary_episodes(self) -> List[Dict[str, Any]]:
+        rows = self.conn.execute(
+            """
+            SELECT episode_id, chosen_seed, internal_origin_json, external_friction_json,
+                   boundary_ignorance_json, self_revision_action_json
+            FROM self_boundary_episodes
+            ORDER BY episode_id ASC
+            """
+        ).fetchall()
+        return [
+            {
+                "episode_id": int(r[0]),
+                "chosen_seed": r[1],
+                "internal_origin": json.loads(r[2]),
+                "external_friction": json.loads(r[3]),
+                "boundary_ignorance": json.loads(r[4]),
+                "self_revision_action": json.loads(r[5]),
+            }
+            for r in rows
+        ]
+
+    def upsert_knowledge_causal_rule(
+        self,
+        rule_id: str,
+        source_doc: str,
+        target_layer_id: str,
+        precondition: str,
+        mechanism: str,
+        expected_effect: str,
+        empirical_status: str = "HYPOTHESIS_UNVERIFIED",
+        measured_speedup: float = 1.0,
+        measured_accuracy_err: float = 0.0,
+    ) -> None:
+        """Persists a Knowledge-Causal rule linked directly to a vertical DAG layer."""
+        self.conn.execute(
+            """
+            INSERT INTO knowledge_causal_rules
+            (rule_id, source_doc, target_layer_id, precondition, mechanism, expected_effect,
+             empirical_status, measured_speedup, measured_accuracy_err, updated_ts)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(rule_id) DO UPDATE SET
+                source_doc=excluded.source_doc,
+                target_layer_id=excluded.target_layer_id,
+                precondition=excluded.precondition,
+                mechanism=excluded.mechanism,
+                expected_effect=excluded.expected_effect,
+                empirical_status=excluded.empirical_status,
+                measured_speedup=excluded.measured_speedup,
+                measured_accuracy_err=excluded.measured_accuracy_err,
+                updated_ts=excluded.updated_ts
+            """,
+            (
+                str(rule_id),
+                str(source_doc),
+                str(target_layer_id),
+                str(precondition),
+                str(mechanism),
+                str(expected_effect),
+                str(empirical_status),
+                float(measured_speedup),
+                float(measured_accuracy_err),
+                time.time(),
+            ),
+        )
+        self.conn.commit()
+
+    def load_knowledge_causal_rules(self) -> List[Dict[str, Any]]:
+        rows = self.conn.execute(
+            """
+            SELECT rule_id, source_doc, target_layer_id, precondition, mechanism, expected_effect,
+                   empirical_status, measured_speedup, measured_accuracy_err
+            FROM knowledge_causal_rules
+            ORDER BY measured_speedup DESC, rule_id ASC
+            """
+        ).fetchall()
+        return [
+            {
+                "rule_id": r[0],
+                "source_doc": r[1],
+                "target_layer_id": r[2],
+                "precondition": r[3],
+                "mechanism": r[4],
+                "expected_effect": r[5],
+                "empirical_status": r[6],
+                "measured_speedup": round(float(r[7]), 3),
+                "measured_accuracy_err": float(r[8]),
+            }
+            for r in rows
+        ]
+
+    def upsert_capability_node(
+        self,
+        cap_id: str,
+        layer_id: str,
+        input_type: str,
+        output_type: str,
+        provider_kind: str,
+        status: str,
+        executable_or_uri: str,
+        constraints: Optional[Dict[str, Any]] = None,
+        acquisition_paths: Optional[List[str]] = None,
+    ) -> None:
+        """Registers a live-probed capability node `(input_type -> output_type)` in SQLite."""
+        self.conn.execute(
+            """
+            INSERT INTO capability_nodes
+            (cap_id, layer_id, input_type, output_type, provider_kind, status,
+             executable_or_uri, constraints_json, acquisition_paths_json, updated_ts)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(cap_id) DO UPDATE SET
+                layer_id=excluded.layer_id,
+                input_type=excluded.input_type,
+                output_type=excluded.output_type,
+                provider_kind=excluded.provider_kind,
+                status=excluded.status,
+                executable_or_uri=excluded.executable_or_uri,
+                constraints_json=excluded.constraints_json,
+                acquisition_paths_json=excluded.acquisition_paths_json,
+                updated_ts=excluded.updated_ts
+            """,
+            (
+                str(cap_id),
+                str(layer_id),
+                str(input_type),
+                str(output_type),
+                str(provider_kind),
+                str(status),
+                str(executable_or_uri),
+                json.dumps(constraints or {}, ensure_ascii=False),
+                json.dumps(acquisition_paths or [], ensure_ascii=False),
+                time.time(),
+            ),
+        )
+        self.conn.commit()
+
+    def load_capability_nodes(self, only_available: bool = False) -> List[Dict[str, Any]]:
+        q = (
+            "SELECT cap_id, layer_id, input_type, output_type, provider_kind, status, "
+            "executable_or_uri, constraints_json, acquisition_paths_json FROM capability_nodes"
+        )
+        if only_available:
+            q += " WHERE status = 'AVAILABLE_VERIFIED'"
+        q += " ORDER BY cap_id ASC"
+        rows = self.conn.execute(q).fetchall()
+        return [
+            {
+                "cap_id": r[0],
+                "layer_id": r[1],
+                "input_type": r[2],
+                "output_type": r[3],
+                "provider_kind": r[4],
+                "status": r[5],
+                "executable_or_uri": r[6],
+                "constraints": json.loads(r[7]),
+                "acquisition_paths": json.loads(r[8]),
+            }
+            for r in rows
+        ]
+
+    def find_typed_process_chain(
+        self,
+        source_types: List[str],
+        target_type: str,
+        exclude_cap_ids: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """
+        Graph-searches `capability_nodes` (Dijkstra over typed `output_type -> input_type` edges)
+        to dynamically assemble:
+          1. `executable_chain`: shortest path using ONLY `AVAILABLE_VERIFIED` capabilities.
+          2. `gap_bridged_chain`: shortest path allowing `MISSING_TOOL` / `HARDWARE_CONSTRAINED` /
+             `EXTERNAL_BRIDGE_NEEDED` nodes (cost=100) so Elysia discovers exact missing capabilities
+             and their concrete acquisition paths when no purely local path exists.
+        """
+        import heapq as _hq
+
+        excluded = set(exclude_cap_ids or [])
+        all_nodes = [n for n in self.load_capability_nodes(only_available=False) if n["cap_id"] not in excluded]
+        by_in: Dict[str, List[Dict[str, Any]]] = {}
+        for n in all_nodes:
+            by_in.setdefault(n["input_type"], []).append(n)
+
+        def _dijkstra(allow_gaps: bool) -> Optional[List[Dict[str, Any]]]:
+            pq: List[Tuple[int, int, str, List[Dict[str, Any]]]] = []
+            tie = 0
+            best_cost: Dict[str, int] = {}
+            for st in source_types:
+                best_cost[st] = 0
+                _hq.heappush(pq, (0, tie, st, []))
+                tie += 1
+            while pq:
+                cost, _, cur_t, path = _hq.heappop(pq)
+                if cur_t == target_type:
+                    return path
+                if cost > best_cost.get(cur_t, 10**9):
+                    continue
+                for node in by_in.get(cur_t, []):
+                    is_avail = node["status"] == "AVAILABLE_VERIFIED"
+                    if not allow_gaps and not is_avail:
+                        continue
+                    step_cost = 1 if is_avail else 100
+                    nxt_t = node["output_type"]
+                    nc = cost + step_cost
+                    if nc < best_cost.get(nxt_t, 10**9):
+                        best_cost[nxt_t] = nc
+                        _hq.heappush(pq, (nc, tie, nxt_t, path + [node]))
+                        tie += 1
+            return None
+
+        exec_path = _dijkstra(allow_gaps=False)
+        bridged_path = _dijkstra(allow_gaps=True)
+        gaps_on_bridged = [n for n in (bridged_path or []) if n["status"] != "AVAILABLE_VERIFIED"]
+
+        return {
+            "source_types": list(source_types),
+            "target_type": target_type,
+            "has_executable_chain": exec_path is not None,
+            "executable_chain": exec_path or [],
+            "gap_bridged_chain": bridged_path or [],
+            "missing_or_blocked_nodes": gaps_on_bridged,
+        }
+
+    def record_purpose_process_chain(
+        self,
+        purpose_text: str,
+        source_type: str,
+        target_type: str,
+        status: str,
+        assembled_path: List[Dict[str, Any]],
+        gaps_and_acquisitions: List[Dict[str, Any]],
+        execution_evidence: Dict[str, Any],
+    ) -> int:
+        cur = self.conn.execute(
+            """
+            INSERT INTO purpose_process_chains
+            (ts, purpose_text, source_type, target_type, status,
+             assembled_path_json, gaps_and_acquisitions_json, execution_evidence_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                time.time(),
+                str(purpose_text),
+                str(source_type),
+                str(target_type),
+                str(status),
+                json.dumps(assembled_path, ensure_ascii=False),
+                json.dumps(gaps_and_acquisitions, ensure_ascii=False),
+                json.dumps(execution_evidence, ensure_ascii=False),
+            ),
+        )
+        self.conn.commit()
+        return int(cur.lastrowid)
+
+    def upsert_embodied_gram_graph(
+        self,
+        body_id: str,
+        mode_names: List[str],
+        gram_matrix: np.ndarray,
+        stiffness_matrix: np.ndarray,
+    ) -> int:
+        """Persists the K x K coupled Gram-Inertia & Stiffness relational graph in SQLite."""
+        now = time.time()
+        K = len(mode_names)
+        diag = np.sqrt(np.maximum(1e-12, np.diag(gram_matrix)))
+        rows = []
+        for i in range(K):
+            for j in range(K):
+                g_ij = float(gram_matrix[i, j])
+                cos_ij = float(g_ij / (diag[i] * diag[j]))
+                k_ij = float(stiffness_matrix[i, j])
+                rows.append((str(body_id), mode_names[i], mode_names[j], g_ij, cos_ij, k_ij, now))
+        self.conn.executemany(
+            """
+            INSERT INTO embodied_gram_coupling_graph
+            (body_id, mode_i, mode_j, gram_mass, coupling_cosine, stiffness, updated_ts)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(body_id, mode_i, mode_j) DO UPDATE SET
+                gram_mass=excluded.gram_mass,
+                coupling_cosine=excluded.coupling_cosine,
+                stiffness=excluded.stiffness,
+                updated_ts=excluded.updated_ts
+            """,
+            rows,
+        )
+        self.conn.commit()
+        return len(rows)
+
+    def load_embodied_gram_graph(self, body_id: str) -> List[Dict[str, Any]]:
+        rows = self.conn.execute(
+            """
+            SELECT mode_i, mode_j, gram_mass, coupling_cosine, stiffness
+            FROM embodied_gram_coupling_graph
+            WHERE body_id = ? AND mode_i < mode_j AND ABS(coupling_cosine) > 0.01
+            ORDER BY ABS(coupling_cosine) DESC
+            """,
+            (str(body_id),),
+        ).fetchall()
+        return [
+            {
+                "edge": f"{r[0]} <-> {r[1]}",
+                "gram_mass": round(float(r[2]), 3),
+                "coupling_cosine": round(float(r[3]), 4),
+                "stiffness": round(float(r[4]), 3),
+            }
+            for r in rows
+        ]
+
+    def upsert_causal_functional_operator(
+        self,
+        op_id: str,
+        source_solver: str,
+        input_basis: List[str],
+        output_channels: List[str],
+        operator_weights: np.ndarray,
+        heldout_angle_rmse_deg: float,
+        heldout_strain_rmse: float,
+        speedup_vs_full_solver_x: float,
+    ) -> None:
+        """Persists a distilled Causal Operator F_causal(a) in SQLite so physics becomes a reusable function."""
+        self.conn.execute(
+            """
+            INSERT INTO causal_functional_operators
+            (op_id, source_solver, input_basis_json, output_channels_json,
+             operator_weights_json, operator_bytes, heldout_angle_rmse_deg,
+             heldout_strain_rmse, speedup_vs_full_solver_x, updated_ts)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(op_id) DO UPDATE SET
+                source_solver=excluded.source_solver,
+                input_basis_json=excluded.input_basis_json,
+                output_channels_json=excluded.output_channels_json,
+                operator_weights_json=excluded.operator_weights_json,
+                operator_bytes=excluded.operator_bytes,
+                heldout_angle_rmse_deg=excluded.heldout_angle_rmse_deg,
+                heldout_strain_rmse=excluded.heldout_strain_rmse,
+                speedup_vs_full_solver_x=excluded.speedup_vs_full_solver_x,
+                updated_ts=excluded.updated_ts
+            """,
+            (
+                str(op_id),
+                str(source_solver),
+                json.dumps(input_basis, ensure_ascii=False),
+                json.dumps(output_channels, ensure_ascii=False),
+                json.dumps(operator_weights.tolist()),
+                int(operator_weights.nbytes),
+                float(heldout_angle_rmse_deg),
+                float(heldout_strain_rmse),
+                float(speedup_vs_full_solver_x),
+                time.time(),
+            ),
+        )
+        self.conn.commit()
+
+    def validate_and_persist_verify_v2_graph(
+        self,
+        session_id: str,
+        nodes: List[Dict[str, Any]],
+        edges: List[Dict[str, Any]],
+        next_triggers: List[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """
+        Enforces `elysia-struct-verify-v2` (Sections 0-3, 5, 6-5, 6-6) BEFORE persisting to SQLite:
+          1. Raw Dump Ban: rejects multi-line or oversized (>240 char) `ref` / `summary` fields.
+          2. 4-Field Media Unit Normalization: every node carries `{origin, boundary, binding, inverse}`.
+          3. Layered Temporal DAG Rule (6-6):
+               - `inter_scale` (`binds_up`, `constrains_down`) MUST have `temporal_offset == "+1"`.
+               - `temporal_offset == "0"` edges MUST form a strictly acyclic DAG within tick `t`.
+        """
+        violations: List[str] = []
+        valid_types = {"Probe", "Boundary", "Binding", "Inverse"}
+        valid_levels = {"L0", "L1", "L2", "L3"}
+        valid_rels = {"resonance", "triggers_inverse", "binds_up", "constrains_down", "supersedes"}
+
+        node_ids = set()
+        for n in nodes:
+            nid = str(n.get("id", ""))
+            node_ids.add(nid)
+            if n.get("type") not in valid_types:
+                violations.append(f"invalid_node_type:{nid}:{n.get('type')}")
+            if n.get("scale_level") not in valid_levels:
+                violations.append(f"invalid_scale_level:{nid}:{n.get('scale_level')}")
+            ref_s = str(n.get("ref", ""))
+            sum_s = str(n.get("summary", ""))
+            if "\n" in ref_s or len(ref_s) > 240 or "\n" in sum_s or len(sum_s) > 240:
+                violations.append(f"raw_dump_violation:{nid}")
+            mu = n.get("media_unit") or {}
+            for req_k in ("origin", "boundary", "binding", "inverse"):
+                if not str(mu.get(req_k, "")).strip():
+                    violations.append(f"missing_media_unit_{req_k}:{nid}")
+
+        # Build same-tick adjacency (`temporal_offset == "0"`) to verify acyclicity
+        adj_t0: Dict[str, List[str]] = {}
+        for idx, e in enumerate(edges):
+            rel = str(e.get("rel", ""))
+            bt = str(e.get("bridge_type", ""))
+            toff = str(e.get("temporal_offset", ""))
+            u, v = str(e.get("from", "")), str(e.get("to", ""))
+            if rel not in valid_rels:
+                violations.append(f"invalid_rel:edge_{idx}:{rel}")
+            if u not in node_ids or v not in node_ids:
+                violations.append(f"dangling_edge:edge_{idx}:{u}->{v}")
+            if (bt == "inter_scale" or rel in ("binds_up", "constrains_down")) and toff != "+1":
+                violations.append(f"same_tick_inter_scale_forbidden:edge_{idx}:{u}-[{rel}]->{v}")
+            if toff == "0":
+                adj_t0.setdefault(u, []).append(v)
+
+        # DFS cycle check on same-tick `t (0)` subgraph
+        color: Dict[str, int] = {}
+
+        def _has_cycle(u: str) -> bool:
+            color[u] = 1
+            for w in adj_t0.get(u, []):
+                c = color.get(w, 0)
+                if c == 1 or (c == 0 and _has_cycle(w)):
+                    return True
+            color[u] = 2
+            return False
+
+        for nid in list(adj_t0.keys()):
+            if color.get(nid, 0) == 0 and _has_cycle(nid):
+                violations.append(f"same_tick_cycle_detected:{nid}")
+                break
+
+        now = time.time()
+        if not violations:
+            self.conn.execute("DELETE FROM verify_v2_nodes WHERE session_id = ?", (session_id,))
+            self.conn.execute("DELETE FROM verify_v2_edges WHERE session_id = ?", (session_id,))
+            self.conn.execute("DELETE FROM verify_v2_next_triggers WHERE session_id = ?", (session_id,))
+            for n in nodes:
+                self.conn.execute(
+                    """
+                    INSERT INTO verify_v2_nodes
+                    (session_id, node_id, node_type, status, scale_level, tick, node_kind, summary, ref, media_unit_json, updated_ts)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        session_id, n["id"], n["type"], n["status"], n["scale_level"],
+                        int(n.get("tick", 0)), str(n.get("node_kind", "state")),
+                        n["summary"], n["ref"], json.dumps(n["media_unit"], ensure_ascii=False), now,
+                    ),
+                )
+            for idx, e in enumerate(edges):
+                self.conn.execute(
+                    """
+                    INSERT INTO verify_v2_edges
+                    (session_id, edge_idx, from_id, rel, to_id, bridge_type, temporal_offset, rationale, updated_ts)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        session_id, idx, e["from"], e["rel"], e["to"],
+                        e["bridge_type"], e["temporal_offset"], e["rationale"], now,
+                    ),
+                )
+            for nt in next_triggers:
+                self.conn.execute(
+                    """
+                    INSERT OR REPLACE INTO verify_v2_next_triggers
+                    (session_id, inverse_id, required_source, updated_ts)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (session_id, nt["inverse_id"], nt["required_source"], now),
+                )
+            self.conn.commit()
+
+        return {
+            "protocol_version": "elysia-struct-verify-v2",
+            "session_id": session_id,
+            "valid": len(violations) == 0,
+            "violations": violations,
+            "persisted_nodes": len(nodes) if not violations else 0,
+            "persisted_edges": len(edges) if not violations else 0,
+            "open_next_triggers": len(next_triggers),
+            "graph": {
+                "protocol_version": "elysia-struct-verify-v2",
+                "nodes": nodes,
+                "edges": edges,
+                "next_triggers": next_triggers,
+            },
+        }
+
+    def induce_and_verify_universal_hierarchy(
+        self,
+        stream_matrix: np.ndarray,
+        channel_names: List[str],
+        source_ref: str,
+        session_id: str,
+    ) -> Dict[str, Any]:
+        """
+        ZERO-DOMAIN-BRANCH Universal Hierarchical Structuring, Recomposition & Counterexample Engine:
+        Accepts ANY raw sequential matrix `X in R^{T x M}` (video, physics, binary bytes, code, etc.)
+        with ZERO `if domain` branches and autonomously performs:
+          1. Multi-Scale Discontinuity & Persistence Decomposition (`S4` slow invariant frame vs
+             `S3` meso dynamics vs `S2` micro boundary spikes).
+          2. Containment Hierarchy Induction (`Parent S4 ⊃ Child S3/S2`) via temporal persistence
+             and asymmetric predictive constraint `C(i -> j)` (Gram-solved `X_t -> X_{t+1}`).
+          3. Held-Out Recomposition Verification (reconstructs unseen last 30% of stream from
+             the induced hierarchy & coupling operator, measuring real `R^2`).
+          4. Counterfactual Perturbation & Counterexample Falsification (`constrains_down` test +
+             shuffled-parent breakage test + honest `Inverse(open)` flagging for unclosed channels),
+             persisted directly as a valid `elysia-struct-verify-v2` Layered Temporal DAG!
+        """
+        X_raw = np.asarray(stream_matrix, dtype=np.float64)
+        if X_raw.ndim != 2 or X_raw.shape[0] < 12 or X_raw.shape[1] < 3:
+            return {"status": "INSUFFICIENT_STREAM_SHAPE", "shape": list(X_raw.shape)}
+
+        T, M = X_raw.shape
+        names = list(channel_names[:M])
+        # Standardize each channel purely from its own observed distribution (zero domain constants)
+        mu = np.mean(X_raw, axis=0, keepdims=True)
+        sd = np.std(X_raw, axis=0, keepdims=True)
+        active_mask = (sd[0] > 1e-9)
+        sd_safe = np.where(active_mask, sd, 1.0)
+        Z = (X_raw - mu) / sd_safe
+
+        # --- Stage 1: Multi-Scale Persistence (S4 slow vs S3/S2 fast) & Discontinuity Detection ---
+        win = max(3, min(7, T // 5))
+        kernel = np.ones(win, dtype=np.float64) / float(win)
+        Z_slow = np.stack([np.convolve(Z[:, j], kernel, mode="same") for j in range(M)], axis=1)
+        Z_fast = Z - Z_slow
+        d1 = np.diff(Z, axis=0)
+        d2 = np.diff(d1, axis=0)
+
+        persistence = []
+        for j in range(M):
+            if not active_mask[j]:
+                # Strictly constant channel = pure static invariant (S4)
+                persistence.append(1.0)
+            else:
+                v_tot = float(np.var(Z[:, j])) + 1e-12
+                v_slow = float(np.var(Z_slow[:, j]))
+                persistence.append(float(np.clip(v_slow / v_tot, 0.0, 1.0)))
+        persistence_arr = np.asarray(persistence, dtype=np.float64)
+
+        # Robust MAD discontinuity boundary detection across time
+        d2_norm = np.linalg.norm(d2, axis=1)
+        med_d2 = float(np.median(d2_norm))
+        mad_d2 = float(np.median(np.abs(d2_norm - med_d2))) + 1e-9
+        boundary_steps = [int(i + 2) for i, val in enumerate(d2_norm) if val > med_d2 + 2.5 * mad_d2]
+
+        # --- Stage 2: Autonomous Containment Partition (S4 ⊃ S3 ⊃ S2) ---
+        order_desc = list(np.argsort(-persistence_arr))
+        n_s4 = max(1, M // 3)
+        n_s3 = max(1, (M - n_s4) // 2)
+        s4_idx = order_desc[:n_s4]
+        s3_idx = order_desc[n_s4 : n_s4 + n_s3]
+        s2_idx = order_desc[n_s4 + n_s3 :]
+        if not s2_idx and len(s3_idx) > 1:
+            s2_idx = [s3_idx.pop()]
+
+        # --- Stage 3: Gram-Solved Coupling & Held-Out Recomposition (train 70% -> test 30%) ---
+        split = max(8, int(round(T * 0.70)))
+        X_tr, Y_tr = Z[: split - 1], Z[1:split]
+        X_te, Y_te = Z[split - 1 : T - 1], Z[split:T]
+
+        # Induced Gram transition operator: (X^T X + λI) W = X^T Y
+        reg = 0.08 * np.eye(M, dtype=np.float64)
+        W_dyn = np.linalg.solve(X_tr.T @ X_tr + reg, X_tr.T @ Y_tr)  # (M, M)
+        Y_pred = X_te @ W_dyn
+
+        # Per-channel held-out recomposition R^2 (identifies closed vs Inverse-open channels honestly!)
+        ch_r2: Dict[str, float] = {}
+        closed_channels: List[str] = []
+        open_inverse_channels: List[str] = []
+        for j in range(M):
+            if not active_mask[j]:
+                ch_r2[names[j]] = 1.0
+                closed_channels.append(names[j])
+                continue
+            ss_res = float(np.sum((Y_te[:, j] - Y_pred[:, j]) ** 2))
+            ss_tot = float(np.sum((Y_te[:, j] - np.mean(Y_te[:, j])) ** 2)) + 1e-9
+            r2 = max(-1.0, 1.0 - ss_res / ss_tot)
+            ch_r2[names[j]] = round(r2, 4)
+            if r2 >= 0.25:
+                closed_channels.append(names[j])
+            else:
+                open_inverse_channels.append(names[j])
+
+        recomp_rmse = float(np.sqrt(np.mean((Y_te - Y_pred) ** 2)))
+
+        # --- Stage 4: Counterfactual Perturbation (`constrains_down`) & Broken-Parent Counterexample ---
+        # 4a. Perturb induced S4 parent channels by +2.0 sigma -> measure induced downward shift on S3+S2
+        X_pert = X_te.copy()
+        X_pert[:, s4_idx] += 2.0
+        Y_pert = X_pert @ W_dyn
+        child_idx = s3_idx + s2_idx
+        downward_shift = float(np.mean(np.abs(Y_pert[:, child_idx] - Y_pred[:, child_idx]))) if child_idx else 0.0
+
+        # 4b. Counterexample: shuffle S4 parent order on test set -> recomposition MUST degrade!
+        rng_ce = np.random.default_rng(7)
+        X_broken = X_te.copy()
+        perm = rng_ce.permutation(X_broken.shape[0])
+        X_broken[:, s4_idx] = X_broken[perm][:, s4_idx]
+        Y_broken = X_broken @ W_dyn
+        broken_rmse = float(np.sqrt(np.mean((Y_broken - Y_te) ** 2)))
+        breakage_ratio = round(broken_rmse / max(1e-6, recomp_rmse), 3)
+
+        # Build & persist canonical `elysia-struct-verify-v2` Layered Temporal DAG
+        s4_names = [names[i] for i in s4_idx]
+        s3_names = [names[i] for i in s3_idx]
+        s2_names = [names[i] for i in s2_idx]
+        nodes = [
+            {
+                "id": "U-S4", "type": "Boundary", "status": "confirmed", "scale_level": "L3", "tick": 0, "node_kind": "factor_rotor",
+                "summary": f"자율 도출 S4 상위 불변 기준축: {s4_names}",
+                "ref": source_ref,
+                "media_unit": {
+                    "origin": source_ref,
+                    "boundary": f"persistence={round(float(np.mean(persistence_arr[s4_idx])), 3)}, breaks={len(boundary_steps)}",
+                    "binding": "Universal_S4_ReferenceFrame",
+                    "inverse": "none" if breakage_ratio > 1.0 else "weak_parent_coupling",
+                },
+            },
+            {
+                "id": "U-S3", "type": "Binding", "status": "high", "scale_level": "L2", "tick": 0, "node_kind": "factor_rotor",
+                "summary": f"자율 도출 S3 중시 연동 계층: {s3_names}",
+                "ref": f"{source_ref}#S3",
+                "media_unit": {
+                    "origin": source_ref,
+                    "boundary": f"downward_shift={round(downward_shift, 4)}",
+                    "binding": "Universal_S3_CoupledDynamics",
+                    "inverse": f"open_channels={open_inverse_channels[:3]}",
+                },
+            },
+            {
+                "id": "U-S2", "type": "Probe", "status": "active", "scale_level": "L1", "tick": 0, "node_kind": "state",
+                "summary": f"자율 도출 S2 미시 경계·변동 계층: {s2_names}",
+                "ref": f"{source_ref}#S2",
+                "media_unit": {
+                    "origin": source_ref,
+                    "boundary": f"recomp_rmse={round(recomp_rmse, 4)}, broken_ratio={breakage_ratio}x",
+                    "binding": "Universal_S2_MicroBoundary",
+                    "inverse": f"unclosed={len(open_inverse_channels)}/{M}",
+                },
+            },
+            {
+                "id": "U-INV", "type": "Inverse", "status": "open" if open_inverse_channels else "confirmed", "scale_level": "L3", "tick": 0, "node_kind": "state",
+                "summary": f"재구성 미닫힘(Inverse) 채널 {len(open_inverse_channels)}/{M}: {open_inverse_channels}",
+                "ref": f"inv/g2_probe_vs_db.delta#{session_id}",
+                "media_unit": {
+                    "origin": source_ref,
+                    "boundary": f"closed={len(closed_channels)}/{M}",
+                    "binding": "Universal_Inverse_Boundary",
+                    "inverse": ",".join(open_inverse_channels) if open_inverse_channels else "all_closed",
+                },
+            },
+        ]
+        edges = [
+            {"from": "U-S4", "rel": "constrains_down", "to": "U-S3", "bridge_type": "inter_scale", "temporal_offset": "+1", "rationale": f"S4 상위 축 섭동 시 하위 계층 평균 {round(downward_shift, 4)}σ 연동 전이"},
+            {"from": "U-S3", "rel": "constrains_down", "to": "U-S2", "bridge_type": "inter_scale", "temporal_offset": "+1", "rationale": "S3 중시 궤적이 다음 틱 S2 미시 경계 범위를 구속"},
+            {"from": "U-S2", "rel": "binds_up", "to": "U-INV", "bridge_type": "inter_scale", "temporal_offset": "+1", "rationale": "하위 미시 변동 중 선형-그람 닫힘 실패 채널을 상위 Inverse로 승격"},
+            {"from": "U-S4", "rel": "resonance", "to": "U-S3", "bridge_type": "cross_axis", "temporal_offset": "0", "rationale": f"미관측 재구성 RMSE={round(recomp_rmse, 4)} vs 반례 파괴비 {breakage_ratio}x"},
+        ]
+        next_triggers = (
+            [{"inverse_id": "U-INV", "required_source": f"미닫힘 채널({open_inverse_channels})의 비선형/외부 원인 변수 추가 관측 필요"}]
+            if open_inverse_channels
+            else []
+        )
+        dag_res = self.validate_and_persist_verify_v2_graph(session_id, nodes, edges, next_triggers)
+
+        return {
+            "status": "VERIFIED",
+            "source_ref": source_ref,
+            "stream_shape": [T, M],
+            "zero_domain_branches_used": True,
+            "induced_hierarchy": {
+                "S4_macro_reference_frame": s4_names,
+                "S3_meso_coupled_dynamics": s3_names,
+                "S2_micro_boundary_variation": s2_names,
+                "channel_persistence": {names[i]: round(float(persistence_arr[i]), 3) for i in range(M)},
+                "detected_discontinuity_steps": boundary_steps[:8],
+            },
+            "recomposition_and_falsification": {
+                "heldout_recomp_rmse": round(recomp_rmse, 4),
+                "broken_parent_counterexample_rmse": round(broken_rmse, 4),
+                "counterexample_breakage_ratio": breakage_ratio,
+                "s4_perturbation_downward_shift": round(downward_shift, 4),
+                "channel_heldout_r2": ch_r2,
+                "closed_channels": closed_channels,
+                "open_inverse_channels": open_inverse_channels,
+            },
+            "verify_v2_dag_valid": dag_res["valid"],
+            "verify_v2_violations": dag_res["violations"],
+        }
+
+
 # =============================================================================

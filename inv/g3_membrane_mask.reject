@@ -1,0 +1,2 @@
+[2026-12-30T16:57:10] G3_FULLSCAN_REJECTED | ref=mask://selective_membrane/sparse_gate | rejected_static_cells=1.0 full_scan_avoided=True
+[2026-12-30T17:01:47] G3_S4_STATIC_FOLDED | ref=mask://selective_membrane/s4_s3_s2_tree | s2_skipped=89.84% full_scan_avoided=True

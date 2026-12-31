@@ -4399,8 +4399,47 @@ const server = http.createServer(async (req, res) => {
     // --- Unified Single Phase Observation Plane Routes ---
     // Legacy routes (/topology, /dashboard, /manifestation, /roadmap) are absorbed
     // into the single ScaleRotorState workspace pre-focused on their matching Phase Frame.
-    if (method === 'GET' && pathname === '/ecology') {
+    if (method === 'GET' && (pathname === '/ecology' || pathname === '/ecology.html')) {
       return sendFile(res, path.join(STATIC_DIR, 'ecology.html'));
+    }
+    if (method === 'GET' && (pathname === '/rotor-world' || pathname === '/rotor_world_4d.html')) {
+      return sendFile(res, path.join(STATIC_DIR, 'rotor_world_4d.html'));
+    }
+    if (method === 'GET' && pathname === '/api/sovereign/hierarchy') {
+      const pyExe = process.env.ELYSIA_PYTHON || 'C:\\Users\\USER\\AppData\\Local\\Programs\\Python\\Python313\\python.exe';
+      const script = [
+        'import json, sys',
+        `sys.path.insert(0, ${JSON.stringify(ROOT_DIR)})`,
+        'from L1_causal_core.sovereign_runtime.sovereign_core import ElysiaSovereignCore',
+        'core = ElysiaSovereignCore()',
+        'net = core.experiential_network',
+        'if len(net.load_equation_hierarchy()) == 0: core.run_hierarchical_causal_equations()',
+        'tech = core.dissect_all_high_order_tech_and_audit_collateral()',
+        'out = {',
+        '  "status": "ok",',
+        '  "equation_levels": len(net.load_equation_hierarchy()),',
+        '  "scale_sub_dags": len(net.load_scale_sub_dags()),',
+        '  "L21_traces_to_L11_RTL": tech["L21_vertical_traces_to_hardware_root"],',
+        '  "L18_shaders_count": len(tech["L18_shaders"]),',
+        '  "L20_mesh_vertices": tech["L20_3d_mesh_cad_topology"]["vertex_count"],',
+        '  "L21_mp4_byte_error": tech["L21_multimodal_sync"]["mp4_iso_bmff"]["byte_accounting_error"],',
+        '  "self_boundary_episodes": len(net.load_self_boundary_episodes()),',
+        '}',
+        'net.close(); core.web.close()',
+        'print(json.dumps(out, ensure_ascii=False))',
+      ].join('\n');
+      return execFile(pyExe, ['-c', script], { cwd: ROOT_DIR, timeout: 25000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+        if (err) {
+          return sendJson(res, 500, { status: 'error', message: err.message, stderr: String(stderr || '').slice(-400) });
+        }
+        try {
+          const lines = String(stdout || '').trim().split(/\r?\n/);
+          const data = JSON.parse(lines[lines.length - 1]);
+          return sendJson(res, 200, data);
+        } catch (parseErr) {
+          return sendJson(res, 500, { status: 'error', message: String(parseErr) });
+        }
+      });
     }
     if (method === 'GET' && pathname === '/world-tree') {
       return sendFile(res, path.join(STATIC_DIR, 'world_tree.html'));

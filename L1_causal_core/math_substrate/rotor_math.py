@@ -206,6 +206,41 @@ class CausalRotor:
         Rb[: other.dim, : other.dim] = other.matrix()
         return Ra @ Rb
 
+    @classmethod
+    def identity(
+        cls,
+        dim: int = 3,
+        axis_labels: Optional[Sequence[str]] = None,
+    ) -> "CausalRotor":
+        """Exact identity element I = exp(0) in SO(dim)."""
+        return cls(dim=dim, omega=np.zeros((max(2, int(dim)), max(2, int(dim))), dtype=np.float64), axis_labels=axis_labels)
+
+    def compose_rotor(self, other: "CausalRotor") -> "CausalRotor":
+        """
+        Closed SO(N) group composition returning a `CausalRotor` (unlike `compose`
+        which returns a raw ndarray for legacy callers).
+        Preserves exact group closure: A.compose_rotor(B) in SO(max(N_a, N_b)).
+        """
+        R_prod = self.compose(other)
+        omega_prod = logm_orthogonal_approx(R_prod)
+        n = R_prod.shape[0]
+        labels = list(self.axis_labels) if self.dim >= other.dim else list(other.axis_labels)
+        if len(labels) < n:
+            labels.extend(f"c_{i}" for i in range(len(labels), n))
+        rotor = CausalRotor(dim=n, omega=omega_prod, axis_labels=labels[:n])
+        rotor._matrix_cache = R_prod
+        return rotor
+
+    @classmethod
+    def solve_left(cls, target: "CausalRotor", rhs: "CausalRotor") -> "CausalRotor":
+        """Solves A * rhs = target => A = target * rhs^{-1} using only Group axioms."""
+        return target.compose_rotor(rhs.inverse())
+
+    @classmethod
+    def solve_right(cls, target: "CausalRotor", lhs: "CausalRotor") -> "CausalRotor":
+        """Solves lhs * B = target => B = lhs^{-1} * target using only Group axioms."""
+        return lhs.inverse().compose_rotor(target)
+
     def commutator_norm(self, other: "CausalRotor") -> float:
         """
         Measures non-commutative causal order interference ||R_a R_b - R_b R_a||_F
@@ -939,6 +974,13 @@ class DimensionalUnitRotor:
         self.register_unit("kWh", "킬로와트시 (전력에너지)", [2, 1, -2, 0, 0, 0, 0], 3_600_000.0)
         self.register_unit("Mbps", "메가비트/초 (대역폭)", [0, 0, -1, 0, 0, 1, 0], 1_000_000.0)
         self.register_unit("MB/s", "메가바이트/초 (대역폭)", [0, 0, -1, 0, 0, 1, 0], 8_000_000.0)
+        self.register_unit("px/s", "픽셀/초 (시각 광류 속도)", [0, 0, -1, 0, 0, 0, 1], 1.0)
+        self.register_unit("KB", "킬로바이트", [0, 0, 0, 0, 0, 1, 0], 8_000.0)
+        self.register_unit("MB", "메가바이트", [0, 0, 0, 0, 0, 1, 0], 8_000_000.0)
+        self.register_unit("ms", "밀리초", [0, 0, 1, 0, 0, 0, 0], 1e-3)
+        self.register_unit("cm", "센티미터", [1, 0, 0, 0, 0, 0, 0], 1e-2)
+        self.register_unit("mm", "밀리미터", [1, 0, 0, 0, 0, 0, 0], 1e-3)
+        self.register_unit("g", "그램", [0, 1, 0, 0, 0, 0, 0], 1e-3)
 
     def register_language_unit(
         self,
@@ -1079,6 +1121,106 @@ class DimensionalUnitRotor:
             if float(np.linalg.norm(spec.dims - dims)) <= tol:
                 return spec
         return None
+
+    def quantity(self, value: float, unit_symbol: str, label: str = "") -> "ScaleUnitQuantity":
+        """Constructs a canonical 7-axis ScaleUnitQuantity from any registered unit symbol."""
+        if unit_symbol not in self.units:
+            raise KeyError(f"Unknown unit '{unit_symbol}' in DimensionalUnitRotor")
+        spec = self.units[unit_symbol]
+        return ScaleUnitQuantity(
+            value_si=float(value) * spec.scale_to_si,
+            dims=spec.dims.copy(),
+            unit_symbol=unit_symbol,
+            label=label or spec.name_ko,
+        )
+
+    def interlock_data_formula_language(
+        self,
+        lhs: "ScaleUnitQuantity",
+        op: str,
+        rhs: "ScaleUnitQuantity",
+    ) -> Dict[str, Any]:
+        """
+        Live 3-Layer Interlock:
+          Data (ScaleUnitQuantity) -> Formula (AlgebraicGroup / VectorSpace)
+          -> Matched Unit & Scale Tier -> Grounded LanguageCognitiveUnit.
+        Supports op in ('mul', 'div', 'add', 'sub', 'solve_left', 'solve_right').
+        """
+        grp = make_scale_unit_multiplicative_group()
+        try:
+            if op == "mul":
+                result = grp.op(lhs, rhs)
+            elif op in ("div", "solve_left"):
+                result = grp.solve_left(lhs, rhs)
+            elif op == "solve_right":
+                result = grp.solve_right(lhs, rhs)
+            elif op == "add":
+                result = lhs.add(rhs)
+            elif op == "sub":
+                result = lhs.sub(rhs)
+            else:
+                return {"status": "UNSUPPORTED_OP", "op": op}
+        except DimensionMismatchError as exc:
+            return {
+                "status": "DIMENSIONAL_CONTRADICTION",
+                "op": op,
+                "lhs": lhs.to_dict(),
+                "rhs": rhs.to_dict(),
+                "error": str(exc),
+            }
+        except ZeroDivisionError as exc:
+            return {"status": "ZERO_DIVISION", "op": op, "error": str(exc)}
+
+        matched = self.match_known_unit(result.dims)
+        canonical_sym = matched.symbol if matched else result.dim_formula()
+        resolved = ScaleUnitQuantity(
+            value_si=result.value_si,
+            dims=result.dims,
+            unit_symbol=canonical_sym,
+            label=matched.name_ko if matched else result.dim_formula(),
+        )
+        profile = resolved.to_sensory_profile()
+        lang = self.ground_observation_to_language(profile, top_k=3)
+        return {
+            "status": "INTERLOCKED_OK",
+            "op": op,
+            "lhs": lhs.to_dict(),
+            "rhs": rhs.to_dict(),
+            "result": resolved.to_dict(),
+            "matched_unit": {"symbol": matched.symbol, "name_ko": matched.name_ko} if matched else None,
+            "language_grounding": lang,
+        }
+
+    def resolve_expression_interlock(self, text: str) -> Dict[str, Any]:
+        """
+        Bidirectional entry for language + formula expressions:
+          - Extracts embedded `<number> <unit>` pairs and binary operator (`*`, `/`, `+`, `-`),
+            evaluating them via `interlock_data_formula_language` on the 7-axis AlgebraicGroup.
+          - Extracts any known `LanguageCognitiveUnit` words and runs reverse sensory prediction
+            + contradiction detection (`predict_sensory_from_sentence`).
+        """
+        s = str(text or "").strip()
+        unit_alts = "|".join(re.escape(u) for u in sorted(self.units.keys(), key=len, reverse=True))
+        pat = re.compile(
+            rf"(?P<v1>-?\d+(?:\.\d+)?)\s*(?P<u1>{unit_alts})\s*(?P<op>[*/+-])\s*(?P<v2>-?\d+(?:\.\d+)?)\s*(?P<u2>{unit_alts})"
+        )
+        op_map = {"*": "mul", "/": "div", "+": "add", "-": "sub"}
+        formula_res: Optional[Dict[str, Any]] = None
+        m = pat.search(s)
+        if m:
+            q1 = self.quantity(float(m.group("v1")), m.group("u1"))
+            q2 = self.quantity(float(m.group("v2")), m.group("u2"))
+            formula_res = self.interlock_data_formula_language(q1, op_map[m.group("op")], q2)
+
+        found_words = [w for w in self.language_units.keys() if w in s]
+        lang_pred = self.predict_sensory_from_sentence(found_words) if found_words else None
+
+        active = bool(formula_res is not None or lang_pred is not None)
+        return {
+            "active": active,
+            "formula_interlock": formula_res,
+            "language_prediction": lang_pred,
+        }
 
     def induce_unknown_unit_law(
         self,
@@ -10383,4 +10525,424 @@ class DimensionalQuantity:
 
     def __repr__(self) -> str:
         return f"DimensionalQuantity(base={self.base_value:.6g}, dim={format_dim_vector(self.dim)}, unit='{self.unit}')"
+
+    def to_scale_unit(self) -> "ScaleUnitQuantity":
+        """Lifts legacy 4-axis (I, T, M, L) quantity into canonical 7-axis [L, M, T, I, Theta, Bit, Px] lattice."""
+        i_e, t_e, m_e, l_e = self.dim
+        dims7 = np.array([l_e, m_e, t_e, i_e, 0.0, 0.0, 0.0], dtype=np.float64)
+        return ScaleUnitQuantity(value_si=self.base_value, dims=dims7, unit_symbol=self.unit)
+
+
+# =============================================================================
+# CANONICAL 7-AXIS SCALE-UNIT STRUCTURAL HIERARCHY
+# Interlocks:
+#   Layer 0 (Data)     : ScaleUnitQuantity (SI value + 7-axis dims + log10 scale tier)
+#   Layer 1 (Formula)  : AlgebraicGroup (mul/div/solve_left/solve_right on dims)
+#                        + AlgebraicVectorSpace fiber (same-dimension add/sub)
+#   Layer 2 (Language) : DimensionalUnitRotor <-> LanguageCognitiveUnit grounding
+# =============================================================================
+@dataclass(frozen=True)
+class ScaleUnitQuantity:
+    """
+    Canonical 7-axis [L, M, T, I, Theta, Bit, Px] scale-unit quantity.
+    Data, mathematical formulas, and grounded language share this ONE structure:
+      - Multiplication/Division form an exact AlgebraicGroup:
+          (v_a, d_a) * (v_b, d_b) = (v_a * v_b, d_a + d_b)
+          inv(v, d)               = (1 / v, -d)
+      - Addition/Subtraction form an AlgebraicVectorSpace fiber ONLY when d_a == d_b.
+      - `scale_order` = log10(|value_si|) positions the datum in the scale hierarchy.
+    """
+
+    value_si: float
+    dims: np.ndarray
+    unit_symbol: str = "1"
+    label: str = ""
+
+    def __post_init__(self) -> None:
+        arr = np.asarray(self.dims, dtype=np.float64).reshape(-1)
+        if arr.shape[0] != len(BASE_AXES):
+            raise ValueError(f"ScaleUnitQuantity requires {len(BASE_AXES)} axes {BASE_AXES}, got {arr.shape[0]}")
+        object.__setattr__(self, "dims", arr)
+        object.__setattr__(self, "value_si", float(self.value_si))
+
+    @property
+    def scale_order(self) -> float:
+        av = abs(self.value_si)
+        return float(math.log10(av)) if av > 1e-30 else -30.0
+
+    @property
+    def scale_tier(self) -> str:
+        so = self.scale_order
+        if so < -3.0:
+            return "S0_micro"
+        if so < 0.0:
+            return "S1_sub_unit"
+        if so < 3.0:
+            return "S2_meso"
+        if so < 6.0:
+            return "S3_macro"
+        return "S4_mega"
+
+    def dim_formula(self) -> str:
+        parts: List[str] = []
+        for ax, exp in zip(BASE_AXES, self.dims):
+            if abs(exp) > 1e-6:
+                val = int(round(exp)) if abs(exp - round(exp)) < 1e-4 else round(float(exp), 3)
+                parts.append(f"{ax}^{val}")
+        return "·".join(parts) if parts else "1"
+
+    def mul(self, other: "ScaleUnitQuantity", label: str = "") -> "ScaleUnitQuantity":
+        new_dims = self.dims + other.dims
+        return ScaleUnitQuantity(
+            value_si=self.value_si * other.value_si,
+            dims=new_dims,
+            unit_symbol=f"({self.unit_symbol}*{other.unit_symbol})",
+            label=label,
+        )
+
+    def inv(self) -> "ScaleUnitQuantity":
+        if abs(self.value_si) < 1e-30:
+            raise ZeroDivisionError("Cannot invert zero ScaleUnitQuantity in multiplicative group")
+        return ScaleUnitQuantity(
+            value_si=1.0 / self.value_si,
+            dims=-self.dims,
+            unit_symbol=f"1/({self.unit_symbol})",
+            label=f"inv({self.label})" if self.label else "",
+        )
+
+    def div(self, other: "ScaleUnitQuantity", label: str = "") -> "ScaleUnitQuantity":
+        return self.mul(other.inv(), label=label)
+
+    def add(self, other: "ScaleUnitQuantity", label: str = "") -> "ScaleUnitQuantity":
+        if float(np.linalg.norm(self.dims - other.dims)) > 1e-9:
+            raise DimensionMismatchError(
+                f"Dimensional contradiction in '+': {self.dim_formula()} ({self.unit_symbol}) "
+                f"!= {other.dim_formula()} ({other.unit_symbol})"
+            )
+        return ScaleUnitQuantity(
+            value_si=self.value_si + other.value_si,
+            dims=self.dims.copy(),
+            unit_symbol=self.unit_symbol,
+            label=label or self.label,
+        )
+
+    def sub(self, other: "ScaleUnitQuantity", label: str = "") -> "ScaleUnitQuantity":
+        return self.add(
+            ScaleUnitQuantity(-other.value_si, other.dims, other.unit_symbol, other.label),
+            label=label,
+        )
+
+    def to_sensory_profile(self) -> np.ndarray:
+        """
+        Projects (7-axis dimensional signature + log10 scale magnitude) into a
+        bounded [-1, 1] 7-axis sensory-unit profile compatible with LanguageCognitiveUnit.
+        """
+        mag_gain = math.tanh(0.35 * (self.scale_order + 1.0))
+        if float(np.linalg.norm(self.dims)) < 1e-12:
+            return np.zeros(len(BASE_AXES), dtype=np.float64)
+        # Positive L, M, Bit, Px or negative T (rate = 1/s -> higher speed/frequency) map to positive intensity
+        signed_dims = self.dims.copy()
+        signed_dims[2] = -signed_dims[2]  # T^-1 (rate/frequency/velocity) -> positive T_rate axis
+        norm = float(np.linalg.norm(signed_dims))
+        return np.clip((signed_dims / max(norm, 1e-9)) * (0.6 + 0.4 * mag_gain), -1.0, 1.0)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "value_si": round(self.value_si, 8),
+            "unit_symbol": self.unit_symbol,
+            "dims_formula": self.dim_formula(),
+            "dims_7axis": [round(float(x), 4) for x in self.dims],
+            "scale_order_log10": round(self.scale_order, 4),
+            "scale_tier": self.scale_tier,
+            "label": self.label,
+        }
+
+
+def make_scale_unit_multiplicative_group() -> "AlgebraicGroup[ScaleUnitQuantity]":
+    """
+    Exact multiplicative AlgebraicGroup over positive 7-axis ScaleUnitQuantities:
+      op(a, b) = a * b (values multiply, 7-axis dimension exponents add)
+      identity = (1.0, [0]*7)
+      inv(a)   = (1/a.value_si, -a.dims)
+      solve_left(S, B) = S / B  (derives unknown factor A from A * B = S!)
+    """
+    def _dist(a: ScaleUnitQuantity, b: ScaleUnitQuantity) -> float:
+        dim_err = float(np.linalg.norm(a.dims - b.dims))
+        val_err = abs(a.value_si - b.value_si) / max(1.0, abs(a.value_si), abs(b.value_si))
+        return dim_err + val_err
+
+    return AlgebraicGroup(
+        name="ScaleUnit7Axis_MultiplicativeGroup",
+        op=lambda a, b: a.mul(b),
+        identity=lambda: ScaleUnitQuantity(1.0, np.zeros(len(BASE_AXES), dtype=np.float64), "1"),
+        inv=lambda a: a.inv(),
+        distance=_dist,
+    )
+
+
+# =============================================================================
+# SLOT-FILLABLE STRUCTURAL CAUSAL EQUATION: [Constituent: ?] o [Arrangement: ?] = [Target]
+# Unlike a one-way result function `f(x, y) -> z` (which only executes valid inputs),
+# a StructuralCausalEquation leaves constituent/arrangement slots OPEN (`?`),
+# substitutes candidate structures into the blanks, and explicitly discriminates:
+#   - `accepted` : candidate (constituent, arrangement) pairs that satisfy the target structure
+#   - `rejected` : candidate pairs that FAIL, along with the exact structural failure reason
+# Output of Level k becomes a constituent input for Level k+1 (hierarchical chain).
+# =============================================================================
+@dataclass
+class SlotCandidate:
+    """One candidate constituent or structural arrangement to substitute into a blank slot `?`."""
+    name: str
+    value: Any
+    kind: str = "constituent"  # "constituent" or "arrangement"
+
+
+@dataclass
+class StructuralCausalEquation:
+    """
+    Relational equation `[constituent: ?] o [arrangement: ?] = target_name`.
+    `compose_and_judge(constituent_val, arrangement_val) -> (satisfied: bool, observed_structure: Any, reason: str)`
+    """
+    target_name: str
+    compose_and_judge: Callable[[Any, Any], Tuple[bool, Any, str]]
+
+    def solve_blanks(
+        self,
+        constituent_candidates: Sequence[SlotCandidate],
+        arrangement_candidates: Sequence[SlotCandidate],
+    ) -> Dict[str, Any]:
+        """
+        Substitutes every (constituent, arrangement) candidate pair into `[?1] o [?2] = target`
+        and separates structures that converge to `target_name` from those that do not.
+        """
+        accepted: List[Dict[str, Any]] = []
+        rejected: List[Dict[str, Any]] = []
+        for c in constituent_candidates:
+            for a in arrangement_candidates:
+                ok, obs_struct, reason = self.compose_and_judge(c.value, a.value)
+                entry = {
+                    "constituent": c.name,
+                    "arrangement": a.name,
+                    "satisfied": bool(ok),
+                    "reason": str(reason),
+                    "observed": obs_struct,
+                }
+                if ok:
+                    accepted.append(entry)
+                else:
+                    rejected.append(entry)
+        return {
+            "equation": f"[?constituent] o [?arrangement] = {self.target_name}",
+            "target_name": self.target_name,
+            "total_trials": len(accepted) + len(rejected),
+            "accepted_count": len(accepted),
+            "rejected_count": len(rejected),
+            "accepted": accepted,
+            "rejected": rejected,
+            "discriminated": bool(len(accepted) >= 1 and len(rejected) >= 1),
+        }
+
+
+# =============================================================================
+# MINIMAL-AXIOM ALGEBRAIC SUBSTRATE (Group -> VectorSpace)
+# Strip surface representation; keep ONLY minimal operational laws so ONE proof
+# and ONE cancellation solver apply identically across scalars, tuples/arrows,
+# functions, matrices/images, integers (Group-only), and SO(N) CausalRotors.
+# =============================================================================
+TAlg = TypeVar("TAlg")
+
+
+@dataclass(frozen=True)
+class AlgebraicGroup(Generic[TAlg]):
+    """
+    Minimal Group structure (G, op, e, inv):
+      1. Associativity: (a o b) o c = a o (b o c)
+      2. Identity:      a o e = e o a = a
+      3. Inverse:       a o a^{-1} = a^{-1} o a = e
+
+    Does NOT assume commutativity or scalar multiplication, so ONE cancellation
+    proof (`A o B = S => A = S o B^{-1}`) applies uniformly to numbers, functions,
+    matrices, image fields, integers Z, AND non-abelian SO(N) CausalRotors.
+    """
+
+    name: str
+    op: Callable[[TAlg, TAlg], TAlg]
+    identity: Callable[[], TAlg]
+    inv: Callable[[TAlg], TAlg]
+    distance: Callable[[TAlg, TAlg], float]
+
+    def solve_left(self, target: TAlg, rhs: TAlg) -> TAlg:
+        """Universal cancellation: A o rhs = target => A = target o rhs^{-1}."""
+        return self.op(target, self.inv(rhs))
+
+    def solve_right(self, target: TAlg, lhs: TAlg) -> TAlg:
+        """Universal cancellation: lhs o B = target => B = lhs^{-1} o target."""
+        return self.op(self.inv(lhs), target)
+
+    def verify_group_axioms(
+        self,
+        a: TAlg,
+        b: TAlg,
+        c: TAlg,
+        tol: float = 1e-8,
+    ) -> Dict[str, Any]:
+        """Verifies all minimal Group axioms + universal cancellation with zero type-specific code."""
+        e = self.identity()
+        assoc_err = float(self.distance(self.op(self.op(a, b), c), self.op(a, self.op(b, c))))
+        id_err = float(max(self.distance(self.op(a, e), a), self.distance(self.op(e, a), a)))
+        inv_err = float(
+            max(
+                self.distance(self.op(a, self.inv(a)), e),
+                self.distance(self.op(self.inv(a), a), e),
+            )
+        )
+        s_ab = self.op(a, b)
+        cancel_left_err = float(self.distance(self.solve_left(s_ab, b), a))
+        cancel_right_err = float(self.distance(self.solve_right(s_ab, a), b))
+        comm_err = float(self.distance(self.op(a, b), self.op(b, a)))
+
+        passed = max(assoc_err, id_err, inv_err, cancel_left_err, cancel_right_err) <= tol
+        return {
+            "structure": self.name,
+            "kind": "group",
+            "associativity_err": assoc_err,
+            "identity_err": id_err,
+            "inverse_err": inv_err,
+            "cancel_left_err": cancel_left_err,
+            "cancel_right_err": cancel_right_err,
+            "commutator_err": comm_err,
+            "is_abelian": bool(comm_err <= tol),
+            "passed": bool(passed),
+        }
+
+
+@dataclass(frozen=True)
+class AlgebraicVectorSpace(AlgebraicGroup[TAlg]):
+    """
+    Minimal Real Vector Space structure extending an Abelian Group with scalar
+    multiplication `scale(alpha, v)`.
+    """
+
+    scale: Callable[[float, TAlg], TAlg] = field(default=lambda alpha, x: x)
+
+    def verify_vector_space_axioms(
+        self,
+        u: TAlg,
+        v: TAlg,
+        w: TAlg,
+        alpha: float = 2.0,
+        beta: float = 3.0,
+        tol: float = 1e-8,
+    ) -> Dict[str, Any]:
+        """Verifies Group axioms + commutativity + scalar distributivity & associativity."""
+        base = self.verify_group_axioms(u, v, w, tol=tol)
+        # (alpha + beta) * u == alpha * u + beta * u
+        dist_scalar_err = float(
+            self.distance(
+                self.scale(alpha + beta, u),
+                self.op(self.scale(alpha, u), self.scale(beta, u)),
+            )
+        )
+        # alpha * (u + v) == alpha * u + alpha * v
+        dist_vec_err = float(
+            self.distance(
+                self.scale(alpha, self.op(u, v)),
+                self.op(self.scale(alpha, u), self.scale(alpha, v)),
+            )
+        )
+        # (alpha * beta) * u == alpha * (beta * u)
+        scale_assoc_err = float(
+            self.distance(
+                self.scale(alpha * beta, u),
+                self.scale(alpha, self.scale(beta, u)),
+            )
+        )
+        # 1 * u == u
+        scale_id_err = float(self.distance(self.scale(1.0, u), u))
+
+        vs_passed = (
+            base["passed"]
+            and base["is_abelian"]
+            and max(dist_scalar_err, dist_vec_err, scale_assoc_err, scale_id_err) <= tol
+        )
+        return {
+            **base,
+            "kind": "vector_space",
+            "dist_scalar_err": dist_scalar_err,
+            "dist_vec_err": dist_vec_err,
+            "scale_assoc_err": scale_assoc_err,
+            "scale_id_err": scale_id_err,
+            "passed": bool(vs_passed),
+        }
+
+
+def make_scalar_space() -> AlgebraicVectorSpace[float]:
+    return AlgebraicVectorSpace(
+        name="R_scalar",
+        op=lambda a, b: float(a) + float(b),
+        identity=lambda: 0.0,
+        inv=lambda a: -float(a),
+        distance=lambda a, b: abs(float(a) - float(b)),
+        scale=lambda alpha, a: float(alpha) * float(a),
+    )
+
+
+def make_tuple_vector_space(dim: int) -> AlgebraicVectorSpace[np.ndarray]:
+    d = int(dim)
+    return AlgebraicVectorSpace(
+        name=f"R^{d}_tuple_arrow",
+        op=lambda a, b: np.asarray(a, dtype=np.float64) + np.asarray(b, dtype=np.float64),
+        identity=lambda: np.zeros(d, dtype=np.float64),
+        inv=lambda a: -np.asarray(a, dtype=np.float64),
+        distance=lambda a, b: float(np.linalg.norm(np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64))),
+        scale=lambda alpha, a: float(alpha) * np.asarray(a, dtype=np.float64),
+    )
+
+
+def make_function_space(sample_xs: np.ndarray) -> AlgebraicVectorSpace[Callable[[np.ndarray], np.ndarray]]:
+    xs = np.asarray(sample_xs, dtype=np.float64)
+    return AlgebraicVectorSpace(
+        name=f"FuncSpace(N={xs.size})",
+        op=lambda f, g: (lambda x, _f=f, _g=g: _f(x) + _g(x)),
+        identity=lambda: (lambda x: np.zeros_like(np.asarray(x, dtype=np.float64))),
+        inv=lambda f: (lambda x, _f=f: -_f(x)),
+        distance=lambda f, g: float(np.max(np.abs(f(xs) - g(xs)))),
+        scale=lambda alpha, f: (lambda x, _a=float(alpha), _f=f: _a * _f(x)),
+    )
+
+
+def make_matrix_space(shape: Tuple[int, ...]) -> AlgebraicVectorSpace[np.ndarray]:
+    shp = tuple(int(s) for s in shape)
+    return AlgebraicVectorSpace(
+        name=f"TensorField{shp}",
+        op=lambda a, b: np.asarray(a, dtype=np.float64) + np.asarray(b, dtype=np.float64),
+        identity=lambda: np.zeros(shp, dtype=np.float64),
+        inv=lambda a: -np.asarray(a, dtype=np.float64),
+        distance=lambda a, b: float(np.linalg.norm(np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64))),
+        scale=lambda alpha, a: float(alpha) * np.asarray(a, dtype=np.float64),
+    )
+
+
+def make_integer_additive_group() -> AlgebraicGroup[int]:
+    """(Z, +): Group ONLY (not closed under real scalar multiplication, yet cancellation holds)."""
+    return AlgebraicGroup(
+        name="Z_integers_group_only",
+        op=lambda a, b: int(a) + int(b),
+        identity=lambda: 0,
+        inv=lambda a: -int(a),
+        distance=lambda a, b: float(abs(int(a) - int(b))),
+    )
+
+
+def make_causal_rotor_group(dim: int = 3) -> AlgebraicGroup[CausalRotor]:
+    """(SO(N), compose_rotor): Non-abelian Lie Group ONLY, verified by the exact same cancellation proof."""
+    d = max(2, int(dim))
+    return AlgebraicGroup(
+        name=f"SO({d})_CausalRotor_group",
+        op=lambda a, b: a.compose_rotor(b),
+        identity=lambda: CausalRotor.identity(dim=d),
+        inv=lambda a: a.inverse(),
+        distance=lambda a, b: float(np.linalg.norm(a.matrix() - b.matrix(), ord="fro")),
+    )
+
 

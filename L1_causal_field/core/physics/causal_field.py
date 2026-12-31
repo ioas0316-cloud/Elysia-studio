@@ -845,44 +845,63 @@ class CausalField:
         [Informational Continuity]
         Interpolates/Predicts states to bridge discrete calculation gaps.
         If a voxel is moving fast, we 'smear' its influence.
+        Structurally optimized from O(V * B) nested scan to two flat O(V) + O(B)
+        passes while preserving exact per-voxel beam adaptation order.
         """
-        for voxel in self.voxels.values():
-            speed = np.linalg.norm(voxel.velocity)
+        if not self.voxels:
+            return
+
+        # Pass 1 (O(V)): identify moving voxels, update potential/chromaticity, record order rank
+        moving_info: Dict[str, Tuple[int, np.ndarray, float]] = {}
+        for rank, voxel in enumerate(self.voxels.values()):
+            speed = float(np.linalg.norm(voxel.velocity))
             displacement = speed * dt
-            
             if displacement < 0.01:
                 continue
-            
+
             projected_pos = voxel.position + voxel.velocity * dt
-            
-            for beam in self.beams:
-                if beam.is_broken:
-                    continue
-                
-                partner_id = None
-                if beam.source_id == voxel.id:
-                    partner_id = beam.target_id
-                elif beam.target_id == voxel.id:
-                    partner_id = beam.source_id
-                
-                if partner_id is None:
-                    continue
-                
-                partner = self.voxels[partner_id]
-                projected_dist = float(np.linalg.norm(projected_pos - partner.position))
-                
-                adaptation_rate = float(min(0.3, displacement * 0.1))
-                beam.rest_length += (projected_dist - beam.rest_length) * adaptation_rate
-            
+            adaptation_rate = float(min(0.3, displacement * 0.1))
+            moving_info[voxel.id] = (rank, projected_pos, adaptation_rate)
+
             trail_strength = float(min(1.0, displacement * 0.5))
             voxel.potential += trail_strength
-            
+
             flux_injection = float(min(0.1, displacement * 0.05))
             voxel.chromatic_vector[0] = min(1.0, voxel.chromatic_vector[0] + flux_injection)
-            
+
             total = float(np.sum(voxel.chromatic_vector))
             if total > 0:
                 voxel.chromatic_vector /= total
+
+        if not moving_info or not self.beams:
+            return
+
+        # Pass 2 (O(B)): flat single scan over active beams, preserving exact outer-voxel order
+        voxels_map = self.voxels
+        for beam in self.beams:
+            if beam.is_broken:
+                continue
+            s_id = beam.source_id
+            t_id = beam.target_id
+            s_mv = moving_info.get(s_id)
+            t_mv = moving_info.get(t_id)
+            if s_mv is None and t_mv is None:
+                continue
+            if s_mv is not None and t_mv is not None:
+                # Apply in exact voxel iteration order (matches original O(V * B) loop bit-for-bit)
+                first_mv, first_partner_id, second_mv, second_partner_id = (
+                    (s_mv, t_id, t_mv, s_id) if s_mv[0] < t_mv[0] else (t_mv, s_id, s_mv, t_id)
+                )
+                d1 = float(np.linalg.norm(first_mv[1] - voxels_map[first_partner_id].position))
+                beam.rest_length += (d1 - beam.rest_length) * first_mv[2]
+                d2 = float(np.linalg.norm(second_mv[1] - voxels_map[second_partner_id].position))
+                beam.rest_length += (d2 - beam.rest_length) * second_mv[2]
+            elif s_mv is not None:
+                d1 = float(np.linalg.norm(s_mv[1] - voxels_map[t_id].position))
+                beam.rest_length += (d1 - beam.rest_length) * s_mv[2]
+            else:
+                d2 = float(np.linalg.norm(t_mv[1] - voxels_map[s_id].position))
+                beam.rest_length += (d2 - beam.rest_length) * t_mv[2]
 
     def get_topology(self) -> Dict[str, Any]:
         return {

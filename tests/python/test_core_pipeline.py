@@ -3674,8 +3674,145 @@ def main() -> int:
     test_phase18_log_scale_retinex_8k_and_open_units()
     test_phase19_unified_joint_world_self_taxonomy()
     test_phase20_whole_project_single_organism_bloodstream()
+    test_phase21_minimal_axiom_and_real_media_critic()
     print("ALL PYTHON CORE PIPELINE TESTS PASSED.")
     return 0
+
+
+def test_phase21_minimal_axiom_and_real_media_critic():
+    from L1_causal_core.proofs.verification_proofs import (
+        run_minimal_axiom_and_real_media_critic_proof,
+        run_blank_slate_experiential_learning_proof,
+        run_contrastive_failure_rerecognition_proof,
+        run_real_media_structural_dissection_proof,
+        run_foundational_concept_grounding_proof,
+        run_hierarchical_causal_equations_proof,
+        run_vertical_dag_and_trinitarian_protocol_proof,
+        run_fractal_dag_novelty_and_synthesis_proof,
+        run_anchor_spectrum_outward_expansion_proof,
+        run_autonomous_language_world_exploration_proof,
+        run_self_boundary_autonomous_loop_proof,
+        run_abc_knowledge_optimization_synthesis_audit_proof,
+        run_multidomain_tech_dissection_and_collateral_audit_proof,
+        run_can_cannot_logical_reasoning_proof,
+        run_unified_4d_scene_verification_proof,
+    )
+
+    res = run_minimal_axiom_and_real_media_critic_proof()
+    assert res["domains_verified"] == 8, f"Expected 8 algebraic domains, got {res['domains_verified']}"
+    assert res["all_axioms_passed"], f"Algebraic axiom gate failed: {res['domain_results']}"
+    assert res["non_abelian_rotor_cancellation_confirmed"], "SO(4) CausalRotor must be non-abelian yet satisfy Group cancellation"
+    assert res["end_condition_met"], f"Independent real-media critic end condition failed: {res['real_media_critic']}"
+    mc = res["real_media_critic"]
+    print(
+        f"[PASS] Phase21 Minimal-Axiom (8 domains) + Real-Media Critic "
+        f"(frames={mc['frame_count']}, det_rmse={mc['determinism_rmse']}, "
+        f"step_rmse={mc['inter_frame_mean_rmse']}, holdout_psnr={mc['holdout_midpoint_psnr_db']}dB, "
+        f"eval_ms={mc['eval_latency_ms']})"
+    )
+    learn = run_blank_slate_experiential_learning_proof()
+    assert learn["learning_verified"], f"Blank-slate experiential learning failed: {learn}"
+    print(
+        f"[PASS] Phase21 Blank-Slate Experiential Learning "
+        f"(edges=0->{learn['reloaded_from_disk_edges']}, "
+        f"heldout_rmse={learn['zero_edge_null_heldout_rmse']}->{learn['post_learning_unseen_heldout_rmse']}, "
+        f"reduction={learn['rmse_reduction_vs_null_pct']}%)"
+    )
+    contr = run_contrastive_failure_rerecognition_proof()
+    assert contr["contrastive_rerecognition_verified"], f"Contrastive failure re-recognition failed: {contr}"
+    print(
+        f"[PASS] Phase21 Contrastive Failure->Re-recognition "
+        f"(trials={contr['total_trials']}, err={contr['initial_failure_mean_rel_err']}->{contr['post_convergence_mean_rel_err']}, "
+        f"reduction={contr['error_reduction_pct']}%, persisted_rows={contr['reloaded_persisted_protocol_rows']})"
+    )
+    diss = run_real_media_structural_dissection_proof()
+    assert diss["structural_dissection_verified"], f"Real media structural dissection failed: {diss}"
+    print(
+        f"[PASS] Phase21 Real-Media Structural Dissection "
+        f"(frames={diss['frame_count']}, byte_exact={diss['all_png_byte_accounting_exact']}, "
+        f"retinex_rmse={diss['max_retinex_roundtrip_rmse']:.2e}, "
+        f"motion_ratio={diss['spatiotemporal_structure']['motion_to_static_ratio']})"
+    )
+    fg = run_foundational_concept_grounding_proof()
+    assert fg["foundational_grounding_verified"], f"Foundational concept grounding failed: {fg}"
+    print(
+        f"[PASS] Phase21 Foundational Concept Grounding "
+        f"(concepts={fg['reloaded_grounded_concept_count']}, "
+        f"png_prefix={fg['concepts']['PNG_Image_Format']['discovered_invariants']['discovered_prefix_0_7_hex']})"
+    )
+    hq = run_hierarchical_causal_equations_proof()
+    assert hq["all_levels_discriminated"], f"Hierarchical causal equations failed: {hq}"
+    print(
+        f"[PASS] Phase21 10-Level Slot-Fillable Structural Equations "
+        f"(levels={hq['levels_count']}, reloaded={hq['reloaded_sqlite_levels']}, "
+        f"domains={hq['domains_covered']}, all_discriminated={hq['all_levels_discriminated']})"
+    )
+    tri = run_vertical_dag_and_trinitarian_protocol_proof()
+    assert tri["vertical_and_trinitarian_verified"], f"Vertical DAG / Trinitarian x=y=z failed: {tri}"
+    print(
+        f"[PASS] Phase21 Vertical Containment DAG + Trinitarian x=y=z "
+        f"(bit_break_invalidates={len(tri['upward_propagation']['if_L00_Bit_breaks']['invalidated_upper_levels'])}, "
+        f"chunk_break_invalidates={len(tri['upward_propagation']['if_L02_PNG_Chunk_breaks']['invalidated_upper_levels'])})"
+    )
+    fdag = run_fractal_dag_novelty_and_synthesis_proof()
+    assert fdag["fractal_dag_synthesis_verified"], f"Fractal DAG novelty synthesis failed: {fdag}"
+    print(
+        f"[PASS] Phase21 Fractal DAG-of-DAGs Novelty Detection & Synthesis "
+        f"(sub_dags={fdag['sub_dags_before_count']}->{fdag['sub_dags_after_count']}, "
+        f"rgb_paths={len(fdag['L04_Color_RGB_Frame_dual_vertical_paths'])})"
+    )
+    asp = run_anchor_spectrum_outward_expansion_proof()
+    assert asp["anchor_spectrum_verified"], f"Anchor-to-Spectrum outward expansion failed: {asp}"
+    print(
+        f"[PASS] Phase21 Anchor-to-Spectrum Outward Expansion "
+        f"(scenes={len(asp['scanned_real_scenes'])}, bands={asp['reloaded_sqlite_spectrum_rows']}, "
+        f"monotonic={asp['monotonic_homogeneity_Red_Orange_Yellow_Green']}, "
+        f"red_green_inversion={asp['red_green_opponent_inversion_confirmed']})"
+    )
+    ale = run_autonomous_language_world_exploration_proof()
+    assert ale["autonomous_language_exploration_verified"], f"Autonomous language-world exploration failed: {ale}"
+    print(
+        f"[PASS] Phase21 Autonomous Language-to-World Exploration "
+        f"(files={ale['grounded_exploration']['discovered_files_count']}, "
+        f"synthesized_dags={len(ale['grounded_exploration']['synthesized_new_dags'])}, "
+        f"chains={ale['grounded_exploration']['vertical_chains_bound']}, "
+        f"gap_status={ale['honest_epistemic_gap']['status']})"
+    )
+    sb = run_self_boundary_autonomous_loop_proof()
+    assert sb["self_boundary_loop_verified"], f"Self-boundary autonomous loop failed: {sb}"
+    print(
+        f"[PASS] Phase21 4-Axis Self-Boundary Autonomous Loop "
+        f"(order={sb['self_chosen_domain_order']}, reloaded_episodes={sb['reloaded_episode_count']})"
+    )
+    abc = run_abc_knowledge_optimization_synthesis_audit_proof(write_audit_doc=False)
+    assert abc["abc_all_verified"], f"A/B/C knowledge-optimization-synthesis-audit failed: {abc}"
+    print(
+        f"[PASS] Phase21 A/B/C Knowledge+Opt+Synthesis+AST-Audit "
+        f"(speedup={abc['A_knowledge_and_optimization']['vectorized_speedup_x']}x, "
+        f"synth_ok={abc['B_autonomous_tool_synthesis']['synthesis_verified']}, "
+        f"physics_mods={abc['C_legacy_physics_ast_audit']['total_physics_modules']})"
+    )
+    md = run_multidomain_tech_dissection_and_collateral_audit_proof()
+    assert md["multidomain_tech_verified"], f"Multi-domain high-order tech dissection failed: {md}"
+    print(
+        f"[PASS] Phase21 L18-L21 High-Order Tech Dissection & Multi-Axis Collateral Audit "
+        f"(shaders={len(md['L18_shaders'])}, mesh_verts={md['L20_3d_mesh_cad_topology']['vertex_count']}, "
+        f"mp4_err={md['L21_multimodal_sync']['mp4_iso_bmff']['byte_accounting_error']}, "
+        f"traces={len(md['L21_vertical_traces_to_hardware_root'])})"
+    )
+    lr = run_can_cannot_logical_reasoning_proof()
+    assert lr["logical_reasoning_verified"], f"CAN vs CANNOT logical reasoning failed: {lr}"
+    print(
+        f"[PASS] Phase21 CAN-vs-CANNOT Logical Reasoning "
+        f"(can={len(lr['can_do'])}, cannot={len(lr['cannot_do'])}, plans={len(lr['logical_what_how_why_plans'])})"
+    )
+    s4d = run_unified_4d_scene_verification_proof()
+    assert s4d["unified_4d_scene_verified"], f"Unified 4D scene verification failed: {s4d}"
+    print(
+        f"[PASS] Phase21 Unified 4D Real-Asset Scene f(t) "
+        f"(verts={s4d['mesh_vertices']}, det_rmse={s4d['determinism_rmse']}, "
+        f"eval_ms={s4d['avg_frame_eval_ms']}, drift_ms={s4d['max_av_sync_drift_ms']})"
+    )
 
 
 if __name__ == "__main__":
